@@ -39,6 +39,32 @@ else()
     target_compile_options(koma_anim_xsheet PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# Shared document foundation + drawing pipeline (docs 18). Qt-free like the
+# rest of the core: geometry, document, raster/vector artwork, the container and
+# the input-to-pixels stroke pipeline.
+add_library(koma_core STATIC
+    src/core/geom/curve.cpp
+    src/core/doc/image.cpp
+    src/core/doc/vector.cpp
+    src/core/doc/document.cpp
+    src/core/doc/history.cpp
+    src/core/doc/koma_file.cpp
+    src/core/paint/tools.cpp
+    src/core/paint/sampler.cpp
+    src/core/paint/stabilise.cpp
+    src/core/paint/predict.cpp
+    src/core/paint/stroke.cpp
+    src/core/paint/rasteriser.cpp
+    src/core/paint/live_stroke.cpp
+)
+target_include_directories(koma_core PUBLIC src/core)
+target_compile_features(koma_core PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(koma_core PRIVATE /W4)
+else()
+    target_compile_options(koma_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 # The core must never depend on Qt or on a GUI toolkit (ADR-0011): it never
 # links Qt. The Qt application lives in src/ui and is built
 # only when a real Qt 6 development installation is present.

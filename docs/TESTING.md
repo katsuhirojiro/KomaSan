@@ -1,13 +1,16 @@
 # Testing and Qualification (Charter H.2, H.3)
 
-## Current status: one suite executed, everything else unqualified
+## Current status: two suites executed, everything else unqualified
 
-The repository now contains the Qt-free X-sheet core
-(`src/core/animation/xsheet/`) and one executable unit suite
-(`tests/unit/xsheet_engine_test.cpp`). It was built and run on the development
-host on 2026-12-08: **15 437 assertions, 0 failures**, also clean under
-ASan+UBSan (including a 1 500-operation adversarial sequence with save/reopen
-checkpoints). Details: [`architecture/16`](./architecture/16-verification.md) §10.
+The repository contains the Qt-free X-sheet core
+(`src/core/animation/xsheet/`) and the shared document + drawing pipeline
+(`src/core/doc/`, `src/core/paint/`), with two executable unit suites built and
+run on the development host on 2026-12-08: `xsheet_engine_test` (**15 474**
+assertions) and `paint_test` (**234** assertions), **0 failures** together, also
+clean under ASan+UBSan (the X-sheet suite includes a 1 500-operation adversarial
+sequence with save/reopen checkpoints). Details:
+[`architecture/16`](./architecture/16-verification.md) §10 and
+[`architecture/18`](./architecture/18-drawing-pipeline.md) §10.
 
 **The Qt Quick interface is built and run in CI**, not on this host: the agent
 sandbox has no Qt development installation (no headers, no CMake packages, no
@@ -20,9 +23,14 @@ tests (rendering, click, drag-move, playhead scroll, error banner,
 576 000-cell virtualisation). Details:
 [`architecture/17`](./architecture/17-xsheet-interface.md) §6–§8.
 
-Still unqualified: no device or Android run, no `.koma` container (persistence
-is the standalone sheet stream), no parity run against a real OpenToonz build,
-and no GPU/display frame times. The gates below remain **not started**.
+The `.koma` container now exists and round-trips in tests (24-page storyboard
+included, `docs/architecture/18` §4) — but it is not yet written by the
+application, so "save/reopen a real project end to end" is still open.
+
+Still unqualified: no device or Android run, no parity run against a real
+OpenToonz build, and no GPU/display frame times. The gates below remain
+**not started**; the drawing *feel* in particular requires the reference tablet,
+so no smoothness or latency claim is made here.
 
 Any claim of Android drawing quality, latency or stability remains
 **unqualified** until the device gates below are executed and recorded with

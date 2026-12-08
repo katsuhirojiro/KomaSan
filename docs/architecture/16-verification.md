@@ -152,14 +152,22 @@ runs are recorded as host numbers and never presented as device results.
 ## 10. Execution record
 
 **Executed (2026-12-08, host: x86_64 Linux, g++ 12.2.0, `-std=c++20 -Wall
--Wextra -Wpedantic`, debug build):**
+-Wextra -Wpedantic`):**
 
 | Check | Result |
 |---|---|
-| `ctest --test-dir build` (host, Qt-free core) | 1/1 test passed (`xsheet_engine_test`) |
-| Assertions executed | **15 474**, **0 failures** |
-| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same checks, 0 failures |
+| `ctest --test-dir build` (host, Qt-free core) | 2/2 suites passed (`xsheet_engine_test`, `paint_test`) |
+| Assertions executed | **15 474** (X-sheet) + **234** (document/pipeline), **0 failures** |
+| Both suites under `RelWithDebInfo` | same results, 0 failures |
+| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, 0 failures (the drawing suite's host perf guard reports instead of asserting under instrumentation, so 233 of 234 checks run) |
 | Compiler warnings from the core | none (`-Wall -Wextra -Wpedantic`) |
+
+The drawing/document suites (`paint_test`, `paint_bench`) are described in
+[`18-drawing-pipeline.md`](./18-drawing-pipeline.md) §9–§10: host pipeline cost
+11–170 µs per 120 Hz sample by tool and speed, 234 checks covering the document
+model, the `.koma` container round-trip and the input→pixels contracts. **All of
+those numbers are host numbers; none is a device measurement, and no drawing-feel
+claim follows from them.**
 
 **Executed in CI (Qt 6.12.1, ubuntu-24.04, offscreen/software) — run
 [48122446026](https://github.com/katsuhirojiro/KomaSan/actions/runs/48122446026):**

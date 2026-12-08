@@ -28,6 +28,7 @@ be measured.
 | 15 | X-sheet data model (extensible level references) | [`15-xsheet-data-model.md`](./15-xsheet-data-model.md) |
 | 16 | X-sheet verification strategy | [`16-verification.md`](./16-verification.md) |
 | 17 | X-sheet interface: virtualised Qt Quick layer and core contract | [`17-xsheet-interface.md`](./17-xsheet-interface.md) |
+| 18 | Shared document, `.koma` container, input→pixels pipeline, measured tool costs | [`18-drawing-pipeline.md`](./18-drawing-pipeline.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in

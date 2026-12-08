@@ -1,8 +1,12 @@
 # Koma-San Roadmap (Charter J)
 
-**Current position:** J.3–J.4 — architecture defined, technical foundation
-specified, **no code written**. This is deliberate: the brief requires
-architecture definition before implementation.
+**Current position:** product completion order (directive §4) steps 1–3 done in
+the Qt-free core — X-sheet correctness/persistence, the shared document model
+with the `.koma` container, and the input→pixels drawing pipeline. Steps 4–10
+(artist-level tool controls, raster+vector UI, illustration mode, multipage
+storyboard, Qt/QML integration, cross-area save/reopen tests, acceptance review)
+are **not** done. No APK exists and none may be produced before the gates
+(directive §6).
 
 ---
 
@@ -19,26 +23,40 @@ architecture definition before implementation.
       target graph, build presets, test layers, dependency/licence register,
       risk register
 
+- [x] **Shared document model** — pages, layers, sparse raster tiles, editable
+      vector strokes, template layers, undo history, metadata (`src/core/doc/`,
+      tests in `tests/unit/paint_test.cpp`), superseding the X-sheet's own
+      `Scene` as the top-level document.
+- [x] **`.koma` container (format v1)** — sectioned, CRC-checked, version-gated,
+      sheets carried verbatim; 24-page storyboard round-trips in 10 ms encode /
+      18 ms decode. Details: [`architecture/18`](./architecture/18-drawing-pipeline.md) §4.
+- [x] **Input→pixels pipeline** — sampler, bounded-lag stabiliser, bounded
+      predictor that leaves no trace, arc-length curve, committed-vs-preview
+      dabs, dirty-rect reporting; 6 tools with distinct character
+      ([`architecture/18`](./architecture/18-drawing-pipeline.md) §5–§9).
+
 ## Next, in order
 
 1. **G0 — licence decision** (blocks distribution and module availability).
    Deliverable: route (commercial / LGPL programme / GPL) + register update.
-2. **Spike 1 — canvas renderer skeleton.** One window, one tiled QRhi
-   compositor, synthetic stroke replay, `RenderStats`. Purpose: G2 data,
-   not a feature.
-3. **Spike 2 — input probe.** Log `QInputDevice` capabilities and sample
+2. **Step 4 — tools to artist level.** Expose the existing per-tool parameters
+   (opacity, hardness, grain, pressure curve, size) through one settings
+   contract; no new brush engine.
+3. **Step 8 — QML canvas.** A `QQuickItem` that consumes the pipeline's dirty
+   rectangles and preview, on the tiled compositor of doc 02. The first step
+   that can be *seen*; still no device claim.
+4. **Spike 2 — input probe.** Log `QInputDevice` capabilities and sample
    retention on 3 devices; add the native source if needed. Purpose: G1.
-4. **Spike 3 — format round-trip.** Write/read a container with two pages, one
-   template asset, one scene with holds; fault-inject a save. Purpose: G4/G5.
-5. **Then, and only with gates green:** core model, brush engine, page
-   manager, X-sheet, UI shells (Charter J.5 complete workflows).
+5. **Spike 3 — format round-trip in the application.** Save/recover a real
+   project through the container, fault-inject a save. Purpose: G4/G5.
 
 **Parallel, before the X-sheet UI:** port the OpenToonz exposure algorithms
 (plan [`architecture/12`](./architecture/12-opentoonz-integration-plan.md),
 steps S1–S6 are pure-core and UI-independent), then complete the human parity
 verification (S8) against a real OpenToonz build. Progress: S1–S6 core is
-implemented and tested (docs `13`–`16`); `tools/bench`, the serialiser and the
-QML presentation layer are the next core-side gaps.
+implemented and tested (docs `13`–`16`); the QML presentation layer already
+builds and runs in CI (docs `17`), so the remaining core-side gaps are the
+canvas presentation item and the keyboard controller.
 
 Spikes are throwaway by design and are not promoted into production code
 without the ADR process — Charter H.1 forbids experimental code quietly
@@ -50,7 +68,7 @@ becoming production.
 |---|---|---|
 | M1 Draw | project/page model, 10 brushes, stabilisation, layers, undo, save/recover, tablet shell | artist can sketch and reopen reliably |
 | M2 Storyboard | page manager, template import/repeat, reorder/duplicate/rename/delete, thumbnails | multipage workflow end-to-end (Charter C.1) |
-| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done. *Core engine:* Qt-free sheet model, all ported operations (including drag-move), undo primitives, sheet-section serialisation, view contract, 15 474 assertions; *interface:* the Qt Quick X-sheet now builds and runs in CI with Qt 6.12.1 (bridge + QML runtime tests + smoke run, docs 17 §6–§8), so M3's interface item is no longer blocked — the `.koma` container and the keyboard controller are still open |
+| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done. *Core engine:* Qt-free sheet model, all ported operations (including drag-move), undo primitives, sheet-section serialisation, view contract, 15 474 assertions; *interface:* the Qt Quick X-sheet builds and runs in CI with Qt 6.12.1 (bridge + QML runtime tests + smoke run, docs 17 §6–§8); *container:* `.koma` v1 round-trips in tests (docs 18 §4) but is not yet written by the application — the keyboard controller is still open |
 | M4 Integrate & qualify | one product, device qualification, performance report (Charter J.6) | G1–G5 green on reference hardware |
 | M5 Desktop (later) | platform adapters + desktop shell | same core, no rewrite (see `10`) |
 

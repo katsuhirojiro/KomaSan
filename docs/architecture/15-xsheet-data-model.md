@@ -167,5 +167,11 @@ drawing registry (id, number, suffix, name). It rebuilds `drawingIndex` on load
 and refuses any document that fails `validate()`. The on-disk cell layout is
 therefore the 8-byte commitment of §2 — changing `Exposure` needs a version
 bump and a migration, which is exactly what the reserved `LevelKind` values were
-for. The `.koma` container (compression, envelope) wraps this section later;
-nothing here assumes a file name, a compression codec or a checkpoint policy.
+for.
+
+The section is now transported verbatim in the `.koma` container
+(`src/core/doc/koma_file.cpp`): a page's `XSHT` section is exactly this byte
+stream, so the exposure model on disk is still the X-sheet's own and there is no
+second exposure format to keep in sync. The container adds the envelope
+(magic/version, section table, CRC-32 per section, id counters, page and layer
+records) and leaves this section opaque; see doc 18 §4.

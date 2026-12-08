@@ -11,10 +11,23 @@ target_compile_definitions(xsheet_engine_test PRIVATE
 
 add_test(NAME xsheet_engine_test COMMAND xsheet_engine_test)
 
+# Document foundation and drawing pipeline (docs 18). Qt-free.
+add_executable(paint_test paint_test.cpp)
+target_link_libraries(paint_test PRIVATE koma_core)
+if(NOT MSVC)
+    target_compile_options(paint_test PRIVATE -Wall -Wextra)
+endif()
+add_test(NAME paint_test COMMAND paint_test)
+
 # Benchmark harness (not a test: it prints host numbers, it does not assert).
 add_executable(xsheet_bench ../../tools/bench/xsheet_bench.cpp)
 target_link_libraries(xsheet_bench PRIVATE koma_anim_xsheet)
 target_compile_options(xsheet_bench PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>)
+
+# Drawing pipeline bench (prints host numbers; it does not assert).
+add_executable(paint_bench ../../tools/bench/paint_bench.cpp)
+target_link_libraries(paint_bench PRIVATE koma_core)
+target_compile_options(paint_bench PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>)
 
 # Registry footprint probe (measurement tool, prints only).
 add_executable(registry_probe ../../tools/bench/registry_probe.cpp)

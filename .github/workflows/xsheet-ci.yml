@@ -158,6 +158,23 @@ jobs:
           QT_QUICK_BACKEND: software
         run: ./build/src/ui/koma_xsheet --smoke-test 1500 && echo "::notice::application ran and exited 0"
 
+      # Host benchmarks. They are recorded, not asserted: a CI virtual machine is
+      # not the reference tablet, and docs 18 §9 says so. The point is that the
+      # numbers exist on every run and cannot silently rot.
+      - name: Drawing pipeline benchmark (host numbers, no assertions)
+        run: |
+          set +e
+          ./build/tests/unit/paint_bench 2>&1 | tee /tmp/paint-bench.log
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "::error::paint_bench exited $rc"
+            exit $rc
+          fi
+          echo "::notice::paint_bench (host, not a device): $(grep -c . /tmp/paint-bench.log) lines of numbers recorded"
+          grep -E '^(Pencil|Ink pen|Marker|Eraser|pages=|undo )' /tmp/paint-bench.log \
+            | head -8 | cut -c1-180 | sed 's/^/::notice::/'
+          exit 0
+
       - name: Test log
         if: always()
         run: |
