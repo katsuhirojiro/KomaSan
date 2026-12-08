@@ -23,8 +23,13 @@ Frame Renderer::prepare(const doc::Document& document, const doc::Page& page,
         if (tile.canvasRect.empty()) continue;
         tile.screenRect = camera.tileScreenBounds(coord, page.width, page.height);
         const TileKey key{page.id, coord.x, coord.y};
-        if (cache.get(key) != nullptr) {
-            tile.hasInk = true;
+        const std::vector<std::uint8_t>* cached = nullptr;
+        std::uint64_t revision = 0;
+        if (cache.get(key, &cached, &revision) && cached != nullptr) {
+            // A cached entry may be "composited, nothing here": that is a hit,
+            // and it is emphatically not a tile to draw. Counting it as ink is
+            // how a blank page ends up drawing hundreds of transparent tiles.
+            tile.hasInk = !cached->empty();
             tile.rebuilt = false;
             ++frame.tilesReused;
         } else {

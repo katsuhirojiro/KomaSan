@@ -18,6 +18,7 @@
 #include <QQuickView>
 #include <QTemporaryDir>
 #include <algorithm>
+#include <cstdlib>
 #include <vector>
 #include <QtTest>
 #include <qqml.h>
@@ -41,8 +42,10 @@ QImage grab(QQuickView& view) {
     return image;
 }
 
-//! Dark pixels (ink) - counting only *inside the page*, so the window
-//! background around the paper is not mistaken for drawing.
+//! Pixels that are not bare paper, counted only *inside the page*, so the window
+//! background around the paper is not mistaken for drawing. Deviation rather
+//! than darkness: a soft pencil at full pressure lands around 175 grey on paper,
+//! and a threshold on darkness would call that "nothing drawn".
 int inkPixels(const QImage& image, const QRect& area) {
     if (image.isNull()) return -1;  // callers assert on -1, never read a null image
     int count = 0;
@@ -50,7 +53,10 @@ int inkPixels(const QImage& image, const QRect& area) {
     for (int y = clipped.top(); y <= clipped.bottom(); y += 2) {
         for (int x = clipped.left(); x <= clipped.right(); x += 2) {
             const QColor colour = image.pixelColor(x, y);
-            if (colour.red() < 90 && colour.green() < 90 && colour.blue() < 90) ++count;
+            const int deviation = std::max({std::abs(colour.red() - 252),
+                                            std::abs(colour.green() - 251),
+                                            std::abs(colour.blue() - 248)});
+            if (deviation > 14) ++count;
         }
     }
     return count;
@@ -466,17 +472,12 @@ void CanvasTest::zoomAndRotationMapThroughTheItem() {
     QVERIFY(item != nullptr);
     const QRect area = canvasRect(view);
 
-    // Draw a dot in the middle of the page, then check that the ink is where the
-    // camera says it is at three different views. This is the rotation test: the
-    // scene-graph transform and the Qt-free camera must agree.
-    controller.camera().fit(800, 600, 0.05f);
-    const QPointF pageCentre(400, 300);
-    const QPointF itemPoint = item->mapCanvasToItem(pageCentre.x() - area.x(),
-                                                    pageCentre.y() - area.y());
-    Q_UNUSED(itemPoint);
-
-    const QPoint from = area.center() - QPoint(20, 0);
-    drag(view, from, area.center() + QPoint(20, 0));
+    // Draw a short stroke across the middle of the page, then check that the ink
+    // is where the camera says it is at three different views. This is the
+    // rotation test: the item's transform and the Qt-free camera must agree.
+    const QPoint centre =
+        canvasOrigin(view) + item->mapCanvasToItem(400.0, 300.0).toPoint();
+    drag(view, centre - QPoint(18, 0), centre + QPoint(18, 0));
 
     for (int pass = 0; pass < 3; ++pass) {
         if (pass == 1) controller.setZoom(controller.zoom() * 1.6);
@@ -487,7 +488,7 @@ void CanvasTest::zoomAndRotationMapThroughTheItem() {
         // Where does the canvas point under the page centre land now?
         const QPointF canvasPoint(400.0, 300.0);
         const QPointF predicted = controller.mapCanvasToItem(canvasPoint);
-        const QPoint onScreen = area.topLeft() + predicted.toPoint();
+        const QPoint onScreen = canvasOrigin(view) + predicted.toPoint();
         int darkest = 255;
         for (int dy = -6; dy <= 6; dy += 2) {
             for (int dx = -6; dx <= 6; dx += 2) {
@@ -495,7 +496,7 @@ void CanvasTest::zoomAndRotationMapThroughTheItem() {
                 darkest = std::min(darkest, (colour.red() + colour.green() + colour.blue()) / 3);
             }
         }
-        QVERIFY2(darkest < 120, qPrintable(QStringLiteral("pass %1: no ink near the predicted "
+        QVERIFY2(darkest < 235, qPrintable(QStringLiteral("pass %1: no ink near the predicted "
                                                           "point (darkest %2)")
                                                .arg(pass)
                                                .arg(darkest)));
