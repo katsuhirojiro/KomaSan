@@ -8,6 +8,7 @@
 // tablet feels good (that stays Phase 6).
 #include "controller.h"
 
+#include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QtTest>
@@ -23,6 +24,17 @@ constexpr int kToolbar = 40;
 QPoint cellCentre(int row, int level) {
     return QPoint(kHeaderWidth + level * kLevelWidth + kLevelWidth / 2,
                   kToolbar + row * kRowHeight + kRowHeight / 2);
+}
+
+//! Inject a real pointer event into the quick window: QTest::mouseMove sends a
+//! button-less move, which the delivery agent treats as hover, so a cell drag
+//! needs an explicit pressed-button move to reach the MouseArea.
+void sendMouse(QQuickView& view, QEvent::Type type, const QPoint& pos,
+               Qt::MouseButton button, Qt::MouseButtons buttons) {
+    QMouseEvent event(type, QPointF(pos), QPointF(view.mapToGlobal(pos)), button,
+                      buttons, Qt::NoModifier);
+    QCoreApplication::sendEvent(&view, &event);
+    QCoreApplication::processEvents();
 }
 
 void pump(QQuickView& view, int ms = 50) {
@@ -106,7 +118,7 @@ void ViewTest::dragMovesExposure() {
     const QPoint to = cellCentre(4, 0);
     QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, from);
     pump(view, 40);
-    QTest::mouseMove(&view, to, 60);
+    sendMouse(view, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
     pump(view, 60);
     QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
     pump(view, 100);

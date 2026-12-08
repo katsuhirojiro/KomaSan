@@ -139,11 +139,27 @@ FocusScope {
         if (!root.sheet)
             return
         let frame = root.sheet.frame
-        if (frame < root.firstRow || frame >= root.firstRow + root.visibleRows) {
-            let target = Math.max(0, (frame - Math.floor(root.visibleRows / 2)) * root.rowHeight)
-            if (target !== flick.contentY)
-                flick.contentY = target
-        }
+        if (frame >= root.firstRow && frame < root.firstRow + root.visibleRows)
+            return
+        // Centre the frame, but never scroll past the last full window: the
+        // playhead must stay visible at the end of the sheet too.
+        let lastFirstRow = Math.max(0, root.sheet.rowCount - root.visibleRows)
+        let targetRow = Math.min(Math.max(0, frame - Math.floor(root.visibleRows / 2)),
+                                 lastFirstRow)
+        let target = targetRow * root.rowHeight
+        if (Math.abs(target - flick.contentY) < 1)
+            root.setFirstRow(targetRow)
+        else
+            flick.contentY = target
+    }
+
+    //! Scroll position is the viewport's first row; contentY follows it, and
+    //! this entry point exists because a clamped flickable cannot always reach
+    //! the requested pixel offset.
+    function setFirstRow(row) {
+        if (row === root.firstRow)
+            return
+        root.firstRow = row
     }
 
     // ------------------------------------------------------------ toolbar
