@@ -97,6 +97,35 @@ int main() {
         std::printf("findDrawing: %.1f ns/lookup (%zu hits / 2e6)\n", us * 1000 / 2e6,
                     found);
 
+        // Lookup by drawing *number* (what a UI does when the artist types a
+        // number or a file is imported): measured before deciding whether the
+        // linear scan needs an index (directive item 4).
+        const auto tn = Clock::now();
+        std::size_t numberHits = 0;
+        for (int i = 0; i < 2000000; ++i) {
+            const Level* lv = named.levelAt(i % kLevels);
+            const int n = static_cast<int>((static_cast<unsigned>(i) * 7919u) %
+                                           static_cast<unsigned>(kRows / kHold)) + 1;
+            numberHits += lv->findDrawingByNumber(DrawingNumber{n, {}}) ? 1 : 0;
+        }
+        const double numUs =
+            std::chrono::duration<double, std::micro>(Clock::now() - tn).count();
+        std::printf("findDrawingByNumber: %.1f ns/lookup (%zu hits / 2e6, avg scan %.0f)\n",
+                    numUs * 1000 / 2e6, numberHits,
+                    static_cast<double>(kRows / kHold) / 2.0);
+
+        const auto tm = Clock::now();
+        std::size_t misses = 0;
+        for (int i = 0; i < 200000; ++i) {
+            const Level* lv = named.levelAt(i % kLevels);
+            misses += lv->findDrawingByNumber(
+                          DrawingNumber{kRows / kHold + 5 + i % 7, {}}) ? 1 : 0;
+        }
+        const double missUs =
+            std::chrono::duration<double, std::micro>(Clock::now() - tm).count();
+        std::printf("findDrawingByNumber (absent number): %.0f ns/lookup (%zu hits)\n",
+                    missUs * 1000 / 200000, misses);
+
         const auto t1 = Clock::now();
         const auto bytes = serialiseScene(named);
         const double saveMs =

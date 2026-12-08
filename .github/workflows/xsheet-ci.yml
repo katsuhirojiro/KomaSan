@@ -121,6 +121,15 @@ jobs:
               else:
                   passed.append(case.get('name'))
           print("::notice::passed: " + (", ".join(passed) if passed else "none"))
+          # Measurements the tests print (window costs, item counts) are part of
+          # the record: surface them even when everything passes.
+          try:
+              with open('build/Testing/Temporary/LastTest.log', errors='replace') as fh:
+                  for line in fh:
+                      if line.startswith('QINFO'):
+                          print("::notice::" + line.strip()[:300])
+          except OSError:
+              pass
           if not failed:
               sys.exit(1 if rc else 0)
           log = ''
