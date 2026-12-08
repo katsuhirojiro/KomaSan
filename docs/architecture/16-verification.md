@@ -156,10 +156,21 @@ runs are recorded as host numbers and never presented as device results.
 
 | Check | Result |
 |---|---|
-| `ctest --test-dir build` | 1/1 test passed (`xsheet_engine_test`) |
+| `ctest --test-dir build` (host, Qt-free core) | 1/1 test passed (`xsheet_engine_test`) |
 | Assertions executed | **15 474**, **0 failures** |
 | ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same checks, 0 failures |
 | Compiler warnings from the core | none (`-Wall -Wextra -Wpedantic`) |
+
+**Executed in CI (Qt 6.12.1, ubuntu-24.04, offscreen/software) — run
+[48122446026](https://github.com/katsuhirojiro/KomaSan/actions/runs/48122446026):**
+
+| Check | Result |
+|---|---|
+| Build: core + `koma_xsheet` + `controller_test` + `view_test` | success |
+| `ctest` | **3/3 suites** pass (`xsheet_engine_test`, `controller_test`, `view_test`) |
+| `qmllint` (SDK 6.12.1) | clean, zero warnings |
+| `koma_xsheet --smoke-test 1500` | window loads QML + bridge, renders, exits 0 |
+| Virtualisation | 576 000-cell document → **65 `QQuickItem`s** |
 
 **Coverage actually implemented** (test function → requirement in §3):
 
@@ -197,8 +208,11 @@ runs are recorded as host numbers and never presented as device results.
    is a correctness smoke test, not a benchmark.
 4. Parity fixtures are data files now (`tests/data/parity/`), all `derived:
    true`; none has been reproduced against a real OpenToonz build.
-5. Qt Quick interface: not built (no Qt toolchain in this environment — see
-   docs 17 §7). The view contract and its tests exist; the QML layer does not.
+5. Qt Quick interface: **built and executed in CI** (Qt 6.12.1,
+   `.github/workflows/xsheet-ci.yml`): application, bridge and two Qt test
+   executables compile, `ctest` is 3/3 green, `qmllint` is clean and the
+   application runs under `--smoke-test`. The agent host still cannot build it
+   (docs 17 §7), so the numbers and verdicts live in docs 17 §6–§8.
 6. Gate **G6** (human verification against a real OpenToonz build) has not
    started; no parity claim is made.
 

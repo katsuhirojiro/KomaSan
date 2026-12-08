@@ -1,11 +1,15 @@
 # 17 — X-Sheet Interface: virtualised Qt Quick layer and core contract
 
-**Status:** core contract complete and tested; the Qt Quick workspace exists as
-QML (`src/ui/qml/XSheetView.qml`) and is **lint-clean against Qt 6.12.1**, but it
-cannot be **built or run** in this environment (no Qt development installation —
-§7). The C++ side of the bridge (`controller.h`) is a pinned, uncompiled
-contract. No screenshot, frame time or touch result is claimed anywhere in this
-document.
+**Status (2026-12-08):** the X-sheet application **builds and runs**. The Qt
+Quick workspace (`src/ui/qml/XSheetView.qml`), the C++ bridge
+(`src/ui/qml/controller.{h,cpp}`) and the application shell
+(`src/ui/qml/main.cpp`) compile against **Qt 6.12.1** and are exercised by two
+Qt test executables in CI (`.github/workflows/xsheet-ci.yml`, run
+[48122446026](https://github.com/katsuhirojiro/KomaSan/actions/runs/48122446026):
+3/3 suites green, QML lint clean, `--smoke-test` exits 0). The agent sandbox
+still has no Qt development installation (§7), so every build/run claim below
+is a **CI** claim with the runner named; nothing here claims a device frame
+time, a touch latency or Android readiness (§9).
 
 ---
 
@@ -55,34 +59,42 @@ whole frame budget to rendering.
 
 Nothing in the sheet is instantiated per document cell. The QML scene contains:
 
-1. **one `ListView`/`Flickable`** whose content height is
-   `contentHeight(scene, geometry)`;
-2. **one `Repeater` over the visible row window** (40–60 rows on a tablet), each
-   row a `Row` of `Repeater` items for the visible *columns* only;
-3. **one overlay** for selection rectangle, drag preview, playhead line and
-   onion tint.
+1. **one `Flickable`** whose content height is
+   `sheet.rowCount × rowHeight` and whose scroll position is the `firstRow` the
+   view reports back to the bridge;
+2. **one `Canvas`** that paints the whole visible window — grid, drawing
+   numbers, hold brackets, selection rectangle and playhead — from `cellData`
+   (the `cells()` window) in a single repaint;
+3. **one `Repeater` over the visible row window** for the row-number header and
+   **one `Repeater` over the levels** for the column header, each in its own
+   clipped band;
+4. **one error banner** that shows `lastError`.
 
-So the live object count is `visibleRows × visibleColumns` (≈ 400–600 items),
-independent of the 10 000-row document. The delegation contract is: the view
-asks the core for `visibleCells(...)` whenever `firstRow`, `firstLevel`,
-`rowCount`, `levelCount` or the document length changes — and for nothing else.
+Measured in CI on a **576 000-cell** document (96 levels × 6 000 rows): the
+whole scene is **65 `QQuickItem`s**. That number, not a design intention, is
+what `view_test::largeDocumentKeepsItemCountSmall` asserts against.
+
+The delegation contract is: the view asks the bridge for `cells()`/`rows()`
+whenever the window, the document length or the orientation changes — and after
+an edit only for the rows the bridge names.
 
 ## 4. Consuming `ChangeSet`s
 
-Each editing call returns a `ChangeSet`. The view maps it with `changedRows`
-and re-queries only that window:
+Every editing call returns a `ChangeSet`. The **bridge** maps it through
+`changedRows(...)` and emits `changed(span)`; the view never sees a `ChangeSet`
+and never decides what is stale:
 
 ```qml
-property var geometry: ({ firstRow: 0, rowCount: 60, firstLevel: 0,
-                          levelCount: 8, rowHeight: 24, levelWidth: 88,
-                          headerWidth: 56 })
-
-function applyChanges(changes) {
-    var span = sheet.changedRows(changes, geometry.firstRow, geometry.rowCount)
-    if (span.needsFullReload) { rows = sheet.rows(geometry) ; return }
-    for (var row = span.firstRow; row <= span.lastRow; ++row)
-        rowModel.update(row)      // touches one row, not the sheet
+Connections {
+    target: root.sheet
+    function onChanged(span) { root.patchSpan(span) }      // one row, or all
+    function onDocumentChanged() { root.refreshAll() }
+    function onFrameChanged(frame) { root.followPlayhead() }
+    function onSelectionChanged() { root.selectionInfo = root.sheet.selection() }
 }
+
+// patchSpan: re-query only the rows the span names
+let fresh = root.sheet.cells(row, 1, root.firstLevel, root.visibleLevels, 2, 1)
 ```
 
 `CellsChanged` clips to the viewport; `RowsInserted`/`RowsRemoved`/
@@ -91,30 +103,52 @@ move geometry (a shift changes every row below it). This is deliberate: a
 "local edit" must not silently leave stale rows, and the core — not the view —
 decides which of the two cases applies.
 
-## 5. Interaction mapping
+`SheetEngine::edit` reports `LengthChanged`/`LevelsChanged` only when the
+document really changed shape. Before that fix every single-cell write asked
+the view to reload the whole sheet; the runtime test caught it because the
+`changed` span carried `needsFullReload` for an operation that touched one
+row.
 
-| Gesture | Core call |
+## 5. Interaction mapping (QML → bridge → core)
+
+| Gesture | Bridge invokable | Core |
+|---|---|---|
+| Tap cell | `hitTest(x, y)` → `selectCell(row, level)` | `view::hitTest`, `SelectionState::begin` |
+| Drag across cells | `extendSelection(row, level)` per hit test | `SelectionState::extendTo` |
+| Shift-tap / header tap | `extendSelection`, `selectRows`, `selectLevel` | selection only |
+| Drag selected block | `moveSelection(level, row, insert)` | `moveCells(..., insert)` |
+| Insert / remove frame | `insertFrames`, `removeFrames` | `ops::insertFrames/removeFrames` |
+| Copy / cut / paste | `copySelection`, `cutSelection`, `paste(level,row,mode)` | `clipboard::copy/paste` |
+| Erase | `eraseSelection`, `setCell(row, level, number)` | `clearFrames`, `setCell` |
+| Patterns (reverse, swing, step, each, roll, reframe, stretch, autoexpose, ±step) | `applyPattern(name, arg, arg2)` | the matching `ops::` function |
+| Undo / redo | `undo()`, `redo()` | `UndoStack` (never a local reverse) |
+| Playhead / play | `setFrame`, `stepFrame`, `setPlayRange`, `togglePlayback`, `stopPlayback` | `PlaybackState`, `advanceFrame` |
+| Window query | `cells(...)`, `rows(...)`, `setViewport(...)` | `view::visibleCells/visibleRows` |
+| Document | `newDocument`, `saveSheet`, `loadSheet` | `Scene`, `serialiseScene`/`deserialiseScene` |
+
+Properties the QML binds to: `rowCount`, `levelCount`, `frame`, `canUndo`,
+`canRedo`, `undoLabel`, `levelNames`, `playing`, `lastError`. Signals it
+consumes: `changed(span)`, `documentChanged`, `frameChanged`, `selectionChanged`,
+`playingChanged`, `errorOccurred`.
+
+Every mutating invokable goes through `SheetEngine::edit()`, which refuses to
+push an empty transaction: a drag that moves nothing cannot pollute the undo
+stack, and a rejected operation (locked column, out-of-range row, unknown
+drawing number) returns `false`, leaves the document untouched and emits
+`errorOccurred` — the error banner in the view shows exactly that, which is what
+`view_test::rejectedEditIsReportedInTheUi` asserts.
+
+## 6. Tests: core, bridge and QML runtime
+
+Three executables, all built and run by `ctest`:
+
+| Executable | What it proves |
 |---|---|
-| Tap cell | `hitTest` → `SelectionState::begin` |
-| Drag across cells | `extendTo` per hit test (no document change) |
-| Shift-tap / row drag | `selectRows`, `selectLevel` |
-| Erase cell | `SheetEngine::setCell(level, row, blank)` |
-| Drag selected block | `SheetEngine::moveCells(fromLevel, fromRow, rows, toLevel, toRow, insert)` — inserts with a hold gesture, overwrites without |
-| Insert / remove frame | `insertFrames`, `removeFrames` |
-| Copy / cut / paste | `copySelection`, `pasteAt(level, row, Insert/Overwrite/NumbersOnly)` |
-| Reverse, swing, step, each, roll, reframe, stretch, autoexpose | the corresponding `ops::` function through `edit()` |
-| Undo / redo | `undo()`, `redo()` — never a local reverse |
-| Playhead move / play | `setFrame`, `stepPlayback`, `PlaybackState` |
+| `tests/unit/xsheet_engine_test` | the Qt-free engine (15 474 assertions) |
+| `tests/qml/controller_test` | the bridge contract: properties and their notifications, selection sync, `ChangeSet` spans, undo/redo, clipboard, drag-move, frame insert/remove, playback timer, error handling, save→reopen→continue, 288 000-drawing document |
+| `tests/qml/view_test` | the QML running in a real `QQuickView`: loads and paints (`grabWindow()` non-null at window size), click selects, shift-click extends, a real pointer drag moves an exposure and undo restores it, the playhead scrolls the window, a rejected edit reaches the error banner, and a 576 000-cell document instantiates **65 items** |
 
-Every one of those goes through `SheetEngine::edit()`, which refuses to push an
-empty transaction: a drag that moves nothing cannot pollute the undo stack, and
-a rejected operation (locked column, out-of-range row) returns an empty
-`ChangeSet` with the document untouched.
-
-## 6. Integration tests that exist today (headless)
-
-Because the QML layer is blocked (§7), the *sequence* behaviour is tested at the
-model level, including the interaction patterns the UI performs:
+The model-level sequence tests remain as the fast path (they run without Qt):
 
 - `testViewWindow` — window clamping, drawing/hold/blank/missing classification,
   run start/length, suffixed numbers, hit test edges, change→span mapping,
@@ -128,9 +162,9 @@ model level, including the interaction patterns the UI performs:
 - `testLongUndoChain` — 250 edits against a 200-command limit, undo-all/redo-all.
 - `testUndoFuzz` — 200 seeded sequences with full unwind.
 
-## 7. Why the Qt Quick layer is not built here (precise blocker)
+## 7. Where the build happens (and why not in the agent sandbox)
 
-The sandbox has **no Qt development installation**:
+The agent sandbox has **no Qt development installation**:
 
 - `qmake`/`qmake6`, `moc`, `qmlscene`: absent.
 - Qt 6 headers (`/usr/include/…/qt6`): absent.
@@ -141,25 +175,39 @@ The sandbox has **no Qt development installation**:
   compiled against them. Using PySide6 in Python would contradict ADR-0004
   (application logic in C++).
 
-What *is* possible here and was done: the QML is written and **verified by
-`qmllint` 6.12.1** (the same Qt version as the architecture), taking the linter
-from the PySide6 6.12.1 wheel; `tools/lint-qml.sh` runs it and fails on any
-warning. So the QML is not an unparsed sketch: its syntax, ids, imports, pragmas
-and QML types are checked. What cannot be checked without headers is the
-**bridge contract** — `src/ui/qml/Koma/Sheet/sheet_bridge.qmltypes` describes
-`SheetController` for IDE/build use, but the standalone `qmllint` binary cannot
-resolve `typeinfo` qmltypes modules (verified with a minimal test module before
-giving up on that path), so method-level checking waits for a real build.
+**The build therefore happens in CI**, which is the only environment with a Qt
+SDK. `.github/workflows/xsheet-ci.yml` installs Qt 6.12.1 (`aqt`, arch
+`linux_gcc_64`) on `ubuntu-24.04`, configures with CMake+Ninja, builds the core,
+the application and both Qt test executables, runs `ctest` with
+`QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND=software`, lints the QML with
+the SDK's own `qmllint`, and runs the application with `--smoke-test`.
+
+Method-level QML checking now happens for real: `controller.cpp` is compiled and
+the QML binds to it at run time, so a renamed property or signal breaks a test.
+The `Koma/Sheet/sheet_bridge.qmltypes` file is kept for IDEs, not as the check.
+
+Findings from the first runtime runs (each was a defect the linter could not
+see, fixed in `20f7648..`):
+
+| Defect | Symptom | Fix |
+|---|---|---|
+| Column/row headers overlaid the first rows | clicks on row 0 were swallowed by the level header; the drag test selected nothing | headers get their own bands above/beside the sheet |
+| Two `Connections` blocks for the same target, the older one still using the pre-scroll formula | the playhead scrolled to a row the document does not have | one block, removal of dead handlers |
+| `Flickable` stole the grab mid-drag | drags never reached `onReleased`, so a drag silently did nothing | `preventStealing` + `interactive: !pointer.pressed` |
+| The playhead scrolled past the last full window | the frame was off-screen at the end of the sheet | target clamped by `contentHeight − height`, measured from the flickable |
+| Clipboard survived document replacement | a paste could reference another document's `DrawingId`s | clipboard dropped on `newDocument`/`loadSheet` |
+| `SheetEngine::edit` reported `LengthChanged` for every cell write | every single-cell edit forced a full window reload | shape flags reported only when the shape changed |
 
 Structure delivered:
 
 | File | Role |
 |---|---|
-| `src/ui/qml/XSheetView.qml` | the workspace: toolbar, row-number header, level header, virtualised cell canvas, selection, playhead, drag |
-| `src/ui/qml/Koma/Sheet/sheet_bridge.qmltypes` | type description of the C++ bridge (contract for build/IDE) |
-| `src/ui/qml/Koma/Sheet/qmldir` | module index for the above |
-| `src/ui/qml/controller.h` | the C++ bridge contract: properties, invokables, signals |
-| `tools/lint-qml.sh` | runs `qmllint`; the only QML check that can run here |
+| `src/ui/qml/main.cpp` | application shell: creates the controller, injects it, loads the QML resource, `--smoke-test` mode |
+| `src/ui/qml/controller.{h,cpp}` | the bridge: properties, invokables, signals; every edit through `SheetEngine::edit` |
+| `src/ui/qml/XSheetView.qml` | the workspace: toolbar, header bands, virtualised canvas, selection, playhead, drag, error banner |
+| `src/ui/CMakeLists.txt` | the `koma_xsheet` target (built only when a Qt SDK is found) |
+| `src/ui/qml/Koma/Sheet/{qmldir,sheet_bridge.qmltypes}` | type description of the bridge for IDEs (not the check any more — the build is) |
+| `tools/lint-qml.sh` | `qmllint`, fails on any warning; run in CI with the SDK's own binary |
 
 Deliberate design choices in the QML, and why:
 
@@ -176,24 +224,53 @@ Deliberate design choices in the QML, and why:
 - **`pragma ComponentBehavior: Bound`** so delegates can reach the root's ids
   without unqualified-access warnings; lint-clean means no such access exists.
 
-## 8. What was verified in place of a Qt build
+## 8. What has been verified, and what has not
 
-- 15 474 assertions pass, clean under ASan+UBSan (docs 14 §8a has the timings).
-- Interface query costs measured on the host (17.9 µs per 400-cell window,
-  0.1 µs per hit test, 1.0 µs per drag-move plus undo).
-- `tools/lint-qml.sh` → `qmllint 6.12.1`: **clean, zero warnings**.
-- Every interaction in §5 is exercised at the core level by the tests in §6.
-- Nothing in this document claims a frame rate, a touch latency or a device
-  result — those require the missing toolchain and hardware (§7, Phase 6).
+**Compiled and executed** (CI runner, Qt 6.12.1, offscreen/software):
 
-## 9. What a real Qt build still has to do
+- core, bridge, application and both Qt test executables build with the
+  repository's warning flags and no Qt warnings of their own;
+- `ctest`: `xsheet_engine_test`, `controller_test`, `view_test` — 3/3 green;
+- the application window loads the QML resource, injects the bridge, renders a
+  frame and exits 0 under `--smoke-test`;
+- `qmllint` from the SDK: clean, zero warnings.
 
-1. Implement `SheetController` against `controller.h` (mechanical: forward to
-   `SheetEngine`, translate `ChangeSet` through `changedRows`).
-2. Register it (`qmlRegisterType<koma::ui::SheetController>("Koma.Sheet", 1, 0,
-   "SheetController")`) and switch the QML back from the injected `var` to the
-   registered type so `qmllint` type-checks every method call.
-3. Replace the placeholder root window with the application shell and wire
-   keyboard, touch and stylus (ADR-0008 input abstraction).
-4. Run the interface on the reference tablet and record frame times — Phase 6,
-   which cannot start without the Android SDK/NDK/JDK that are also absent.
+**Measured in that environment:** a 576 000-cell document instantiates 65 QML
+items (virtualisation holds); a real pointer drag produces `press=1 move=1
+dragActive=1 selection=1x5` and then a completed overwrite move.
+
+**Not verified anywhere yet:** GPU/display frame times, touch and stylus
+behaviour, any Android build or device run (§9), and `.koma` round-trip — the
+container does not exist yet, so persistence is exercised on the standalone
+sheet stream (`saveSheet`/`loadSheet`) only.
+
+**Measured on the host** (`-O2`, docs 14 §8a): 400-cell window 17.9 µs, hit
+test 0.1 µs, drag-move+undo 1.0 µs. `findDrawingByNumber` is still a linear
+scan and was measured rather than assumed: **4.35 µs** per hit on a
+5 000-drawing level (2 500 comparisons on average) and **10.3 µs** for an
+absent number, against **138 ns** for `findDrawing` by id. Decision: keep the
+scan — it is only reached by artist-initiated number lookups, not by the
+per-frame path — and revisit with an index if a level above ~2 000 drawings
+enters a hot path (paste by number across a large selection is the first
+candidate).
+
+## 9. What is still missing
+
+1. **Keyboard and gesture input.** Mouse/touch selection, shift-extend and
+   drag-move are wired and tested; the keyboard controller (doc 13 §7a item 12)
+   is not, and stylus pressure/eraser is not.
+2. **Frame tags and comments** (doc 13 §7a item 14) are neither modelled nor
+   shown.
+3. **`.koma` container.** Persistence is the standalone sheet stream behind
+   `saveSheet`/`loadSheet`; a real document needs the container gate G5, which
+   does not exist yet.
+4. **Registered type instead of injected `var`.** The loader injects the
+   controller with `setInitialProperties`, which keeps the QML free of a
+   duplicate API description but also means `qmllint` cannot type every call.
+   `qmlRegisterType` becomes worthwhile once the module is packaged.
+5. **Device qualification.** Frame times, touch latency and an Android build
+   need the Android SDK/NDK/JDK and a tablet — none of which exist in either
+   environment, so Phase 6 has not started.
+
+Deliberate scope note: none of the above is a new X-sheet feature. They are the
+gaps between "runs on a desktop CI runner" and "the tool an animator uses".

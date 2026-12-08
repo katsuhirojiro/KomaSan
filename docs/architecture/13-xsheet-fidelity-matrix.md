@@ -145,7 +145,9 @@ These are what "a serious X-sheet" means, and all of them are tested:
 ## 7a. Implementation status (measured, 2026-12-08)
 
 The matrix above is the *plan*; this table is what is actually in the tree. A row
-is "ported" when the Koma-San function exists **and** a test covers it.
+is "ported" when the Koma-San function exists **and** a test covers it; a row
+marked as executed in CI was exercised by a compiled, running binary, not only
+by a headless assertion.
 
 | Matrix rows | Koma-San implementation | Test |
 |---|---|---|
@@ -162,9 +164,15 @@ is "ported" when the Koma-San function exists **and** a test covers it.
 | 38–40 | drag-move (new `ops::moveCells`), duplicate, copy/paste across levels | `testMoveCellsSameLevel`, `testMoveCellsCrossLevel` |
 | 41–44 | level insert/remove/move, rename (now undoable) | `testLevels`, rename case in `testAdversarialSequence` |
 | — | view contract (`view.h`): cell classification, windows, hit test, change→span | `testViewWindow` |
+| — | QML workspace + C++ bridge (docs 17): selection, drag-move, insert/remove, clipboard, patterns, undo/redo, playback, error reporting, save/reopen | `controller_test` (6 cases), `view_test` (6 cases) — **executed in CI with Qt 6.12.1** |
 
-Still open from the plan: frame tags (14), the keyboard controller (12, needs the
-UI), sound/FX/mesh/palette columns (7, out of scope) and everything gated by G6.
+Still open from the plan: frame tags (14), the keyboard controller (12 — the
+window exists now, the key handling does not), sound/FX/mesh/palette columns (7,
+out of scope) and everything gated by G6.
+
+The interface row is the one that changed on 2026-12-08: the bridge and the QML
+are no longer a contract, they are a running application whose behaviour is
+asserted by tests that send real pointer events and read back the document.
 
 ## 8. What "fidelity" will be claimed, and when
 

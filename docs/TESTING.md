@@ -9,14 +9,20 @@ host on 2026-12-08: **15 437 assertions, 0 failures**, also clean under
 ASan+UBSan (including a 1 500-operation adversarial sequence with save/reopen
 checkpoints). Details: [`architecture/16`](./architecture/16-verification.md) §10.
 
-QML is checked by `tools/lint-qml.sh` (`qmllint` 6.12.1, currently clean) — that
-is a syntax/import/id check, not a run. The Qt Quick interface is **not built**: this environment has no Qt development
-installation (no headers, no CMake packages, no `moc`; the PySide6 wheel ships
-runtime libraries only). The view contract it will consume, the drag-move
-operation and the headless interaction tests exist — see
-[`architecture/17`](./architecture/17-xsheet-interface.md) §7. Still unqualified:
-no Qt or Android build, no device run, no `.koma` container, no parity run. The
-gates below remain **not started**.
+**The Qt Quick interface is built and run in CI**, not on this host: the agent
+sandbox has no Qt development installation (no headers, no CMake packages, no
+`moc`; the PySide6 wheel ships runtime libraries only). `.github/workflows/xsheet-ci.yml`
+installs Qt 6.12.1, builds the core, the application and two Qt test
+executables, runs `ctest` with `QT_QPA_PLATFORM=offscreen`, lints the QML with
+the SDK's `qmllint` and starts the application with `--smoke-test`. Last green
+run: 3/3 suites, including the bridge integration tests and the QML runtime
+tests (rendering, click, drag-move, playhead scroll, error banner,
+576 000-cell virtualisation). Details:
+[`architecture/17`](./architecture/17-xsheet-interface.md) §6–§8.
+
+Still unqualified: no device or Android run, no `.koma` container (persistence
+is the standalone sheet stream), no parity run against a real OpenToonz build,
+and no GPU/display frame times. The gates below remain **not started**.
 
 Any claim of Android drawing quality, latency or stability remains
 **unqualified** until the device gates below are executed and recorded with
@@ -30,7 +36,7 @@ evidence (device, build id, date, logs).
 |---|---|---|---|
 | Core unit | in-house assertions (no Qt linked) | host | model invariants, stroke reconstruction, stabilisation, spacing, exposure semantics, undo/redo, format round-trip, migration |
 | Render golden-image | in-house harness, headless QRhi | host CI | tile indexing, dirty regions, blending, eraser, onion-skin tints, determinism between CPU raster and GPU preview |
-| Integration | Qt Test + QML harness | host headless | new project → pages → draw → save → reopen → recover; page manager operations; X-sheet edits; playback evaluation through controllers |
+| Integration | Qt Test + real `QQuickView` (offscreen) | CI runner with Qt 6.12.1 | X-sheet: window queries, selection sync, change spans, undo/redo, clipboard, drag-move, frame insert/remove, playback, save → reopen → continue, error banner, 576 000-cell virtualisation |
 | Performance | `tools/bench` stroke replay | reference device + host sanity | G2 budgets (latency, frame rate, uploads, memory, page switch, playback) |
 | Fault injection | harness + adb | device | kill mid-save, truncated entry, read-only/full storage, corrupt preview |
 | Device qualification | scripted adb runs | real tablets | G1 stylus fidelity, G3 packaging, G4 recovery |
