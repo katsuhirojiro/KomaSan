@@ -50,7 +50,7 @@ becoming production.
 |---|---|---|
 | M1 Draw | project/page model, 10 brushes, stabilisation, layers, undo, save/recover, tablet shell | artist can sketch and reopen reliably |
 | M2 Storyboard | page manager, template import/repeat, reorder/duplicate/rename/delete, thumbnails | multipage workflow end-to-end (Charter C.1) |
-| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done. *Core engine:* Qt-free sheet model, all ported operations (including drag-move), undo primitives, sheet-section serialisation, view contract and 15 437 assertions pass; the QML view is blocked on a missing Qt toolchain (docs 17 §7), the `.koma` container is still open |
+| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done. *Core engine:* Qt-free sheet model, all ported operations (including drag-move), undo primitives, sheet-section serialisation, view contract, 15 474 assertions; *interface:* the Qt Quick X-sheet now builds and runs in CI with Qt 6.12.1 (bridge + QML runtime tests + smoke run, docs 17 §6–§8), so M3's interface item is no longer blocked — the `.koma` container and the keyboard controller are still open |
 | M4 Integrate & qualify | one product, device qualification, performance report (Charter J.6) | G1–G5 green on reference hardware |
 | M5 Desktop (later) | platform adapters + desktop shell | same core, no rewrite (see `10`) |
 

@@ -244,7 +244,16 @@ behaviour, any Android build or device run (§9), and `.koma` round-trip — the
 container does not exist yet, so persistence is exercised on the standalone
 sheet stream (`saveSheet`/`loadSheet`) only.
 
-**Measured on the host** (`-O2`, docs 14 §8a): 400-cell window 17.9 µs, hit
+**Measured in CI on the bridge path** (`controller_test::largeDocumentRendersWindowOnly`,
+288 000-drawing document): building the document through `newDocument` 1 743 ms;
+one 400-cell `cells()` window **272 µs** (average of 50), 100 windows 26.9 ms.
+That is 15× the host's raw core call (17.9 µs) and the difference is the
+`QVariantMap`/`QVariantList` marshalling, not the model: nine `QVariant` keys per
+cell. It stays inside 2 % of a 60 Hz frame, which is why it is recorded rather
+than optimised — a packed array or a `QAbstractListModel` would be the measured
+next step if a window ever has to be built twice per frame.
+
+**Measured on the host** (`-O2`, docs 14 §8a): 400-cell core window 17.9 µs, hit
 test 0.1 µs, drag-move+undo 1.0 µs. `findDrawingByNumber` is still a linear
 scan and was measured rather than assumed: **4.35 µs** per hit on a
 5 000-drawing level (2 500 comparisons on average) and **10.3 µs** for an
@@ -274,3 +283,44 @@ candidate).
 
 Deliberate scope note: none of the above is a new X-sheet feature. They are the
 gaps between "runs on a desktop CI runner" and "the tool an animator uses".
+
+## 10. Acceptance report (split, as required)
+
+**Compiled and executed**
+
+- `koma_xsheet` (Qt Quick application), `controller_test`, `view_test`,
+  `xsheet_engine_test`: all build with Qt 6.12.1 in CI.
+- The application renders a window from `qrc:/XSheetView.qml` with the bridge
+  injected and exits 0 under `--smoke-test`.
+
+**Automated tests passed**
+
+- `xsheet_engine_test`: 15 474 assertions, 0 failures (host, ASan/UBSan clean).
+- `controller_test`: 6 cases (document load, window queries + clamping, selection
+  sync and notifications, change spans, undo/redo, clipboard incl. cross-column
+  paste and clipboard-after-document-replacement, drag-move + undo, frame
+  insert/remove, playback timer, error handling leaving the document untouched,
+  save → reopen in a fresh controller → continue editing, 288 000-drawing
+  document).
+- `view_test`: 6 cases (load + paint + bridge handshake, click selection,
+  shift-extend, real pointer drag-move with undo, playhead-driven scrolling,
+  error banner, 576 000-cell virtualisation at 65 items).
+- `qmllint` (SDK 6.12.1): clean.
+
+**Runtime interaction verified**
+
+- Pointer press/move/release on the sheet (real events through the window),
+  including the overwrite-vs-insert distinction (Ctrl) and undo afterwards.
+- Scrolling: the playhead scrolls the window and the last full window is not
+  overshot (`contentY = contentHeight − height`).
+- Rendering: `QQuickWindow::grabWindow()` returns a frame of the window size.
+- Errors: a rejected operation reaches the banner in the UI.
+
+**Android verified:** nothing. No SDK/NDK/JDK, no device, no emulator.
+
+**Not tested:** GPU/display frame times (offscreen/software backend only),
+touch/stylus input, keyboard controller, `.koma` container round-trip, frame
+tags, OpenToonz parity (gate G6 has not started).
+
+**Blocked:** Android qualification (toolchain and hardware absent); `.koma`
+container (gate G5 not started); device-level performance budgets (doc 14 §9).
