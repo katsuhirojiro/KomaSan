@@ -15,7 +15,7 @@ works under a real workload. Code:
 | Geometry | `src/core/geom/curve.{h,cpp}` |
 | Document | `src/core/doc/{image,layer,vector,document,history,koma_file}.{h,cpp}` |
 | Pipeline | `src/core/paint/{input,sampler,stabilise,predict,stroke,live_stroke,rasteriser,tools}.{h,cpp}` |
-| Tests | `tests/unit/paint_test.cpp` (239 checks) |
+| Tests | `tests/unit/paint_test.cpp` (487 checks) |
 | Benchmark | `tools/bench/paint_bench.cpp` |
 | Build | `koma_core` target in `CMakeLists.txt` |
 
@@ -30,10 +30,13 @@ is the single structure illustration, storyboard and animation edit:
 Document
 ├── metadata (title, author, created, modified, formatVersion)
 ├── kind (Illustration | Storyboard | Animation)      // presentation hint only
+├── assets[]                                         // images stored once
+│   └── id, name, image: RasterImage
 └── pages[]
     ├── id, name, width, height
     ├── layers[]                                     // bottom → top
-    │   ├── id, name, kind, opacity, visible, locked, template
+    │   ├── id, name, kind, opacity, visible, locked
+    │   ├── templateAssetId → assets[]               // LayerKind::Template
     │   ├── raster: RasterImage                      // LayerKind::Raster
     │   └── strokes: vector<VectorStroke>            // LayerKind::Vector
     └── sheet: bytes                                 // X-sheet section (doc 15 §8)
@@ -52,11 +55,23 @@ Decisions that follow from "one model":
   `allocateLayerId`), which is what undo, selection and the QML bridge key on.
   Callers therefore hold *ids*, never pointers into `pages` — an `addPage`
   reallocates the vector. The test suite documents that trap explicitly.
-- **Template layers are a layer, not a document-level image.** A locked
-  `LayerKind::Raster` layer with `template = true`, so "the imported reference is
-  on every page and locked" is expressed once, per page, and rebinding is a
-  normal layer operation. `Document::validate()` enforces
-  `template ⇒ locked`.
+- **The imported image is stored once, referenced many times.** A template
+  layer (`LayerKind::Template`, locked) holds `templateAssetId` and *no pixels*;
+  the pixels live in `Document::assets`. A 40-page storyboard with a 1240×1754
+  reference therefore carries **one** copy in memory and one in the file, not
+  forty. Copying the image per page was the obvious implementation and is the
+  wrong one: at 20 MB per import it turns a storyboard into hundreds of
+  megabytes on a 6 GB tablet.
+- **`Document::createStoryboard(pageCount, width, height, assetId)`** is the
+  only way the core builds the multipage structure: independent pages, one
+  locked template layer per page, one asset. It refuses bad arguments and
+  changes nothing when it does.
+- **Deleting an asset in use is refused** (`removeAsset` returns false while
+  `assetReferenceCount(id) != 0`), rather than leaving layers pointing at
+  nothing.
+- `Document::validate()` enforces, for every template layer: locked, has a live
+  asset, asset has pixels, and the layer owns no pixels or vector strokes of its
+  own. Broken shapes cannot be saved, because `encodeDocument` validates first.
 
 ---
 
@@ -97,24 +112,29 @@ id and the flattening tolerance. Two rules:
 
 The container is a flat, checksummed section stream; sections the current build
 does not know are skipped, not rejected, so an old reader can still open a
-newer file's known parts.
+newer file's known parts. Truncation is caught by the payload length before any
+section is parsed, so a short file never half-loads.
 
 | Field | Size | Notes |
 |---|---|---|
-| magic `KOMA` + format version | 8 | version gate: newer major → refuse, newer minor → read what is known |
-| section table header | varint count | per section: id, offset, length, CRC-32 |
-| `META` | — | title, author, dates, kind, `formatVersion` |
-| `IDST` | — | next page/layer id counters, so reloaded documents cannot reuse ids |
+| magic `KOMA` + format version (`u16`) + flags | 16 | version gate: any version other than 2 is refused with a specific message |
+| payload length + CRC-32 of the payload | (above) | the whole payload is checksummed before a single section is parsed |
+| `META` | — | title, author, dates, kind, `formatVersion`, and the next page/layer/asset id counters (so a reloaded document cannot reuse an id) |
+| `ASST` (repeated) | — | one per shared asset: id, name, size, tiles (RLE per tile) |
 | `PAGE` (repeated) | — | page header, then `LAYR` per layer |
-| `LAYR` | — | kind, flags, opacity, name; then `RAST` (tiles, RLE) or `VECT` (strokes) |
+| `LAYR` | — | kind, flags, opacity, name, `templateAssetId`; then `RAST` (tiles, RLE) or `VECT` (strokes) |
 | `XSHT` | — | the page's sheet bytes, verbatim (doc 15 §8) |
-| `CHKS` | — | end marker so truncation is detected, not silently accepted |
 
-Measured (host, §9): 24 storyboard pages — each with a 1240×1754 locked
-template layer, an ink stroke and an X-sheet-less page — encode **0.66 MB** in
-**10 ms**, decode in **18 ms**, contents hash-identical. Truncated, corrupted
-(flipped CRC), wrong-magic and future-version files are all rejected by tests;
-a rejected file never yields a half-loaded document.
+Measured (host, §9): a 24-page storyboard with one 1240×1754 imported reference
+shared by all pages and a pencil stroke on every page encodes to **1.33 MB** in
+**12 ms** and decodes in **15 ms**, hash-identical — of which the single copy of
+the reference dominates the size, at **< 512 bytes per extra page**. Truncated,
+corrupted (flipped CRC), wrong-magic, future-version and obsolete-version files
+are all rejected by tests; a rejected file never yields a half-loaded document.
+
+Version 1 (template pixels copied into each page) is refused rather than
+misparsed. No build has shipped it, so there is no migration path to maintain;
+writing one would be untested code pretending to be support.
 
 Not implemented, and stated as such: compression codec selection, layered
 (multi-resolution) storage, crash-recovery journal. None of them is needed for
@@ -227,10 +247,10 @@ Other measured results:
 | Slow hand, 2 000 samples at 1 px/sample | 11 µs/sample, worst dirty rect 168 px |
 | Worst reported dirty rect (all cases) | 9 312 px — comfortably inside the 20 000 px guard asserted by the tests |
 | Prediction | 199/199 accepted on a smooth stroke; suppressed at a ≥75° corner; predicted stroke hashes identically to unpredicted |
-| `.koma`, 24 pages, 0.66 MB | encode 10 ms, decode 18 ms, hash-identical |
+| `.koma`, 24 pages + one shared 1240×1754 asset, 1.33 MB | encode 12 ms, decode 15 ms, hash-identical; < 512 B per extra page |
 | Undo + redo of a 200-sample stroke | 0.05 / 0.03 ms, 672 KiB retained |
-| `paint_test` | **239 checks, 0 failures** (default and `RelWithDebInfo` builds) |
-| ASan+UBSan | clean, 0 failures; 238 checks because the 300 µs/sample host guard reports instead of asserting under instrumentation |
+| `paint_test` | **487 checks, 0 failures** (default and `RelWithDebInfo` builds) |
+| ASan+UBSan | clean, 0 failures; one fewer check because the 300 µs/sample host guard reports instead of asserting under instrumentation |
 
 Two honest observations from the table:
 
@@ -259,7 +279,7 @@ figures in the tests are host guards, explicitly labelled as such in the code.
 
 ## 10. Verification
 
-`tests/unit/paint_test.cpp` — 239 checks (238 under sanitisers, where the host perf guard reports instead of asserting). What it actually proves:
+`tests/unit/paint_test.cpp` — 487 checks. What it actually proves:
 
 - geometry: arc-length resampling preserves length and corner shape; Catmull-Rom
   rounds a 90° hand corner; turn-angle measurement is exact on known cases;
@@ -270,7 +290,11 @@ figures in the tests are host guards, explicitly labelled as such in the code.
   move/duplicate/remove keep ids stable and unique;
 - history: exact pixel restore (hash equality), budget trimming, redo ordering;
 - container: round-trip hash equality, truncation/corruption/version rejection,
-  24-page storyboard with per-page template layer and independent artwork;
+  shared `ASST` assets saved once, template layers restored as references;
+- storyboard: `createStoryboard` builds independent pages, one locked template
+  layer per page pointing at one asset, artwork on page 3 does not change page 5,
+  per-extra-page file growth < 512 B, deleting a referenced asset refused, and
+  the four broken template shapes rejected by `validate()`;
 - pipeline: sampler rejection rules, stabiliser lag bound (measured path
   deviation, not just a configured constant), predictor corner suppression and
   cap, dab continuity (`gap / radius < 0.6`), tap renders a dot before release,
@@ -288,11 +312,16 @@ That is the next gate, and no amount of host testing substitutes for it.
 1. **Step 4 (tools)** — pencil/ink/eraser are implemented as distinct contracts
    above, but their *artist-level* parameter exposure (opacity, hardness,
    grain amount, pressure curves) is not wired to UI yet.
-2. Vector undo stores whole arrays; needs a minimal diff for large levels.
-3. The container has no compression policy yet (all measured documents fit
+2. **Step 7 (multipage storyboard)** — the data side exists
+   (`createStoryboard`, shared assets, add/delete/duplicate/reorder/rename, all
+   tested), and importing an image into a lockable template layer is a container
+   operation. What is missing is the *UI* that opens a project, imports from
+   device storage and navigates pages.
+3. Vector undo stores whole arrays; needs a minimal diff for large levels.
+4. The container has no compression policy yet (all measured documents fit
    comfortably; the decision waits for a document that does not).
-4. Canvas presentation (`02-rendering.md`'s QRhi tiled compositor) is still not
+5. Canvas presentation (`02-rendering.md`'s QRhi tiled compositor) is still not
    written, so "immediate feedback" is proven only down to a dirty rectangle —
    the display step and its frame budget belong to step 8.
-5. Device latency, palm rejection and stylus sample retention: gate G1, on
+6. Device latency, palm rejection and stylus sample retention: gate G1, on
    hardware. No APK is produced before the gates in directive §6.

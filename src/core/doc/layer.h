@@ -37,17 +37,29 @@ struct Layer {
     bool visible = true;
     bool locked = false;
 
-    RasterImage raster;               // Raster / Template payload
+    //! Template payload: an id into `Document::assets`, not a copy of the
+    //! pixels. A storyboard with 40 pages therefore holds the imported
+    //! reference image once, in memory and in the file. 0 means "not a
+    //! template"; Template layers must have a live id (validated).
+    std::uint32_t templateAssetId = 0;
+
+    RasterImage raster;                 // Raster payload; empty for Template
     std::vector<VectorStroke> strokes;  // Vector payload
 
     bool isVector() const { return kind == LayerKind::Vector; }
     bool isTemplate() const { return kind == LayerKind::Template; }
 
-    //! Template layers are locked for editing but still visible and saveable.
-    void makeTemplate() {
+    //! Makes this a locked template showing the document asset `assetId`.
+    //! The layer owns no pixels of its own afterwards.
+    bool attachTemplate(std::uint32_t assetId) {
+        if (assetId == 0) return false;
         kind = LayerKind::Template;
         locked = true;
+        templateAssetId = assetId;
+        raster = RasterImage{};
+        strokes.clear();
         if (name.empty()) name = "Template";
+        return true;
     }
 };
 

@@ -157,14 +157,14 @@ runs are recorded as host numbers and never presented as device results.
 | Check | Result |
 |---|---|
 | `ctest --test-dir build` (host, Qt-free core) | 2/2 suites passed (`xsheet_engine_test`, `paint_test`) |
-| Assertions executed | **15 474** (X-sheet) + **239** (document/pipeline), **0 failures** |
+| Assertions executed | **15 474** (X-sheet) + **487** (document, container, storyboard, pipeline), **0 failures** |
 | Both suites under `RelWithDebInfo` | same results, 0 failures |
-| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, 0 failures (the drawing suite's host perf guard reports instead of asserting under instrumentation, so 238 of 239 checks run) |
+| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, 0 failures (the drawing suite's host perf guard reports instead of asserting under instrumentation, so 486 of 487 checks run) |
 | Compiler warnings from the core | none (`-Wall -Wextra -Wpedantic`) |
 
 The drawing/document suites (`paint_test`, `paint_bench`) are described in
 [`18-drawing-pipeline.md`](./18-drawing-pipeline.md) §9–§10: host pipeline cost
-11–170 µs per 120 Hz sample by tool and speed, 239 checks covering the document
+11–170 µs per 120 Hz sample by tool and speed, 487 checks covering the document
 model, the `.koma` container round-trip and the input→pixels contracts. **All of
 those numbers are host numbers; none is a device measurement, and no drawing-feel
 claim follows from them.**

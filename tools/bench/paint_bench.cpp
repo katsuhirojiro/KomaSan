@@ -167,24 +167,27 @@ int main() {
         report("ink", runStroke(page, paint::brushSpec(paint::BrushId::InkPen), samples));
     }
 
-    // 4. Document scaling: a page per storyboard, saved and reopened.
+    // 4. Document scaling: a multipage storyboard with one imported reference.
     {
-        std::printf("\n== .koma document: 24 storyboard pages\n");
+        std::printf("\n== .koma document: 24 storyboard pages, one shared template\n");
         doc::Document document;
         document.metadata.title = "Bench";
-        document.kind = doc::DocumentKind::Storyboard;
-        for (int i = 0; i < 24; ++i) {
-            document.addPage(1240, 1754, "Page " + std::to_string(i + 1));
-            doc::Layer& templateLayer =
-                document.addLayer(i, doc::LayerKind::Raster, "Reference");
-            templateLayer.makeTemplate();
-            // A 1240x1754 reference image, mostly empty with some marks.
-            for (int y = 0; y < 1754; y += 7)
-                templateLayer.raster.setPixel(100 + (y % 900), y, doc::Rgba{200, 200, 200, 255});
+        doc::RasterImage reference(1240, 1754);
+        for (int y = 0; y < 1754; y += 7)
+            for (int x = 100; x < 1140; x += 3)
+                reference.setPixel(x, y, doc::Rgba{210, 210, 210, 255});
+        const std::uint32_t assetId = document.addAsset(std::move(reference), "Imported");
+        document.createStoryboard(24, 1240, 1754, assetId);
+        for (int i = 0; i < document.pageCount(); ++i) {
             const auto samples = path(300, 6.0f, 620, 877, 30, 8333, 1.0f);
             runStroke(document.pageAt(i)->layers.front().raster,
                       paint::brushSpec(paint::BrushId::Pencil), samples);
         }
+        std::printf("asset referenced by %d pages, %zu asset(s) in the document, "
+                    "%zu template layer(s)\n",
+                    document.assetReferenceCount(assetId), document.assets.size(),
+                    document.assetReferenceCount(assetId));
+
         const auto encodeStart = Clock::now();
         const doc::EncodeResult encoded = doc::encodeDocument(document);
         const double encodeMs = msSince(encodeStart);

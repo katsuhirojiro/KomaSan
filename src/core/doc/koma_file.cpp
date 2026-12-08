@@ -23,6 +23,7 @@ constexpr std::uint32_t kTagLayer = tag('L', 'A', 'Y', 'R');
 constexpr std::uint32_t kTagRaster = tag('R', 'A', 'S', 'T');
 constexpr std::uint32_t kTagVector = tag('V', 'E', 'C', 'T');
 constexpr std::uint32_t kTagSheet = tag('X', 'S', 'H', 'T');
+constexpr std::uint32_t kTagAsset = tag('A', 'S', 'S', 'T');
 
 class Writer {
 public:
@@ -154,6 +155,48 @@ private:
     bool m_ok = true;
 };
 
+//! Writes `tiles` of one image as (count, then coord + encoding + bytes).
+void writeTiles(Writer& out, const RasterImage& image) {
+    out.u32(static_cast<std::uint32_t>(image.tiles().size()));
+    for (const TileCoord& coord : image.tiles()) {
+        const TileData& tile = image.tile(coord);
+        const std::vector<std::uint8_t> packed = packRle(tile);
+        const bool useRle = packed.size() < tile.size();
+        out.i32(coord.x);
+        out.i32(coord.y);
+        out.u8(useRle ? 1u : 0u);
+        out.u32(static_cast<std::uint32_t>(useRle ? packed.size() : tile.size()));
+        out.raw(useRle ? packed.data() : tile.data(), useRle ? packed.size() : tile.size());
+    }
+}
+
+bool readTiles(Reader& in, RasterImage& image) {
+    const std::uint32_t counts = in.u32();
+    if (!in.ok() || counts > 1u << 22) return false;
+    for (std::uint32_t i = 0; i < counts; ++i) {
+        const std::int32_t x = in.i32();
+        const std::int32_t y = in.i32();
+        const std::uint8_t encoding = in.u8();
+        const std::uint32_t length = in.u32();
+        if (!in.ok()) return false;
+        const std::uint8_t* bytes = in.take(length);
+        if (!bytes) return false;
+        TileData tile;
+        if (encoding == 1) {
+            if (!unpackRle(bytes, length, tile)) return false;
+        } else if (encoding == 0) {
+            const std::size_t expected = static_cast<std::size_t>(RasterImage::kTile) *
+                                         RasterImage::kTile * 4;
+            if (length != expected) return false;
+            tile.assign(bytes, bytes + length);
+        } else {
+            return false;
+        }
+        image.setTile(TileCoord{x, y}, tile);
+    }
+    return in.ok();
+}
+
 Page* findPage(Document& document, std::uint32_t index) {
     return document.pageAt(static_cast<int>(index));
 }
@@ -197,9 +240,23 @@ EncodeResult encodeDocument(const Document& document) {
     meta.u8(static_cast<std::uint8_t>(document.kind));
     meta.u32(document.nextPageId());
     meta.u32(document.nextLayerId());
+    meta.u32(document.nextAssetId());
     payload.u32(kTagMeta);
     payload.u32(static_cast<std::uint32_t>(meta.bytes().size()));
     payload.raw(meta.bytes().data(), meta.bytes().size());
+
+    // --- ASST: one section per shared asset, written once ---
+    for (const Asset& asset : document.assets) {
+        Writer aw;
+        aw.u32(asset.id);
+        aw.str(asset.name);
+        aw.u32(static_cast<std::uint32_t>(asset.image.width()));
+        aw.u32(static_cast<std::uint32_t>(asset.image.height()));
+        writeTiles(aw, asset.image);
+        payload.u32(kTagAsset);
+        payload.u32(static_cast<std::uint32_t>(aw.bytes().size()));
+        payload.raw(aw.bytes().data(), aw.bytes().size());
+    }
 
     for (std::size_t p = 0; p < document.pages.size(); ++p) {
         const Page& page = document.pages[p];
@@ -223,6 +280,7 @@ EncodeResult encodeDocument(const Document& document) {
             lw.u8(static_cast<std::uint8_t>(layer.blend));
             lw.u16(static_cast<std::uint16_t>(layer.opacity * 1000.0f + 0.5f));
             lw.u8(static_cast<std::uint8_t>((layer.visible ? 1u : 0u) | (layer.locked ? 2u : 0u)));
+            lw.u32(layer.templateAssetId);
             payload.u32(kTagLayer);
             payload.u32(static_cast<std::uint32_t>(lw.bytes().size()));
             payload.raw(lw.bytes().data(), lw.bytes().size());
@@ -248,25 +306,14 @@ EncodeResult encodeDocument(const Document& document) {
                 payload.u32(kTagVector);
                 payload.u32(static_cast<std::uint32_t>(vw.bytes().size()));
                 payload.raw(vw.bytes().data(), vw.bytes().size());
-            } else {
-                for (const TileCoord& coord : layer.raster.tiles()) {
-                    const TileData& tile = layer.raster.tile(coord);
-                    const std::vector<std::uint8_t> packed = packRle(tile);
-                    const bool useRle = packed.size() < tile.size();
-                    Writer rw;
-                    rw.u32(static_cast<std::uint32_t>(p));
-                    rw.u32(layer.id);
-                    rw.i32(coord.x);
-                    rw.i32(coord.y);
-                    rw.u8(useRle ? 1u : 0u);
-                    rw.u32(static_cast<std::uint32_t>(useRle ? packed.size() : tile.size()));
-                    payload.u32(kTagRaster);
-                    payload.u32(static_cast<std::uint32_t>(rw.bytes().size() +
-                                                          (useRle ? packed.size() : tile.size())));
-                    payload.raw(rw.bytes().data(), rw.bytes().size());
-                    payload.raw(useRle ? packed.data() : tile.data(),
-                                useRle ? packed.size() : tile.size());
-                }
+            } else if (!layer.raster.empty()) {
+                Writer rw;
+                rw.u32(static_cast<std::uint32_t>(p));
+                rw.u32(layer.id);
+                writeTiles(rw, layer.raster);
+                payload.u32(kTagRaster);
+                payload.u32(static_cast<std::uint32_t>(rw.bytes().size()));
+                payload.raw(rw.bytes().data(), rw.bytes().size());
             }
         }
 
@@ -311,8 +358,9 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
     header.u16();  // flags
     const std::uint32_t payloadLength = header.u32();
     const std::uint32_t expectedCrc = header.u32();
-    if (version > kKomaFormatVersion) {
-        result.error = "file format version " + std::to_string(version) + " is newer than " +
+    if (version != kKomaFormatVersion) {
+        result.error = (version > kKomaFormatVersion ? "file format version " : "obsolete file format version ") +
+                       std::to_string(version) + "; this build reads version " +
                        std::to_string(kKomaFormatVersion);
         return result;
     }
@@ -349,7 +397,31 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
             document.kind = static_cast<DocumentKind>(body.u8());
             const std::uint32_t nextPage = body.u32();
             const std::uint32_t nextLayer = body.u32();
-            document.reserveIds(nextPage, nextLayer);
+            const std::uint32_t nextAsset = body.u32();
+            document.reserveIds(nextPage, nextLayer, nextAsset);
+            break;
+        }
+        case kTagAsset: {
+            Asset asset;
+            asset.id = body.u32();
+            asset.name = body.str();
+            const int width = static_cast<int>(body.u32());
+            const int height = static_cast<int>(body.u32());
+            if (!body.ok() || width <= 0 || height <= 0) {
+                result.error = "malformed asset header at byte " +
+                               std::to_string(reader.position());
+                return result;
+            }
+            asset.image.resize(width, height);
+            if (!readTiles(body, asset.image)) {
+                result.error = "corrupt or truncated asset tiles";
+                return result;
+            }
+            if (asset.id == 0 || document.assetById(asset.id) != nullptr) {
+                result.error = "asset section has an unusable id";
+                return result;
+            }
+            document.assets.push_back(std::move(asset));
             break;
         }
         case kTagPage: {
@@ -373,12 +445,14 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
             const std::uint8_t flags = body.u8();
             layer.visible = (flags & 1u) != 0;
             layer.locked = (flags & 2u) != 0;
+            layer.templateAssetId = body.u32();
             Page* page = findPage(document, pageIndex);
             if (!page) {
                 result.error = "layer refers to missing page " + std::to_string(pageIndex);
                 return result;
             }
-            if (!layer.isVector()) layer.raster.resize(page->width, page->height);
+            if (!layer.isVector() && !layer.isTemplate())
+                layer.raster.resize(page->width, page->height);
             page->layers.push_back(std::move(layer));
             break;
         }
@@ -416,29 +490,16 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
         case kTagRaster: {
             const std::uint32_t pageIndex = body.u32();
             const std::uint32_t layerId = body.u32();
-            const std::int32_t tx = body.i32();
-            const std::int32_t ty = body.i32();
-            const std::uint8_t encoding = body.u8();
-            const std::uint32_t length = body.u32();
-            const std::uint8_t* tileBytes = body.take(length);
-            if (!body.ok() || !tileBytes) {
-                result.error = "truncated raster section";
-                return result;
-            }
             Page* page = findPage(document, pageIndex);
             Layer* layer = page ? page->layerById(layerId) : nullptr;
             if (!layer) {
                 result.error = "raster section refers to a missing layer";
                 return result;
             }
-            TileData tile;
-            if (encoding == 0) {
-                tile.assign(tileBytes, tileBytes + length);
-            } else if (!unpackRle(tileBytes, length, tile)) {
-                result.error = "corrupt tile encoding";
+            if (!readTiles(body, layer->raster)) {
+                result.error = "corrupt or truncated raster tiles";
                 return result;
             }
-            layer->raster.setTile({tx, ty}, std::move(tile));
             break;
         }
         case kTagSheet: {

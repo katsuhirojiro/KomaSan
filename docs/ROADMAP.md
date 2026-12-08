@@ -27,9 +27,16 @@ are **not** done. No APK exists and none may be produced before the gates
       vector strokes, template layers, undo history, metadata (`src/core/doc/`,
       tests in `tests/unit/paint_test.cpp`), superseding the X-sheet's own
       `Scene` as the top-level document.
-- [x] **`.koma` container (format v1)** — sectioned, CRC-checked, version-gated,
-      sheets carried verbatim; 24-page storyboard round-trips in 10 ms encode /
-      18 ms decode. Details: [`architecture/18`](./architecture/18-drawing-pipeline.md) §4.
+- [x] **`.koma` container (format v2)** — sectioned, CRC-checked, version-gated,
+      sheets carried verbatim; 24-page storyboard with one shared 1240×1754
+      reference round-trips in 12 ms encode / 15 ms decode at 1.33 MB, with
+      < 512 bytes of growth per extra page. Details:
+      [`architecture/18`](./architecture/18-drawing-pipeline.md) §4.
+- [x] **Multipage storyboard, data side** — `Document::createStoryboard` builds
+      independent pages with one locked template layer each, all referencing a
+      single imported `Document::assets` image; artwork stays per page; deleting
+      a referenced asset is refused (tests in `testStoryboard`). The import UI,
+      page navigation and thumbnails are still to come (step 7).
 - [x] **Input→pixels pipeline** — sampler, bounded-lag stabiliser, bounded
       predictor that leaves no trace, arc-length curve, committed-vs-preview
       dabs, dirty-rect reporting; 6 tools with distinct character
@@ -67,7 +74,7 @@ becoming production.
 | Milestone | Content | Exit criteria |
 |---|---|---|
 | M1 Draw | project/page model, 10 brushes, stabilisation, layers, undo, save/recover, tablet shell | artist can sketch and reopen reliably |
-| M2 Storyboard | page manager, template import/repeat, reorder/duplicate/rename/delete, thumbnails | multipage workflow end-to-end (Charter C.1) |
+| M2 Storyboard | page manager, template import/repeat, reorder/duplicate/rename/delete, thumbnails | multipage workflow end-to-end (Charter C.1). *Data side:* pages, shared template assets, reorder/duplicate/rename/delete and the container are implemented and tested; the import/pick UI and thumbnails are not |
 | M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done. *Core engine:* Qt-free sheet model, all ported operations (including drag-move), undo primitives, sheet-section serialisation, view contract, 15 474 assertions; *interface:* the Qt Quick X-sheet builds and runs in CI with Qt 6.12.1 (bridge + QML runtime tests + smoke run, docs 17 §6–§8); *container:* `.koma` v1 round-trips in tests (docs 18 §4) but is not yet written by the application — the keyboard controller is still open |
 | M4 Integrate & qualify | one product, device qualification, performance report (Charter J.6) | G1–G5 green on reference hardware |
 | M5 Desktop (later) | platform adapters + desktop shell | same core, no rewrite (see `10`) |

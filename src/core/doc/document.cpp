@@ -112,6 +112,60 @@ bool Document::renamePage(int index, const std::string& name) {
     return true;
 }
 
+std::uint32_t Document::addAsset(RasterImage image, const std::string& name) {
+    Asset asset;
+    asset.id = allocateAssetId();
+    asset.image = std::move(image);
+    asset.name = name.empty() ? ("Asset " + std::to_string(asset.id)) : name;
+    assets.push_back(std::move(asset));
+    return assets.back().id;
+}
+
+Asset* Document::assetById(std::uint32_t id) {
+    for (Asset& asset : assets)
+        if (asset.id == id) return &asset;
+    return nullptr;
+}
+
+const Asset* Document::assetById(std::uint32_t id) const {
+    for (const Asset& asset : assets)
+        if (asset.id == id) return &asset;
+    return nullptr;
+}
+
+int Document::assetReferenceCount(std::uint32_t id) const {
+    int count = 0;
+    for (const Page& page : pages)
+        for (const Layer& layer : page.layers)
+            if (layer.templateAssetId == id) ++count;
+    return count;
+}
+
+bool Document::removeAsset(std::uint32_t id) {
+    if (assetReferenceCount(id) != 0) return false;
+    for (std::size_t i = 0; i < assets.size(); ++i) {
+        if (assets[i].id != id) continue;
+        assets.erase(assets.begin() + static_cast<std::ptrdiff_t>(i));
+        return true;
+    }
+    return false;
+}
+
+bool Document::createStoryboard(int pageCount, int width, int height, std::uint32_t assetId) {
+    if (pageCount < 1 || !validSize(width, height)) return false;
+    if (!assetById(assetId) || assetById(assetId)->image.empty()) return false;
+    pages.clear();
+    for (int i = 0; i < pageCount; ++i) {
+        addPage(width, height, "Page " + std::to_string(i + 1));
+    }
+    for (int i = 0; i < pageCount; ++i) {
+        Layer& templateLayer = addLayer(i, LayerKind::Template, "Reference");
+        if (!templateLayer.attachTemplate(assetId)) return false;
+    }
+    kind = DocumentKind::Storyboard;
+    return true;
+}
+
 Layer& Document::addLayer(int pageIndex, LayerKind kind, const std::string& name) {
     Page* page = pageAt(pageIndex);
     // Callers are expected to check; a null page would be a bug, so keep the
@@ -127,6 +181,12 @@ Layer& Document::addLayer(int pageIndex, LayerKind kind, const std::string& name
                      : name;
     if (kind == LayerKind::Vector) {
         layer.name = name.empty() ? "Vector Layer" : name;
+    } else if (kind == LayerKind::Template) {
+        // A template owns no pixels: the caller attaches a document asset with
+        // Layer::attachTemplate(). Until then the document does not validate,
+        // which is the point - a half-built template is never saved.
+        layer.name = name.empty() ? "Template" : name;
+        layer.locked = false;
     } else {
         layer.raster.resize(page->width, page->height);
     }
@@ -159,6 +219,15 @@ bool Document::validate(std::string* problem) const {
     };
     if (pages.empty()) return fail("document has no pages");
 
+    std::set<std::uint32_t> assetIds;
+    for (std::size_t a = 0; a < assets.size(); ++a) {
+        const Asset& asset = assets[a];
+        const std::string tag = "asset " + std::to_string(a);
+        if (asset.id == 0) return fail(tag + " has no id");
+        if (!assetIds.insert(asset.id).second) return fail(tag + " repeats an id");
+        if (asset.image.empty()) return fail(tag + " has no pixels");
+    }
+
     std::set<std::uint32_t> pageIds;
     std::set<std::uint32_t> layerIds;
     for (std::size_t i = 0; i < pages.size(); ++i) {
@@ -182,8 +251,23 @@ bool Document::validate(std::string* problem) const {
                      layer.raster.height() != page.height))
                     return fail(layerTag + " raster size differs from its page");
             }
-            if (layer.isTemplate() && !layer.locked)
-                return fail(layerTag + " is a template but not locked");
+            if (layer.isTemplate()) {
+                if (!layer.locked) return fail(layerTag + " is a template but not locked");
+                if (layer.templateAssetId == 0)
+                    return fail(layerTag + " is a template without an asset");
+                const Asset* asset = assetById(layer.templateAssetId);
+                if (!asset)
+                    return fail(layerTag + " references a missing asset " +
+                                std::to_string(layer.templateAssetId));
+                if (asset->image.empty())
+                    return fail(layerTag + " references an empty asset");
+                if (layer.raster.tileCount() != 0)
+                    return fail(layerTag + " is a template but owns pixels");
+                if (!layer.strokes.empty())
+                    return fail(layerTag + " is a template but owns vector strokes");
+            } else if (layer.templateAssetId != 0) {
+                return fail(layerTag + " is not a template but references an asset");
+            }
         }
     }
     return true;

@@ -7,6 +7,11 @@
 //
 //   "KOMA" | u16 version | u16 flags | u32 payloadLength | u32 crc32(payload)
 //   payload = repeated sections: u32 tag | u32 length | bytes
+//   META IDST ASST* (PAGE LAYR (RAST|VECT) XSHT)*
+//
+// Version 2 stores template layers as references to shared ASST assets instead
+// of copying the image into every page. Version 1 files are refused with a
+// clear message rather than misparsed; nothing has been released with them.
 //
 // Tags are ASCII. Unknown tags are skipped, so a newer file opens in an older
 // build without losing the rest of the document; a corrupt CRC, a truncated
@@ -22,7 +27,7 @@
 
 namespace koma::doc {
 
-inline constexpr std::uint16_t kKomaFormatVersion = 1;
+inline constexpr std::uint16_t kKomaFormatVersion = 2;
 inline constexpr char kKomaMagic[4] = {'K', 'O', 'M', 'A'};
 
 struct EncodeResult {

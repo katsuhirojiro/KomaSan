@@ -284,10 +284,16 @@ void testDocument() {
     const std::uint32_t layerId = document.addLayer(1, doc::LayerKind::Vector).id;
     CHECK(document.pageAt(1)->layerCount() == 2);
 
-    // Template layers are locked by construction, and validate enforces it.
-    doc::Layer& templateLayer = document.addLayer(0, doc::LayerKind::Raster, "Ref");
-    templateLayer.makeTemplate();
+    // Template layers are locked, own no pixels and reference one shared asset;
+    // validate enforces all three.
+    doc::RasterImage reference(800, 600);
+    reference.setPixel(5, 5, Rgba{255, 0, 0, 255});
+    const std::uint32_t assetId = document.addAsset(std::move(reference), "Reference");
+    CHECK(assetId != 0);
+    doc::Layer& templateLayer = document.addLayer(0, doc::LayerKind::Template, "Ref");
+    CHECK(templateLayer.attachTemplate(assetId));
     CHECK(templateLayer.locked && templateLayer.isTemplate());
+    CHECK(templateLayer.raster.empty());
     CHECK(document.validate(nullptr));
     templateLayer.locked = false;
     std::string problem;
@@ -379,6 +385,127 @@ void testHistory() {
     CHECK(!uncancellable.active());
 }
 
+
+// -------------------------------------------------------------- storyboard
+
+void testStoryboard() {
+    // Multipage storyboard, data side: N independent pages, one imported
+    // reference image, stored once and referenced by every page's template
+    // layer. Artwork on one page must never touch another.
+    Document document;
+    doc::RasterImage reference(400, 300);
+    for (int y = 10; y < 200; y += 3)
+        for (int x = 10; x < 390; x += 5) reference.setPixel(x, y, Rgba{200, 200, 200, 255});
+    const std::uint32_t assetId = document.addAsset(std::move(reference), "Imported");
+    const std::size_t assetBytes = document.assetById(assetId)->image.tileCount() * 64u * 64u * 4u;
+
+    CHECK(document.createStoryboard(24, 400, 300, assetId));
+    CHECK(document.pageCount() == 24);
+    CHECK(document.kind == doc::DocumentKind::Storyboard);
+    CHECK(document.validate(nullptr));
+    for (int i = 0; i < document.pageCount(); ++i) {
+        const doc::Page* page = document.pageAt(i);
+        CHECK(page->layerCount() == 2);
+        const doc::Layer& templateLayer = page->layers[1];
+        CHECK(templateLayer.isTemplate());
+        CHECK(templateLayer.locked);
+        CHECK(templateLayer.raster.empty());
+        CHECK(templateLayer.templateAssetId == assetId);
+        CHECK(!page->layers[0].isTemplate());
+    }
+    CHECK(document.assetReferenceCount(assetId) == 24);
+    CHECK(document.assets.size() == 1);
+
+    // Out-of-range arguments change nothing.
+    const int pagesBefore = document.pageCount();
+    CHECK(!document.createStoryboard(0, 400, 300, assetId));
+    CHECK(!document.createStoryboard(-3, 400, 300, assetId));
+    CHECK(!document.createStoryboard(4, 0, 300, assetId));
+    CHECK(!document.createStoryboard(4, 400, 300, 9999));
+    CHECK(document.pageCount() == pagesBefore);
+
+    // Artwork is per page.
+    const std::uint64_t emptyHash = document.pageAt(5)->layers[0].raster.contentHash();
+    runStroke(document.pageAt(3)->layers[0].raster, paint::brushSpec(paint::BrushId::InkPen),
+              curveSamples(20, 20, 60, 2.0f, 3.0f, 0, 800), kInk);
+    CHECK(document.pageAt(3)->layers[0].raster.contentHash() != emptyHash);
+    CHECK(document.pageAt(5)->layers[0].raster.contentHash() == emptyHash);
+    CHECK(document.assetById(assetId)->image.contentHash() != 0);
+
+    // Save and reopen: one asset, 24 references, identical artwork.
+    const doc::EncodeResult encoded = doc::encodeDocument(document);
+    CHECK(encoded.ok);
+    const doc::LoadResult loaded = doc::decodeDocument(encoded.bytes.data(), encoded.bytes.size());
+    CHECK(loaded.ok);
+    CHECK(loaded.document.pageCount() == 24);
+    CHECK(loaded.document.assets.size() == 1);
+    CHECK(loaded.document.assetById(assetId) != nullptr);
+    CHECK(loaded.document.pageAt(3)->layers[0].raster.contentHash() ==
+          document.pageAt(3)->layers[0].raster.contentHash());
+    for (int i = 0; i < loaded.document.pageCount(); ++i)
+        CHECK(loaded.document.pageAt(i)->layers[1].templateAssetId == assetId);
+    CHECK(loaded.document.validate(nullptr));
+
+    // The import is stored once: 24 pages cost page headers, not 24 images.
+    Document single;
+    const std::uint32_t singleAsset = single.addAsset(document.assetById(assetId)->image, "Imported");
+    CHECK(single.createStoryboard(1, 400, 300, singleAsset));
+    const doc::EncodeResult onePage = doc::encodeDocument(single);
+    CHECK(onePage.ok);
+    const std::size_t perPage = (encoded.bytes.size() - onePage.bytes.size()) / 23;
+    CHECK(perPage < 512);
+    CHECK(encoded.bytes.size() < onePage.bytes.size() + assetBytes);
+
+    // Nor is the file larger than one raw copy of the imported image would be.
+    CHECK(encoded.bytes.size() < assetBytes);
+
+    // Deleting the import is refused while pages use it, allowed after.
+    CHECK(!document.removeAsset(assetId));
+    while (document.pageCount() > 0) CHECK(document.removePage(document.pageCount() - 1));
+    CHECK(document.removeAsset(assetId));
+    CHECK(document.assets.empty());
+
+    // Validation rejects the broken template shapes. Note the ids: addLayer
+    // reallocates `layers`, so a reference taken before another addLayer is
+    // dangling - the same trap the document model warns about.
+    Document broken;
+    broken.addPage(100, 100);
+    const std::uint32_t goodAsset = broken.addAsset(doc::RasterImage(100, 100), "x");
+    auto layer = [&broken](std::uint32_t id) { return broken.pageAt(0)->layerById(id); };
+    std::string problem;
+
+    const std::uint32_t unlinkedId =
+        broken.addLayer(0, doc::LayerKind::Template, "T").id;
+    layer(unlinkedId)->kind = doc::LayerKind::Template;
+    layer(unlinkedId)->locked = true;
+    CHECK(!broken.validate(&problem));
+    CHECK(problem.find("without an asset") != std::string::npos);
+    CHECK(layer(unlinkedId)->attachTemplate(goodAsset));
+    CHECK(broken.validate(nullptr));
+
+    const std::uint32_t missingId = broken.addLayer(0, doc::LayerKind::Template, "T2").id;
+    layer(missingId)->kind = doc::LayerKind::Template;
+    layer(missingId)->locked = true;
+    layer(missingId)->templateAssetId = 4242;
+    CHECK(!broken.validate(&problem));
+    CHECK(problem.find("missing asset") != std::string::npos);
+    CHECK(layer(missingId)->attachTemplate(goodAsset));
+
+    layer(unlinkedId)->raster.resize(100, 100);
+    layer(unlinkedId)->raster.setPixel(1, 1, Rgba{255, 255, 255, 255});
+    CHECK(!broken.validate(&problem));
+    CHECK(problem.find("owns pixels") != std::string::npos);
+    layer(unlinkedId)->raster = doc::RasterImage{};
+
+    doc::Layer& impostorLayer = broken.addLayer(0, doc::LayerKind::Raster, "R");
+    const std::uint32_t impostorId = impostorLayer.id;
+    layer(impostorId)->templateAssetId = goodAsset;
+    CHECK(!broken.validate(&problem));
+    CHECK(problem.find("not a template") != std::string::npos);
+    layer(impostorId)->templateAssetId = 0;
+    CHECK(broken.validate(nullptr));
+}
+
 // --------------------------------------------------------------- container
 
 void testContainer() {
@@ -398,14 +525,18 @@ void testContainer() {
               curveSamples(10, 10, 80, 1.2f, 9.0f, 0, 900));
     const std::uint64_t rasterHash = document.pageAt(0)->layers.front().raster.contentHash();
 
-    // A template layer, the storyboard's imported reference, on both pages.
+    // The imported reference lives once, as a document asset, and both pages
+    // point at it - it is never copied per page.
+    doc::RasterImage reference(320, 240);
+    for (int x = 10; x < 40; ++x) reference.setPixel(x, 20, Rgba{0, 0, 0, 255});
+    const std::uint32_t assetId = document.addAsset(std::move(reference), "Frame");
     for (int pageIndex = 0; pageIndex < 2; ++pageIndex) {
         doc::Layer& templateLayer =
-            document.addLayer(pageIndex, doc::LayerKind::Raster, "Reference");
-        templateLayer.makeTemplate();
-        templateLayer.raster.setPixel(5, 5, Rgba{255, 0, 0, 255});
-        templateLayer.raster.setPixel(6, 5, Rgba{255, 0, 0, 255});
+            document.addLayer(pageIndex, doc::LayerKind::Template, "Reference");
+        CHECK(templateLayer.attachTemplate(assetId));
     }
+    CHECK(document.assetReferenceCount(assetId) == 2);
+    CHECK(!document.removeAsset(assetId));  // still referenced: refused
 
     // Real vector strokes on page 2.
     doc::Layer& vectorLayer = document.addLayer(1, doc::LayerKind::Vector, "Vectors");
@@ -436,6 +567,17 @@ void testContainer() {
     CHECK(loaded.document.pageAt(0)->layers.size() == 2);
     CHECK(loaded.document.pageAt(0)->layers[1].isTemplate());
     CHECK(loaded.document.pageAt(0)->layers[1].locked);
+    CHECK(loaded.document.pageAt(0)->layers[1].templateAssetId == assetId);
+    CHECK(loaded.document.pageAt(1)->layers[1].templateAssetId == assetId);
+    CHECK(loaded.document.assets.size() == 1);
+    const doc::Asset* loadedAsset = loaded.document.assetById(assetId);
+    CHECK(loadedAsset != nullptr);
+    if (loadedAsset) {
+        CHECK(loadedAsset->name == "Frame");
+        CHECK(loadedAsset->image.width() == 320 && loadedAsset->image.height() == 240);
+        CHECK(loadedAsset->image.pixel(10, 20).a == 255);
+        CHECK(loadedAsset->image.pixel(10, 21).a == 0);
+    }
     CHECK(loaded.document.pageAt(2)->sheet == std::vector<std::uint8_t>({1, 2, 3, 4, 5, 6, 7}));
     const doc::Layer* vectors = loaded.document.pageAt(1)->layers.back().isVector()
                                     ? &loaded.document.pageAt(1)->layers.back()
@@ -826,6 +968,7 @@ int main() {
     testHistory();
     std::printf("== container\n");
     testContainer();
+    testStoryboard();
     std::printf("== sampler\n");
     testSampler();
     std::printf("== stabiliser\n");
