@@ -18,6 +18,8 @@
 #include <QQuickItem>
 #include <QSGNode>
 
+class QSGSimpleTextureNode;
+
 namespace koma::ui {
 
 class CanvasItem : public QQuickItem {
