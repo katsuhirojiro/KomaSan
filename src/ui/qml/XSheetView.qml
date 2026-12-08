@@ -143,7 +143,9 @@ FocusScope {
             return
         // Centre the frame, but never scroll past the last full window: the
         // playhead must stay visible at the end of the sheet too.
-        let lastFirstRow = Math.max(0, root.sheet.rowCount - root.visibleRows)
+        let lastFirstRow = Math.min(
+            Math.max(0, root.sheet.rowCount - root.visibleRows),
+            Math.max(0, Math.floor((flick.contentHeight - flick.height) / root.rowHeight)))
         let targetRow = Math.min(Math.max(0, frame - Math.floor(root.visibleRows / 2)),
                                  lastFirstRow)
         let target = targetRow * root.rowHeight
@@ -212,6 +214,7 @@ FocusScope {
 
         Flickable {
             id: flick
+            objectName: "flick"
             anchors { fill: parent; leftMargin: root.headerWidth }
             contentWidth: root.sheet.levelCount * root.levelWidth
             contentHeight: root.sheet.rowCount * root.rowHeight

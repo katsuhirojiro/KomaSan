@@ -40,10 +40,26 @@ ChangeSet SheetEngine::edit(
     const std::function<ChangeSet(Scene&, hist::Txn&)>& fn) {
     if (!fn) return ChangeSet{};
     hist::Txn txn(m_scene);
+    const int rowsBefore = m_scene.rowCount();
+    const int levelsBefore = m_scene.levelCount();
     ChangeSet changes = fn(m_scene, txn);
-    if (txn.empty()) return changes;  // nothing happened: keep the stack clean
+
+    // Operations flag LengthChanged/LevelsChanged conservatively (a cell write
+    // may grow the sheet, a filter may add a level). Report those kinds only
+    // when the document really changed shape: otherwise every cell edit would
+    // force the view to reload the whole sheet (docs 17 §4).
+    const bool lengthChanged = m_scene.rowCount() != rowsBefore;
+    const bool levelsChanged = m_scene.levelCount() != levelsBefore;
+    ChangeSet reported;
+    changes.forEach([&](Change change) {
+        if (change.kind == Change::Kind::LengthChanged && !lengthChanged) return;
+        if (change.kind == Change::Kind::LevelsChanged && !levelsChanged) return;
+        reported.add(change);
+    });
+
+    if (txn.empty()) return reported;  // nothing happened: keep the stack clean
     m_undo.push(txn.finish(label));
-    return changes;
+    return reported;
 }
 
 ChangeSet SheetEngine::undo() {

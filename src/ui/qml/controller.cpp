@@ -95,6 +95,9 @@ bool SheetController::newDocument(int levels, int drawingsPerLevel, int hold) {
         }
     }
     m_engine.reset(std::move(scene));
+    // Clipboards hold DrawingIds of the document they were copied from: keep a
+    // stale one and a paste could point at another document's artwork.
+    m_clipboard = koma::anim::CellClipboard{};
     m_playback.frame = 0;
     m_playback.rangeStart = 0;
     m_playback.rangeEnd = -1;
@@ -142,6 +145,7 @@ bool SheetController::loadSheet(const QString& path) {
         return false;  // document untouched
     }
     m_engine.reset(std::move(*result.scene));
+    m_clipboard = koma::anim::CellClipboard{};
     m_playback.frame = 0;
     refreshPlayRange();
     m_lastError.clear();

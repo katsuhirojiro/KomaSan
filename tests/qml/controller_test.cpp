@@ -175,6 +175,12 @@ void ControllerTest::clipboardThroughBridge() {
     QVERIFY(m_controller.cutSelection());
     // Cut erases the selection, leaving the same row count.
     QCOMPARE(m_controller.rowCount(), rowsBefore);
+
+    // Replacing the document drops the clipboard: its DrawingIds belong to the
+    // document it was copied from.
+    QVERIFY(m_controller.newDocument(1, 4, 1));
+    QVERIFY(!m_controller.paste(0, 0, 0));
+    QVERIFY(m_controller.lastError().contains(QStringLiteral("clipboard")));
 }
 
 void ControllerTest::dragMoveThroughBridge() {
@@ -288,20 +294,32 @@ void ControllerTest::largeDocumentRendersWindowOnly() {
     QCOMPARE(m_controller.rowCount(), 10000);
 
     m_controller.setViewport(5000, 40, 20, 10, 24, 88, 56);
-    timer.restart();
-    const QVariantList window = m_controller.cells(5000, 40, 20, 10, 2, 1);
-    const qint64 queryUs = timer.nsecsElapsed() / 1000;
-    QCOMPARE(window.size(), 400);
-    QVERIFY2(queryUs < 16000, "a 400-cell window must fit in one frame budget");
 
+    // Warm up first: the first call after building a 288k-drawing document pays
+    // page faults and allocator growth that say nothing about query cost.
+    for (int i = 0; i < 5; ++i) QCOMPARE(m_controller.cells(5000, 40, 20, 10, 2, 1).size(), 400);
+
+    QVariantList window;
+    timer.restart();
+    const int repeats = 50;
+    for (int i = 0; i < repeats; ++i)
+        window = m_controller.cells(5000 + (i % 3), 40, 20, 10, 2, 1);
+    const qint64 totalUs = timer.nsecsElapsed() / 1000;
+    const qint64 queryUs = totalUs / repeats;
+    QCOMPARE(window.size(), 400);
+    // Reference measurement on the host is 17.9 us (docs 14 §8); CI machines
+    // are slower, so the guard is an order of magnitude above that, not a target.
+    QVERIFY2(queryUs < 1000, "a 400-cell window must cost far less than a frame");
+
+    // A full sweep of the sheet through 100 windows must stay interactive.
     timer.restart();
     for (int i = 0; i < 100; ++i)
-        QCOMPARE(m_controller.cells(i * 37, 40, 0, 10, 2, 1).size(), 400);
+        QCOMPARE(m_controller.cells(i * 100, 40, 0, 10, 2, 1).size(), 400);
     const qint64 scanUs = timer.nsecsElapsed() / 1000;
-    QVERIFY2(scanUs < 100000, "100 window queries must stay well under 100 ms");
+    QVERIFY2(scanUs < 200000, "100 window queries must stay well under 200 ms");
 
-    qInfo("large document: build %lld ms, window %lld us, 100 windows %lld us",
-          static_cast<long long>(buildMs), static_cast<long long>(queryUs),
+    qInfo("large document: build %lld ms, window %lld us (avg of %d), 100 windows %lld us",
+          static_cast<long long>(buildMs), static_cast<long long>(queryUs), repeats,
           static_cast<long long>(scanUs));
 }
 

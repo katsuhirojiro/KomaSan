@@ -120,6 +120,12 @@ void ViewTest::dragMovesExposure() {
     pump(view, 40);
     sendMouse(view, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
     pump(view, 60);
+    qInfo("drag: dragActive %d, selection row %d height %d",
+          view.rootObject()->property("dragActive").toBool(),
+          view.rootObject()->property("selectionInfo").toMap()
+              .value(QStringLiteral("row")).toInt(),
+          view.rootObject()->property("selectionInfo").toMap()
+              .value(QStringLiteral("height")).toInt());
     QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
     pump(view, 100);
 
@@ -158,8 +164,14 @@ void ViewTest::playheadScrollsViewport() {
     const QVariantMap geometry = controller.geometry();
     const int firstRow = geometry.value(QStringLiteral("firstRow")).toInt();
     const int windowRows = geometry.value(QStringLiteral("rowCount")).toInt();
-    qInfo("playhead follow: document %d rows, window %d rows from %d",
-          controller.rowCount(), windowRows, firstRow);
+    auto* flick = view.rootObject()->findChild<QObject*>(QStringLiteral("flick"));
+    QVERIFY(flick);
+    qInfo("playhead follow: document %d rows, window %d rows from %d "
+          "(contentY %.0f contentHeight %.0f height %.0f visibleRows %d)",
+          controller.rowCount(), windowRows, firstRow,
+          flick->property("contentY").toDouble(), flick->property("contentHeight").toDouble(),
+          flick->property("height").toDouble(),
+          view.rootObject()->property("visibleRows").toInt());
     QVERIFY(firstRow >= 0);
     QVERIFY(firstRow + windowRows <= controller.rowCount() + 1);
     QVERIFY(firstRow > controller.rowCount() / 2);
