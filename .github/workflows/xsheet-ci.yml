@@ -84,7 +84,14 @@ jobs:
           echo
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        run: |
+          set +e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo 2>&1 | tee /tmp/configure.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "CMake Error|error:" -A4 /tmp/configure.log | head -60 | sed 's/^/::error::/'
+          fi
+          exit $rc
 
       - name: Build (core + Qt application + tests)
         run: |
