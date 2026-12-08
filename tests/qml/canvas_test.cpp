@@ -478,8 +478,12 @@ void CanvasTest::redoAndLongSequence() {
         QVERIFY2(now.hash == states[cursor].hash,
                  qPrintable(QStringLiteral("undo to step %1: pixel hash %2, expected %3")
                                 .arg(cursor).arg(now.hash).arg(states[cursor].hash)));
-        QCOMPARE(now.layers, states[cursor].layers);
-        QCOMPARE(now.pages, states[cursor].pages);
+        QVERIFY2(now.layers == states[cursor].layers,
+                 qPrintable(QStringLiteral("undo to step %1: %2 layers, expected %3")
+                                .arg(cursor).arg(now.layers).arg(states[cursor].layers)));
+        QVERIFY2(now.pages == states[cursor].pages,
+                 qPrintable(QStringLiteral("undo to step %1: %2 pages, expected %3")
+                                .arg(cursor).arg(now.pages).arg(states[cursor].pages)));
     }
     QCOMPARE(cursor, std::size_t(0));
     QCOMPARE(snapshot().layers, 1);

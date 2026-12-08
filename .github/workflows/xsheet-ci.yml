@@ -197,13 +197,17 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          timeout 180 ./build/tests/qml/canvas_ui_test -v1 2>&1 | tee /tmp/canvas-ui.log
+          # One function at a time when a few fail: a filtered run keeps its
+          # output short enough that the trace survives annotation truncation.
+          timeout 240 ./build/tests/qml/canvas_ui_test -v1 \
+            hiddenLayerDisappearsFromTheCanvas zoomAndRotationMapThroughTheItem \
+            redoAndLongSequence 2>&1 | tee /tmp/canvas-ui.log
           rc=${PIPESTATUS[0]}
           echo "::notice::canvas_ui_test exit $rc"
           if [ $rc -ne 0 ]; then
             # The tail, verbatim: a QVERIFY2 message is the only place a pixel
             # count, a page box or a stroke position is ever printed.
-            tail -45 /tmp/canvas-ui.log | cut -c1-300 | sed 's/^/::error::  /'
+            tail -30 /tmp/canvas-ui.log | cut -c1-300 | sed 's/^/::error::  /'
           fi
           exit 0
 
