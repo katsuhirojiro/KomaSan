@@ -25,6 +25,7 @@ product does not have to be rewritten for desktop.
 | Core engine | Pure C++20, **no Qt, no OS APIs** — documents, brushes, strokes, animation, format, undo |
 | Build | CMake ≥ 3.25 + Ninja + `CMakePresets.json`; Android via Qt's CMake API (APK/AAB) |
 | Storage | `.koma` container: JSON manifest + binary stroke blobs + original assets |
+| Animation | Koma-San model (drawings vs exposures), with exposure algorithms adapted from OpenToonz under BSD-3 — logic reused, Qt types not |
 
 Three conditions can still change the plan, and they are gates, not
 assumptions: **stylus fidelity on Android (G1)**, **canvas latency on the

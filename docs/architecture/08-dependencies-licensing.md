@@ -77,6 +77,9 @@ Rejected or avoided on purpose:
 - **OpenCV, Eigen** — no computer vision / linear algebra requirement.
 - **Qt WebEngine** — contradiction of local-first, enormous binary.
 - **any analytics/telemetry SDK** — contradicts Charter B.4 and B.6.
+- **OpenToonz as a library or vendored subtree** — only specific exposure
+  algorithms are adapted under BSD-3 (ADR-0009); `thirdparty/` is never
+  touched, and no OpenToonz class enters Koma-San.
 - **a database engine** — the container format is the database.
 
 ## 4. LGPLv3 obligations on Android, plainly stated
@@ -140,6 +143,7 @@ memory exercise.
 | nlohmann/json | 3.11.x | MIT | core-io | yes (statically) | attribution | proposed |
 | miniz | 3.x | MIT | core-io | yes | attribution | proposed |
 | xxHash | 0.8.x | BSD-2 | tools/tests | no | none | proposed |
+| **OpenToonz** (adapted X-sheet logic) | commit `9392ed5b` | **BSD-3-Clause** | core-animation (retyped, no upstream types) | yes (as adapted source) | retain notice + disclaimer; state modifications; no endorsement | **planned**, see [`../third-party/OPENTOONZ-ATTRIBUTION.md`](../third-party/OPENTOONZ-ATTRIBUTION.md) |
 
 ## 7. Assets and content licensing
 

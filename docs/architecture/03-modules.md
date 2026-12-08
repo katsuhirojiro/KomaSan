@@ -68,7 +68,7 @@ Rules, enforced in CI by a link/`#include` linter, not by good intentions:
 | `koma-doc` | Project, Page, Layer, Stroke, Asset, Drawing identities; invariants (locked layers, template protection, duplicate independence) | document state | serialise, render, undo bookkeeping |
 | `koma-paint` | Brush definitions (data), stroke reconstruction, stabilisation (EMA), spacing, tip parameter generation | brush evaluation | rasterise pixels, own input devices |
 | `koma-raster` | Tip mask generation, dab blending into tile bitmaps, dirty-tile computation, eraser (destination-out), thumbnail rendering | pixels of a tile | know about QRhi, Qt, display |
-| `koma-animation` | Scenes, levels, drawings, exposures, holds, blanks, substitution, playback evaluation, onion-skin selection | temporal model | play audio, drive a UI clock |
+| `koma-animation` | Scenes, levels, drawings, exposures, holds, blanks, substitution, playback evaluation, onion-skin selection; `xsheet/` holds exposure algorithms adapted from OpenToonz under BSD-3 (ADR-0009, provenance headers mandatory) | temporal model | play audio, drive a UI clock |
 | `koma-history` | Command stack: stroke commit, exposure edit, page op, layer op; undo/redo with stable identity | edit transactions | touch the document directly (uses transactions) |
 | `koma-io` | Container reader/writer, manifest schema, binary stroke blobs, validation, migration, atomic save, recovery journal | the file format | decide *when* to save |
 | `koma-jobs` | `IJobScheduler`, cancellation tokens, bounded queues (interfaces + simple implementations) | concurrency contracts | spawn OS threads behind the caller's back |

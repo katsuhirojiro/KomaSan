@@ -33,6 +33,11 @@ architecture definition before implementation.
 5. **Then, and only with gates green:** core model, brush engine, page
    manager, X-sheet, UI shells (Charter J.5 complete workflows).
 
+**Parallel, before the X-sheet UI:** port the OpenToonz exposure algorithms
+(plan [`architecture/12`](./architecture/12-opentoonz-integration-plan.md),
+steps S1–S6 are pure-core and UI-independent), then complete the human parity
+verification (S8) against a real OpenToonz build.
+
 Spikes are throwaway by design and are not promoted into production code
 without the ADR process — Charter H.1 forbids experimental code quietly
 becoming production.
@@ -43,7 +48,7 @@ becoming production.
 |---|---|---|
 | M1 Draw | project/page model, 10 brushes, stabilisation, layers, undo, save/recover, tablet shell | artist can sketch and reopen reliably |
 | M2 Storyboard | page manager, template import/repeat, reorder/duplicate/rename/delete, thumbnails | multipage workflow end-to-end (Charter C.1) |
-| M3 Animate | levels, drawings, X-sheet, holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3) |
+| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done |
 | M4 Integrate & qualify | one product, device qualification, performance report (Charter J.6) | G1–G5 green on reference hardware |
 | M5 Desktop (later) | platform adapters + desktop shell | same core, no rewrite (see `10`) |
 

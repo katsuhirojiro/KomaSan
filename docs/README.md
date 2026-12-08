@@ -9,6 +9,7 @@
 | [`RESEARCH.md`](./RESEARCH.md) | Research into Clip Studio Paint, Krita, OpenToonz, and the framework decision |
 | [`TESTING.md`](./TESTING.md) | Test layers, qualification gates, and the current (empty) evidence status |
 | [`ROADMAP.md`](./ROADMAP.md) | Order of work and milestones |
+| [`third-party/OPENTOONZ-ATTRIBUTION.md`](./third-party/OPENTOONZ-ATTRIBUTION.md) | Attribution register for OpenToonz-derived X-sheet logic |
 
 ## ADR index
 
@@ -22,6 +23,7 @@
 | [0006](./adr/0006-qt-free-core.md) | The creative engine has no Qt dependency | accepted |
 | [0007](./adr/0007-document-container.md) | `.koma` container format | accepted (freeze at G5) |
 | [0008](./adr/0008-input-source-abstraction.md) | Input source abstraction (Qt first, native fallback) | accepted (gate G1) |
+| [0009](./adr/0009-opentoonz-xsheet-reuse.md) | Reuse of OpenToonz X-sheet logic (port-with-provenance) | accepted; implementation not started |
 
 ## Conventions
 

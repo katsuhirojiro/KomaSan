@@ -21,6 +21,8 @@ be measured.
 | 8 | Dependency & licence assessment | [`08-dependencies-licensing.md`](./08-dependencies-licensing.md) |
 | 9 | Risks and how they are tested | [`09-risks.md`](./09-risks.md) |
 | 10 | How the same core reaches Windows/macOS | [`10-desktop-path.md`](./10-desktop-path.md) |
+| 11 | OpenToonz X-sheet investigation (files, deps, licences) | [`11-opentoonz-xsheet-investigation.md`](./11-opentoonz-xsheet-investigation.md) |
+| 12 | OpenToonz X-sheet integration plan | [`12-opentoonz-integration-plan.md`](./12-opentoonz-integration-plan.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in

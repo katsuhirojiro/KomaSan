@@ -22,6 +22,7 @@ evidence (device, build id, date, logs).
 | Performance | `tools/bench` stroke replay | reference device + host sanity | G2 budgets (latency, frame rate, uploads, memory, page switch, playback) |
 | Fault injection | harness + adb | device | kill mid-save, truncated entry, read-only/full storage, corrupt preview |
 | Device qualification | scripted adb runs | real tablets | G1 stylus fidelity, G3 packaging, G4 recovery |
+| X-sheet parity (OpenToonz port) | core unit tests + property tests | host | reverse/swing/reframe/step/each/rollup/duplicate semantics, hold-not-copy invariant, insert/remove/clear distinctions |
 
 Rationale for the split: unit tests protect semantics, golden images protect
 *visual* behaviour (a brush can be semantically right and look wrong), device
@@ -58,6 +59,7 @@ skin.
 | G3 | Signed AAB installs from internal testing; 16 KB page compliance; size budget | Play console + `apkanalyzer` output | **not started** |
 | G4 | Save/recovery survives process death and power loss | fault-injection report | **not started** |
 | G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **not started** |
+| G6 | Ported X-sheet ops verified against a real OpenToonz build | signed S8 checklist (`architecture/12` §5) | **not started** — parity is derived from source reading only |
 
 **Reference device:** Redmi Pad SE, 6 GB RAM (Charter G.4). Additional
 devices: one active-stylus tablet, one passive-stylus/plain-touch tablet.
