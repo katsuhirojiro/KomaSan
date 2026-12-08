@@ -170,15 +170,21 @@ those numbers are host numbers; none is a device measurement, and no drawing-fee
 claim follows from them.**
 
 **Executed in CI (Qt 6.12.1, ubuntu-24.04, offscreen/software) — run
-[48122446026](https://github.com/katsuhirojiro/KomaSan/actions/runs/48122446026):**
+[48134721059](https://github.com/katsuhirojiro/KomaSan/actions/runs/48134721059):**
 
 | Check | Result |
 |---|---|
-| Build: core + `koma_xsheet` + `controller_test` + `view_test` | success |
-| `ctest` | **3/3 suites** pass (`xsheet_engine_test`, `controller_test`, `view_test`) |
+| Build: core + `koma_xsheet` + `paint_test` + `paint_bench` + `controller_test` + `view_test` | success, no warnings |
+| `ctest` | **4/4 suites** pass (`xsheet_engine_test`, `paint_test`, `controller_test`, `view_test`) |
 | `qmllint` (SDK 6.12.1) | clean, zero warnings |
 | `koma_xsheet --smoke-test 1500` | window loads QML + bridge, renders, exits 0 |
 | Virtualisation | 576 000-cell document → **65 `QQuickItem`s** |
+| `paint_bench` (host VM, recorded as annotations) | pencil 16–32 µs/sample, ink 24–44, marker 106–226, eraser 85–167 at 120 Hz |
+
+Two things this table does **not** say: that CI numbers equal the development
+host's (they do not — the same code measured 20–40 % apart between the two
+machines, so any single run carries that much variance and only orders of
+magnitude are meaningful), and that any of it is a device measurement.
 
 **Coverage actually implemented** (test function → requirement in §3):
 
@@ -205,9 +211,13 @@ claim follows from them.**
 **Not yet implemented — stated, not hidden:**
 
 1. `roundtrip_*` / save-and-reopen: implemented for the **sheet section**
-   (`serialise.h/.cpp`, tests `testSerialisation`, `testRoundtripAfterEdits`).
-   The `.koma` container (compression, envelope, migration) is still absent, so
-   gate G5 is not started; only the sheet section round-trips today.
+   (`serialise.h/.cpp`, tests `testSerialisation`, `testRoundtripAfterEdits`)
+   and for the **`.koma` container** (`doc/koma_file.*`, `paint_test`
+   `testContainer`: 24-page storyboard with raster, template layers and sheets,
+   hash-identical, plus truncation/corruption/version rejection). G5 additionally
+   requires a representative project saved and reopened *by the application*,
+   which does not exist yet, so G5 is started but not passed. The container has
+   no compression policy and no crash-recovery journal (doc 18 §4).
 2. `cache_consistency`: no caches are implemented yet (§5 item 5 is therefore
    not run; it is a condition on *adding* caches, per directive §2).
 3. `tools/bench`: the harness exists (`tools/bench/xsheet_bench.cpp`) and was

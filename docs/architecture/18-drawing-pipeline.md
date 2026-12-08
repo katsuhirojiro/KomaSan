@@ -239,7 +239,12 @@ Two honest observations from the table:
    numbers are not an artefact of an unoptimised build. They also mean further
    SIMD-style micro-optimisation is unlikely to pay before the *number of pixels
    written* is reduced.
-2. **Marker and eraser cost 2–3× more per written pixel** than direct dab
+2. **The same code measured 20–40 % apart between the development host and the
+   CI virtual machine** (CI: pencil 16 µs, marker 106 µs at 300 px/s; host:
+   20 and 99 µs). Run-to-run variance of that size means these numbers are for
+   *orders of magnitude and hot spots*, not for comparing tools down to a
+   microsecond.
+3. **Marker and eraser cost 2–3× more per written pixel** than direct dab
    rasterisation, because of the coverage-mask pass. That is a deliberate
    purchase of overlap-independent build-up and erasing, and it is the first
    thing to look at if device measurement ever shows a budget miss — with a
