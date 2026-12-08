@@ -208,6 +208,10 @@ private:
     koma::paint::BrushSpec currentSpec() const;
     void invalidate(const doc::Rect& canvasRect);
     void invalidateLocked(const doc::Rect& canvasRect);
+    //! Repaint rectangle for a canvas-space dirty area, expanded to whole tiles:
+    //! the composited unit is a tile, so repainting less than the tiles that were
+    //! recomposited can leave ink that never reaches the screen.
+    QRect repaintRectFor(const doc::Rect& canvasRect) const;
     void fitCamera();
 
     koma::doc::Document m_document;
@@ -222,6 +226,11 @@ private:
     std::uint32_t m_strokePageId = 0;
     std::uint32_t m_strokeLayerId = 0;
     std::int64_t m_strokeStartUs = 0;
+    //! Union of every area this stroke has touched. `endStroke` repaints all of
+    //! it: the incremental rectangles are a hint for the next frame, not a
+    //! guarantee about which tiles changed, and a tile invalidated before the ink
+    //! was committed would otherwise stay stale until something else touched it.
+    doc::Rect m_strokeDirty{};
     QElapsedTimer m_clock;
 
     LayerListModel m_layerModel;

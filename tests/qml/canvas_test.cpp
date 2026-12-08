@@ -593,13 +593,26 @@ void CanvasTest::saveAndReopenFromTheUi() {
     controller.endStroke();
     QVERIFY(controller.addRasterLayer());
     QVERIFY(controller.setLayerOpacity(0, 0.5));
-    const std::uint64_t hash = activeHash(controller);
+    // The stroke went into the bottom layer of page 1, and the layer added after
+    // it is on top. Compare by layer index: which layer happens to be active
+    // after a load is a UI decision, not a property of the file.
+    const auto layerHash = [](CanvasController& c, int index) -> std::uint64_t {
+        koma::doc::Page* page = c.activePage();
+        if (!page || index < 0 || index >= static_cast<int>(page->layerCount())) return 0;
+        return page->layers[static_cast<std::size_t>(index)].raster.contentHash();
+    };
+    const std::uint64_t hash = layerHash(controller, 0);
+    QVERIFY(hash != 0);
     QVERIFY2(controller.save(path), qPrintable(controller.lastError()));
 
     CanvasController reopened;
     QVERIFY2(reopened.load(path), qPrintable(reopened.lastError()));
     QCOMPARE(reopened.pageCount(), 2);
-    QCOMPARE(activeHash(reopened), hash);
+    QVERIFY2(layerHash(reopened, 0) == hash,
+             qPrintable(QStringLiteral("layer 0 hash %1, saved %2")
+                            .arg(layerHash(reopened, 0))
+                            .arg(hash)));
+    QCOMPARE(reopened.activePage()->layerCount(), 2);
     reopened.selectPage(1);
     QVERIFY(reopened.activePage()->layerCount() == 1);
 }

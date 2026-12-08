@@ -543,43 +543,42 @@ void CanvasController::setZoom(qreal zoom) {
     emit cameraChanged();
     // The whole item repaints on a camera change; the tiles themselves are
     // reused, so this is a transform change, not a recomposite.
-    emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 qreal CanvasController::rotation() const { return m_camera.rotationDeg; }
 
 void CanvasController::setRotation(qreal degrees) {
+    m_viewAdjusted = true;
     m_camera.setRotation(static_cast<float>(degrees));
+    // A camera change is a transform change: cameraChanged repaints the whole
+    // item. Emitting a canvas-space rectangle here would have been meaningless,
+    // because the item maps canvas rectangles through the very transform that
+    // just changed.
     emit cameraChanged();
-    emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::zoomAt(qreal x, qreal y, qreal zoom) {
     m_viewAdjusted = true;
     m_camera.zoomAt({static_cast<float>(x), static_cast<float>(y)}, static_cast<float>(zoom));
     emit cameraChanged();
-    emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::panBy(qreal dx, qreal dy) {
     m_viewAdjusted = true;
     m_camera.panByScreen(static_cast<float>(dx), static_cast<float>(dy));
     emit cameraChanged();
-    emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::rotateBy(qreal degrees) {
     m_viewAdjusted = true;
     m_camera.rotateBy(static_cast<float>(degrees));
     emit cameraChanged();
-    emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::zoomToFit() {
     m_viewAdjusted = false;
     fitCamera();
     emit cameraChanged();
-    emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::setViewport(int width, int height) {
@@ -590,7 +589,6 @@ void CanvasController::setViewport(int width, int height) {
     // fitted page happens to be larger than 1:1.
     if (!m_viewAdjusted) fitCamera();
     emit cameraChanged();
-    emit canvasDirty(QRect(0, 0, width, height));
 }
 
 void CanvasController::fitCamera() {
@@ -685,6 +683,7 @@ bool CanvasController::beginStroke(qreal x, qreal y, qreal pressure) {
     m_strokePageId = page->id;
     m_strokeLayerId = layer->id;
     m_strokeStartUs = sample.timeUs;
+    m_strokeDirty = {};
     lock.unlock();
     return true;
 }
@@ -702,12 +701,12 @@ bool CanvasController::continueStroke(qreal x, qreal y, qreal pressure) {
     sample.kind = koma::paint::PointerKind::Stylus;
     sample.capabilities = koma::paint::CapPressure;
     const koma::paint::LiveStroke::Update update = m_stroke->addSample(sample, sample.timeUs);
-    koma::doc::Rect dirty = update.dirty;
+    const koma::doc::Rect dirty = update.dirty;
+    if (!dirty.empty()) m_strokeDirty = doc::unite(m_strokeDirty, dirty);
     invalidateLocked(dirty);
+    const QRect repaint = repaintRectFor(dirty);
     lock.unlock();
-    if (!dirty.empty()) {
-        emit canvasDirty(QRect(dirty.x, dirty.y, dirty.width, dirty.height));
-    }
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
     return true;
 }
 
@@ -716,7 +715,8 @@ bool CanvasController::endStroke() {
     if (!m_stroke) return false;
     koma::doc::Layer* layer = activeLayer();
     const koma::paint::LiveStroke::Update update = m_stroke->finish(m_clock.elapsed() * 1000);
-    koma::doc::Rect dirty = update.dirty;
+    const koma::doc::Rect dirty = doc::unite(m_strokeDirty, update.dirty);
+    m_strokeDirty = {};
     invalidateLocked(dirty);
     if (layer && layer->id == m_strokeLayerId && m_recorder) {
         koma::doc::Edit edit = m_recorder->finish(layer->raster, m_strokePageId, m_strokeLayerId,
@@ -725,8 +725,9 @@ bool CanvasController::endStroke() {
     }
     m_stroke.reset();
     m_recorder.reset();
+    const QRect repaint = repaintRectFor(dirty);
     lock.unlock();
-    if (!dirty.empty()) emit canvasDirty(QRect(dirty.x, dirty.y, dirty.width, dirty.height));
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
     emit historyChanged();
     return true;
 }
@@ -740,6 +741,7 @@ void CanvasController::cancelStroke() {
     m_stroke.reset();
     m_recorder.reset();
     invalidateLocked({-1000000, -1000000, 2000000, 2000000});
+    m_strokeDirty = {};
     (void)layer;
     lock.unlock();
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
@@ -857,6 +859,16 @@ QPointF CanvasController::mapItemToCanvas(QPointF itemPoint) const {
 }
 
 // --- helpers ----------------------------------------------------------------
+
+QRect CanvasController::repaintRectFor(const doc::Rect& canvasRect) const {
+    if (canvasRect.empty()) return {};
+    const int tile = doc::RasterImage::kTile;
+    const int x0 = (canvasRect.x / tile) * tile;
+    const int y0 = (canvasRect.y / tile) * tile;
+    const int x1 = ((canvasRect.right() + tile - 1) / tile) * tile;
+    const int y1 = ((canvasRect.bottom() + tile - 1) / tile) * tile;
+    return QRect(x0, y0, x1 - x0, y1 - y0);
+}
 
 void CanvasController::invalidateLocked(const doc::Rect& canvasRect) {
     koma::doc::Page* page = m_document.pageAt(m_pageIndex);
