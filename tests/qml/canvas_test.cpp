@@ -35,7 +35,10 @@ void pump(int ms = 40) {
 QImage grab(QQuickView& view) {
     view.update();
     pump(40);
-    return view.grabWindow();
+    qInfo("grab: rendering the window");
+    QImage image = view.grabWindow();
+    qInfo("grab: %dx%d", image.width(), image.height());
+    return image;
 }
 
 //! Dark pixels (ink) inside the canvas area of a grabbed frame.
@@ -120,6 +123,7 @@ void CanvasTest::drag(QQuickView& view, QPoint from, QPoint to, int steps) {
 }
 
 void CanvasTest::windowLoadsWithCanvasAndPanel() {
+    qInfo("enter windowLoadsWithCanvasAndPanel");
     CanvasController controller;
     controller.newIllustration(800, 600);
     QQuickView view;
@@ -142,6 +146,7 @@ void CanvasTest::windowLoadsWithCanvasAndPanel() {
 }
 
 void CanvasTest::dragDrawsIntoTheDocument() {
+    qInfo("enter dragDrawsIntoTheDocument");
     CanvasController controller;
     controller.newIllustration(800, 600);
     QQuickView view;
@@ -163,7 +168,11 @@ void CanvasTest::dragDrawsIntoTheDocument() {
 
     const QPoint from = area.center() - QPoint(80, 40);
     const QPoint to = area.center() + QPoint(80, 40);
+    qInfo("drag: press at %d,%d", from.x(), from.y());
     drag(view, from, to);
+    qInfo("drag: released, hash %llu -> %llu",
+          static_cast<unsigned long long>(hashBefore),
+          static_cast<unsigned long long>(activeHash(controller)));
 
     QVERIFY(activeHash(controller) != hashBefore);
     const QImage after = grab(view);
@@ -176,6 +185,7 @@ void CanvasTest::dragDrawsIntoTheDocument() {
 }
 
 void CanvasTest::canvasRepaintsOnlyTouchedTiles() {
+    qInfo("enter canvasRepaintsOnlyTouchedTiles");
     CanvasController controller;
     controller.newIllustration(2048, 2048);
     QQuickView view;
@@ -200,6 +210,7 @@ void CanvasTest::canvasRepaintsOnlyTouchedTiles() {
 }
 
 void CanvasTest::layerPanelFollowsDocument() {
+    qInfo("enter layerPanelFollowsDocument");
     CanvasController controller;
     controller.newIllustration(600, 600);
     QQuickView view;
@@ -232,6 +243,7 @@ void CanvasTest::layerPanelFollowsDocument() {
 }
 
 void CanvasTest::layerButtonsChangeTheDocument() {
+    qInfo("enter layerButtonsChangeTheDocument");
     CanvasController controller;
     controller.newIllustration(600, 600);
     QQuickView view;
@@ -269,6 +281,7 @@ void CanvasTest::layerButtonsChangeTheDocument() {
 }
 
 void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
+    qInfo("enter hiddenLayerDisappearsFromTheCanvas");
     CanvasController controller;
     controller.newIllustration(600, 600);
     QQuickView view;
@@ -301,6 +314,7 @@ void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
 }
 
 void CanvasTest::undoRestoresPixelsAndCanvas() {
+    qInfo("enter undoRestoresPixelsAndCanvas");
     CanvasController controller;
     controller.newIllustration(600, 600);
     QQuickView view;
@@ -337,6 +351,7 @@ void CanvasTest::undoRestoresPixelsAndCanvas() {
 }
 
 void CanvasTest::redoAndLongSequence() {
+    qInfo("enter redoAndLongSequence");
     CanvasController controller;
     controller.newIllustration(512, 512);
     const std::uint64_t initial = activeHash(controller);
@@ -389,6 +404,7 @@ void CanvasTest::redoAndLongSequence() {
 }
 
 void CanvasTest::lockedLayerRefusesDrawing() {
+    qInfo("enter lockedLayerRefusesDrawing");
     CanvasController controller;
     controller.newIllustration(400, 400);
     QVERIFY(controller.setLayerLocked(0, true));
@@ -400,6 +416,7 @@ void CanvasTest::lockedLayerRefusesDrawing() {
 }
 
 void CanvasTest::zoomAndRotationMapThroughTheItem() {
+    qInfo("enter zoomAndRotationMapThroughTheItem");
     CanvasController controller;
     controller.newIllustration(800, 600);
     QQuickView view;
@@ -452,6 +469,7 @@ void CanvasTest::zoomAndRotationMapThroughTheItem() {
 }
 
 void CanvasTest::pagesAreIndependent() {
+    qInfo("enter pagesAreIndependent");
     CanvasController controller;
     controller.newStoryboard(3, 400, 300);
     QCOMPARE(controller.pageCount(), 3);
@@ -480,6 +498,7 @@ void CanvasTest::pagesAreIndependent() {
 }
 
 void CanvasTest::saveAndReopenFromTheUi() {
+    qInfo("enter saveAndReopenFromTheUi");
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const QString path = directory.filePath(QStringLiteral("session.koma"));

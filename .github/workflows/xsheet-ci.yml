@@ -200,7 +200,7 @@ jobs:
           rc=${PIPESTATUS[0]}
           echo "::notice::canvas_ui_test exit $rc"
           if [ $rc -ne 0 ]; then
-            grep -nE "FAIL!|Received signal|Loc:|Actual|Expected|PASS|Totals|QWARN|QFATAL" /tmp/canvas-ui.log \
+            grep -nE "FAIL!|Received signal|Loc:|Actual|Expected|PASS|QINFO|Totals|QWARN|QFATAL" /tmp/canvas-ui.log \
               | tail -30 | cut -c1-240 | sed 's/^/::error::  /'
           fi
           exit 0
