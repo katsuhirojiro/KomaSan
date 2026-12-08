@@ -1,8 +1,11 @@
 name: xsheet-ci
 
-# Proves the X-sheet core, the Qt bridge and the QML workspace build and run on
-# a machine that has a real Qt 6 development installation. The agent sandbox has
-# none, so this workflow is the only place Phases 1-2 can be executed.
+# Proves the X-sheet core, the Qt bridge and the QML workspace build and run on a
+# machine with a real Qt 6 development installation. The agent sandbox has none,
+# so this workflow is the only place Phases 1-2 can be executed.
+#
+# Diagnostics rule: step logs are not readable from the agent, so anything that
+# has to be *seen* is echoed as a workflow annotation (::error:: / ::notice::).
 on:
   push:
     branches: ['**']
@@ -16,17 +19,45 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Qt 6.12.1 (development installation)
-        uses: jurplel/install-qt-action@v4
+      - name: Python for aqt
+        uses: actions/setup-python@v5
         with:
-          version: '6.12.1'
-          modules: 'qtdeclarative qt5compat'
-          cache: true
+          python-version: '3.12'
+
+      - name: Install Qt 6 (development installation, aqt)
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          AVAIL=$(aqt list-qt linux desktop || true)
+          echo "::notice::aqt knows these Qt versions: $(echo "$AVAIL" | tail -3 | tr '\n' ' ')"
+          V=$(echo "$AVAIL" | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ -z "$V" ]; then
+            echo "::error::aqt returned no Qt 6 desktop versions"
+            exit 1
+          fi
+          echo "::notice::installing Qt $V"
+          aqt install-qt linux desktop "$V" linux_gcc_64 -O "$HOME/Qt" \
+              --modules qtdeclarative || {
+                echo "::error::aqt install failed for Qt $V (see step log)"
+                exit 1
+              }
+          echo "$HOME/Qt/$V/gcc_64/bin" >> "$GITHUB_PATH"
+          echo "QT_ROOT=$HOME/Qt/$V/gcc_64" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V installed at $HOME/Qt/$V/gcc_64"
 
       - name: Toolchain packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev \
+                                  libxkbcommon-x11-0 libfontconfig1
+
+      - name: Qt sanity (version, moc, qml import path)
+        run: |
+          set -eu
+          echo "::notice::qmake: $(command -v qmake6 || command -v qmake) $(qmake -query QT_VERSION 2>/dev/null || true)"
+          echo "::notice::moc: $(command -v moc || true)"
+          ls "$QT_ROOT/qml" | tr '\n' ' ' | head -c 600
+          echo
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -34,11 +65,18 @@ jobs:
       - name: Build (core + Qt application + tests)
         run: cmake --build build
 
-      - name: Qt-free core and bridge/QML tests
+      - name: Qt-free core, bridge and QML runtime tests
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          set -eu
+          if ! ctest --test-dir build --output-on-failure; then
+            for log in build/Testing/Temporary/LastTest.log; do
+              [ -f "$log" ] && tail -c 1500 "$log" | sed 's/^/::error::/' || true
+            done
+            exit 1
+          fi
 
       - name: QML lint
         run: tools/lint-qml.sh "$(command -v qmllint)"
@@ -47,12 +85,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: ./build/src/ui/koma_xsheet --smoke-test 1500
+        run: ./build/src/ui/koma_xsheet --smoke-test 1500 && echo "::notice::application ran and exited 0"
 
-      - name: Upload test logs
+      - name: Test log
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-logs
-          path: build/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
+        run: |
+          for log in build/Testing/Temporary/LastTest.log; do
+            [ -f "$log" ] && tail -c 1200 "$log" | sed 's/^/::notice::/'
+          done
+          exit 0
