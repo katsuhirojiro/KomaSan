@@ -41,6 +41,11 @@ FocusScope {
     property int dragLevel: -1
     property bool dragActive: false
     property bool dragging: false
+    //! Pointer-path diagnostics: a drag that never reaches `onReleased` must be
+    //! visible in tests instead of looking like a silently ignored gesture.
+    property int pressCount: 0
+    property int moveCount: 0
+    property int releaseCount: 0
 
     signal frameReported(int frame)
 
@@ -139,14 +144,18 @@ FocusScope {
         if (!root.sheet)
             return
         let frame = root.sheet.frame
-        if (frame >= root.firstRow && frame < root.firstRow + root.visibleRows)
+        // Measure the window from the flickable itself: `visibleRows` is a
+        // binding that lags behind the first layout pass, and using a stale
+        // value scrolls past the end of the sheet.
+        let rowsInView = Math.max(1, Math.ceil(flick.height / root.rowHeight))
+        if (frame >= root.firstRow && frame < root.firstRow + rowsInView)
             return
         // Centre the frame, but never scroll past the last full window: the
         // playhead must stay visible at the end of the sheet too.
         let lastFirstRow = Math.min(
-            Math.max(0, root.sheet.rowCount - root.visibleRows),
+            Math.max(0, root.sheet.rowCount - rowsInView),
             Math.max(0, Math.floor((flick.contentHeight - flick.height) / root.rowHeight)))
-        let targetRow = Math.min(Math.max(0, frame - Math.floor(root.visibleRows / 2)),
+        let targetRow = Math.min(Math.max(0, frame - Math.floor(rowsInView / 2)),
                                  lastFirstRow)
         let target = targetRow * root.rowHeight
         if (Math.abs(target - flick.contentY) < 1)
@@ -220,6 +229,8 @@ FocusScope {
             contentHeight: root.sheet.rowCount * root.rowHeight
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
+            // A pointer that lands on a cell is dragging cells, not the sheet.
+            interactive: !pointer.pressed
             onContentYChanged: {
                 let row = Math.floor(contentY / root.rowHeight)
                 if (row !== root.firstRow) root.firstRow = row
@@ -331,6 +342,7 @@ FocusScope {
                 // moves and the drag never reaches `onReleased`.
                 preventStealing: true
                 onPressed: function(mouse) {
+                    root.pressCount++
                     let hit = root.sheet.hitTest(mouse.x, mouse.y)
                     if (!hit.valid) return
                     root.dragRow = hit.row
@@ -342,6 +354,7 @@ FocusScope {
                     root.dragActive = false
                 }
                 onPositionChanged: function(mouse) {
+                    root.moveCount++
                     if (!pressed) return
                     let hit = root.sheet.hitTest(mouse.x, mouse.y)
                     if (!hit.valid) return
@@ -351,6 +364,7 @@ FocusScope {
                     }
                 }
                 onReleased: function(mouse) {
+                    root.releaseCount++
                     if (!root.dragActive) { root.dragActive = false; return }
                     let hit = root.sheet.hitTest(mouse.x, mouse.y)
                     root.dragActive = false

@@ -9,6 +9,7 @@
 #include "controller.h"
 
 #include <QMouseEvent>
+#include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QtTest>
@@ -31,8 +32,9 @@ QPoint cellCentre(int row, int level) {
 //! needs an explicit pressed-button move to reach the MouseArea.
 void sendMouse(QQuickView& view, QEvent::Type type, const QPoint& pos,
                Qt::MouseButton button, Qt::MouseButtons buttons) {
-    QMouseEvent event(type, QPointF(pos), QPointF(view.mapToGlobal(pos)), button,
-                      buttons, Qt::NoModifier);
+    QMouseEvent event(type, QPointF(pos), QPointF(pos), QPointF(view.mapToGlobal(pos)),
+                      button, buttons, Qt::NoModifier,
+                      QPointingDevice::primaryPointingDevice());
     QCoreApplication::sendEvent(&view, &event);
     QCoreApplication::processEvents();
 }
@@ -120,12 +122,17 @@ void ViewTest::dragMovesExposure() {
     pump(view, 40);
     sendMouse(view, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
     pump(view, 60);
-    qInfo("drag: dragActive %d, selection row %d height %d",
-          view.rootObject()->property("dragActive").toBool(),
-          view.rootObject()->property("selectionInfo").toMap()
-              .value(QStringLiteral("row")).toInt(),
-          view.rootObject()->property("selectionInfo").toMap()
-              .value(QStringLiteral("height")).toInt());
+    const QString dragState =
+        QStringLiteral("press=%1 move=%2 release=%3 dragActive=%4 selection=%5x%6@%7,%8")
+            .arg(view.rootObject()->property("pressCount").toInt())
+            .arg(view.rootObject()->property("moveCount").toInt())
+            .arg(view.rootObject()->property("releaseCount").toInt())
+            .arg(view.rootObject()->property("dragActive").toBool() ? 1 : 0)
+            .arg(controller.selection().value(QStringLiteral("width")).toInt())
+            .arg(controller.selection().value(QStringLiteral("height")).toInt())
+            .arg(controller.selection().value(QStringLiteral("row")).toInt())
+            .arg(controller.selection().value(QStringLiteral("level")).toInt());
+    qInfo("drag: %s", qPrintable(dragState));
     QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
     pump(view, 100);
 
@@ -135,7 +142,8 @@ void ViewTest::dragMovesExposure() {
     QCOMPARE(controller.rowCount(), 20);
     const QVariantList source = controller.cells(0, 1, 0, 1, 0, 0);
     QVERIFY(!source.isEmpty());
-    QVERIFY(source.first().toMap().value(QStringLiteral("visual")).toInt() == 0);
+    QVERIFY2(source.first().toMap().value(QStringLiteral("visual")).toInt() == 0,
+             qPrintable(QStringLiteral("source cell still exposed; ") + dragState));
     const QVariantList target = controller.cells(4, 1, 0, 1, 0, 0);
     QCOMPARE(target.first().toMap().value(QStringLiteral("number")).toString(),
              QStringLiteral("1"));
@@ -172,9 +180,15 @@ void ViewTest::playheadScrollsViewport() {
           flick->property("contentY").toDouble(), flick->property("contentHeight").toDouble(),
           flick->property("height").toDouble(),
           view.rootObject()->property("visibleRows").toInt());
-    QVERIFY(firstRow >= 0);
-    QVERIFY(firstRow + windowRows <= controller.rowCount() + 1);
-    QVERIFY(firstRow > controller.rowCount() / 2);
+    const QString windowState =
+        QStringLiteral("firstRow=%1 windowRows=%2 documentRows=%3 contentY=%4")
+            .arg(firstRow)
+            .arg(windowRows)
+            .arg(controller.rowCount())
+            .arg(flick->property("contentY").toDouble());
+    QVERIFY2(firstRow >= 0 && firstRow > controller.rowCount() / 2,
+             qPrintable(windowState));
+    QVERIFY2(firstRow + windowRows <= controller.rowCount(), qPrintable(windowState));
 }
 
 void ViewTest::rejectedEditIsReportedInTheUi() {

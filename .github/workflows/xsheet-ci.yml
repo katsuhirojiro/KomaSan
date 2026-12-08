@@ -114,11 +114,13 @@ jobs:
               print(f"::error::no junit report: {exc}")
               sys.exit(1 if rc else 0)
           failed = []
+          passed = []
           for case in root.iter('testcase'):
               if list(case.findall('failure')):
                   failed.append(case.get('name'))
               else:
-                  print(f"::notice::{case.get('name')} passed ({case.get('time')}s)")
+                  passed.append(case.get('name'))
+          print("::notice::passed: " + (", ".join(passed) if passed else "none"))
           if not failed:
               sys.exit(1 if rc else 0)
           log = ''
