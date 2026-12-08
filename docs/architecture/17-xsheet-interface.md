@@ -114,9 +114,9 @@ row.
 | Gesture | Bridge invokable | Core |
 |---|---|---|
 | Tap cell | `hitTest(x, y)` → `selectCell(row, level)` | `view::hitTest`, `SelectionState::begin` |
-| Drag across cells | `extendSelection(row, level)` per hit test | `SelectionState::extendTo` |
-| Shift-tap / header tap | `extendSelection`, `selectRows`, `selectLevel` | selection only |
-| Drag selected block | `moveSelection(level, row, insert)` | `moveCells(..., insert)` |
+| Drag a cell or the selection | `moveSelection(level, row, insert)` on release | `moveCells(..., insert)` |
+| Shift-tap / shift-drag | `extendSelection(row, level)` — never moves | `SelectionState::extendTo` |
+| Header tap | `selectRows`, `selectLevel` | selection only |
 | Insert / remove frame | `insertFrames`, `removeFrames` | `ops::insertFrames/removeFrames` |
 | Copy / cut / paste | `copySelection`, `cutSelection`, `paste(level,row,mode)` | `clipboard::copy/paste` |
 | Erase | `eraseSelection`, `setCell(row, level, number)` | `clearFrames`, `setCell` |
@@ -277,7 +277,8 @@ candidate).
    block one row above the drop row, and a *downward* insert-drag shorter than
    the block is a no-op (`ops::moveCells` clamps the insertion point). That is
    the behaviour the runtime test pins; it has **not** been compared with
-   OpenToonz, so it is recorded as a question, not as parity.
+   OpenToonz, so it is recorded as a question, not as parity. There is no drag
+   ghost yet: the cells jump on release.
 5. **Registered type instead of injected `var`.** The loader injects the
    controller with `setInitialProperties`, which keeps the QML free of a
    duplicate API description but also means `qmllint` cannot type every call.

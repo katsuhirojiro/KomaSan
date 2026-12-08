@@ -40,6 +40,7 @@ FocusScope {
     property int dragRow: -1
     property int dragLevel: -1
     property bool dragActive: false
+    property bool moveArmed: false
     property bool dragging: false
     //! Pointer-path diagnostics: a drag that never reaches `onReleased` must be
     //! visible in tests instead of looking like a silently ignored gesture.
@@ -388,31 +389,48 @@ FocusScope {
                     if (!hit.valid) return
                     root.dragRow = hit.row
                     root.dragLevel = hit.level
-                    if (mouse.modifiers & Qt.ShiftModifier)
-                        root.sheet.extendSelection(hit.row, hit.level)
-                    else
-                        root.sheet.selectCell(hit.row, hit.level)
                     root.dragActive = false
+                    if (mouse.modifiers & Qt.ShiftModifier) {
+                        // Shift extends the range; it never moves cells.
+                        root.sheet.extendSelection(hit.row, hit.level)
+                        root.moveArmed = false
+                        return
+                    }
+                    let selection = root.sheet.selection()
+                    let inside = !selection.empty &&
+                                 hit.row >= selection.row &&
+                                 hit.row < selection.row + selection.height &&
+                                 hit.level >= selection.level &&
+                                 hit.level < selection.level + selection.width
+                    // A press inside the selection (or a fresh tap) arms a move:
+                    // dragging then moves those cells instead of selecting more.
+                    if (!inside)
+                        root.sheet.selectCell(hit.row, hit.level)
+                    root.moveArmed = true
                 }
                 onPositionChanged: function(mouse) {
                     root.moveCount++
                     if (!pressed) return
                     let hit = root.sheet.hitTest(mouse.x, mouse.y)
                     if (!hit.valid) return
-                    if (hit.row !== root.dragRow || hit.level !== root.dragLevel) {
-                        root.dragActive = true
+                    if (hit.row === root.dragRow && hit.level === root.dragLevel)
+                        return
+                    root.dragActive = true
+                    if (!root.moveArmed)
                         root.sheet.extendSelection(hit.row, hit.level)
-                    }
                 }
                 onReleased: function(mouse) {
                     root.releaseCount++
-                    if (!root.dragActive) { root.dragActive = false; return }
-                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
+                    let armed = root.moveArmed
+                    let active = root.dragActive
+                    root.moveArmed = false
                     root.dragActive = false
+                    if (!armed || !active) return
+                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
                     if (!hit.valid) return
                     // Ctrl drag inserts (shifts frames), plain drag overwrites.
                     root.sheet.moveSelection(hit.level, hit.row,
-                                        (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                             (mouse.modifiers & Qt.ControlModifier) !== 0)
                 }
             }
         }
