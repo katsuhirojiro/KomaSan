@@ -106,13 +106,13 @@ QRect CanvasTest::canvasRect(QQuickView& view) {
 }
 
 void CanvasTest::drag(QQuickView& view, QPoint from, QPoint to, int steps) {
-    QTest::mousePress(view.window(), Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mousePress(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, from);
     for (int i = 1; i <= steps; ++i) {
         const QPoint at = from + (to - from) * i / steps;
-        QTest::mouseMove(view.window(), at);
+        QTest::mouseMove(static_cast<QQuickWindow*>(&view), at);
         pump(4);
     }
-    QTest::mouseRelease(view.window(), Qt::LeftButton, Qt::NoModifier, to);
+    QTest::mouseRelease(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, to);
     pump(60);
 }
 
