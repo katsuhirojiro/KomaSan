@@ -168,7 +168,7 @@ void ControllerTest::clipboardThroughBridge() {
     QVERIFY(m_controller.paste(1, 0, 0));  // insert into the second column
     QCOMPARE(m_controller.rowCount(), rowsBefore + 3);
     // Cross-column paste copies artwork once per distinct drawing.
-    const int pasted = m_controller.scene()->levelAt(1)->drawings.size();
+    const int pasted = m_controller.scene().levelAt(1)->drawings.size();
     QVERIFY(pasted > 0);
 
     QVERIFY(m_controller.undo());
@@ -180,7 +180,7 @@ void ControllerTest::clipboardThroughBridge() {
 void ControllerTest::dragMoveThroughBridge() {
     QVERIFY(m_controller.newDocument(2, 10, 1));
     const QString before = QString::fromStdString(
-        m_controller.scene()->levelAt(0)->drawings.front().number.str());
+        m_controller.scene().levelAt(0)->drawings.front().number.str());
 
     m_controller.selectCell(0, 0);
     // Grab three frames and move them down four rows, inserting.
@@ -217,7 +217,7 @@ void ControllerTest::playbackAdvances() {
     m_controller.stepFrame(-99);
     QCOMPARE(m_controller.frame(), 0);
 
-    QSignalSpy frameSpy(m_controller, &SheetController::frameChanged);
+    QSignalSpy frameSpy(&m_controller, &SheetController::frameChanged);
     m_controller.togglePlayback();
     QVERIFY(m_controller.playing());
     QTRY_VERIFY_WITH_TIMEOUT(frameSpy.count() >= 2, 2000);
@@ -228,7 +228,7 @@ void ControllerTest::playbackAdvances() {
 void ControllerTest::errorsDoNotMutateDocument() {
     QVERIFY(m_controller.newDocument(1, 5, 1));
     const int rows = m_controller.rowCount();
-    const int drawings = m_controller.scene()->levelAt(0)->drawings.size();
+    const int drawings = m_controller.scene().levelAt(0)->drawings.size();
 
     QVERIFY(!m_controller.setCell(0, 0, 999));      // no such drawing
     QVERIFY(!m_controller.setCell(0, 9, 1));        // no such level
@@ -237,7 +237,7 @@ void ControllerTest::errorsDoNotMutateDocument() {
     QVERIFY(!m_controller.lastError().isEmpty());
 
     QCOMPARE(m_controller.rowCount(), rows);
-    QCOMPARE(static_cast<int>(m_controller.scene()->levelAt(0)->drawings.size()), drawings);
+    QCOMPARE(static_cast<int>(m_controller.scene().levelAt(0)->drawings.size()), drawings);
     QCOMPARE(m_controller.canUndo(), false);
 }
 
@@ -247,8 +247,8 @@ void ControllerTest::saveReopenContinueEditing() {
     m_controller.selectRows(0, 3);
     QVERIFY(m_controller.applyPattern(QStringLiteral("reverse"), 0, 0));
     const int rows = m_controller.rowCount();
-    const int drawings0 = static_cast<int>(m_controller.scene()->levelAt(0)->drawings.size());
-    const int drawings1 = static_cast<int>(m_controller.scene()->levelAt(1)->drawings.size());
+    const int drawings0 = static_cast<int>(m_controller.scene().levelAt(0)->drawings.size());
+    const int drawings1 = static_cast<int>(m_controller.scene().levelAt(1)->drawings.size());
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -260,8 +260,8 @@ void ControllerTest::saveReopenContinueEditing() {
     SheetController reopened;
     QVERIFY(reopened.loadSheet(path));
     QCOMPARE(reopened.rowCount(), rows);
-    QCOMPARE(static_cast<int>(reopened.scene()->levelAt(0)->drawings.size()), drawings0);
-    QCOMPARE(static_cast<int>(reopened.scene()->levelAt(1)->drawings.size()), drawings1);
+    QCOMPARE(static_cast<int>(reopened.scene().levelAt(0)->drawings.size()), drawings0);
+    QCOMPARE(static_cast<int>(reopened.scene().levelAt(1)->drawings.size()), drawings1);
 
     // Continued editing on the reopened document.
     QVERIFY(reopened.insertFrames(0, 0, 4));
