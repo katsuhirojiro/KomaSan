@@ -155,7 +155,7 @@ jobs:
                   # A crash can be silent; then the tail of the section is the
                   # only evidence there is.
                   interesting = [l.strip() for l in body.splitlines() if l.strip()][-25:]
-              for line in interesting[:20]:
+              for line in interesting[:40]:
                   print(f"::error::  {line[:300]}")
           sys.exit(1)
           PYEOF

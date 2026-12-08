@@ -322,6 +322,10 @@ void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
 
     const QRect area = canvasRect(view);
     const std::uint64_t before = activeHash(controller);
+    // The first grab makes the freshly shown window render once: without it the
+    // frame after the drag is sometimes still the one from before the window had
+    // a backing store.
+    QVERIFY2(!grab(view).isNull(), "the window produced no frame");
     qInfo("hidden: item %dx%d, page box %d,%d %dx%d, press maps to canvas %.1f,%.1f",
           area.width(), area.height(), pageRect(view).x(), pageRect(view).y(),
           pageRect(view).width(), pageRect(view).height(),
