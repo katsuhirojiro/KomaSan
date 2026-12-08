@@ -434,65 +434,75 @@ void CanvasTest::redoAndLongSequence() {
     CanvasController controller;
     controller.newIllustration(512, 512);
 
-    // A long mixed sequence through the *controller's own* API - strokes and
-    // layer operations interleaved - recorded as separate pixel and structure
-    // facts so a mismatch says which one moved.
-    struct Snapshot {
-        std::uint64_t hash = 0;
-        int layers = 0;
-        int pages = 0;
-    };
-    const auto snapshot = [&controller]() {
-        Snapshot s;
-        s.hash = activeHash(controller);
-        s.layers = controller.activePage() ? static_cast<int>(controller.activePage()->layerCount()) : 0;
-        s.pages = controller.pageCount();
-        return s;
+    // Fingerprint the whole page: every layer's kind, visibility, lock, opacity,
+    // name and pixels, in order. Undo has to restore the page, not just whichever
+    // layer happens to be active afterwards.
+    const auto fingerprint = [](CanvasController& c) {
+        QString text = QStringLiteral("pages=%1;").arg(c.pageCount());
+        koma::doc::Page* page = c.activePage();
+        if (!page) return text + QStringLiteral("no-page");
+        text += QStringLiteral("layers=%1;").arg(page->layerCount());
+        for (const koma::doc::Layer& layer : page->layers) {
+            text += QStringLiteral("%1|%2|%3|%4|%5|%6;")
+                        .arg(QString::fromStdString(layer.name))
+                        .arg(static_cast<int>(layer.kind))
+                        .arg(layer.visible ? 1 : 0)
+                        .arg(layer.locked ? 1 : 0)
+                        .arg(static_cast<double>(layer.opacity), 0, 'f', 3)
+                        .arg(layer.raster.contentHash());
+        }
+        return text;
     };
 
-    std::vector<Snapshot> states;
-    states.push_back(snapshot());
+    std::vector<QString> states;
+    states.push_back(fingerprint(controller));
     for (int i = 0; i < 12; ++i) {
-        if (i % 3 == 0) {
-            QVERIFY(controller.addRasterLayer());
-        } else {
-            QVERIFY(controller.beginStroke(40.0 + i * 12.0, 60.0, 1.0));
-            for (int step = 1; step <= 16; ++step) {
-                QVERIFY(controller.continueStroke(40.0 + i * 12.0 + step * 3.0,
-                                                 60.0 + step * 1.5, 1.0));
-            }
-            QVERIFY(controller.endStroke());
+        switch (i % 4) {
+            case 0:
+                QVERIFY(controller.addRasterLayer());
+                break;
+            case 1:
+                QVERIFY(controller.beginStroke(40.0 + i * 12.0, 60.0, 1.0));
+                for (int step = 1; step <= 16; ++step) {
+                    QVERIFY(controller.continueStroke(40.0 + i * 12.0 + step * 3.0,
+                                                      60.0 + step * 1.5, 1.0));
+                }
+                QVERIFY(controller.endStroke());
+                break;
+            case 2:
+                QVERIFY(controller.setLayerOpacity(controller.activeLayerRow(), 0.4 + 0.05 * i));
+                break;
+            default:
+                QVERIFY(controller.renameLayerRow(controller.activeLayerRow(),
+                                                  QStringLiteral("layer %1").arg(i)));
+                break;
         }
-        states.push_back(snapshot());
-        QVERIFY(states.back().hash != states[states.size() - 2].hash ||
-                states.back().layers != states[states.size() - 2].layers);
+        states.push_back(fingerprint(controller));
+        QVERIFY2(states.back() != states[states.size() - 2],
+                 qPrintable(QStringLiteral("step %1 changed nothing").arg(i)));
     }
 
-    // Walk all the way back: every step must restore exactly the recorded state.
+    // All the way back, one entry at a time: every step must restore the page
+    // exactly, including layers created and destroyed along the way.
     std::size_t cursor = states.size() - 1;
     while (controller.canUndo()) {
         QVERIFY(controller.undo());
         QVERIFY(cursor > 0);
         --cursor;
-        const Snapshot now = snapshot();
-        QVERIFY2(now.hash == states[cursor].hash,
-                 qPrintable(QStringLiteral("undo to step %1: pixel hash %2, expected %3")
-                                .arg(cursor).arg(now.hash).arg(states[cursor].hash)));
-        QVERIFY2(now.layers == states[cursor].layers,
-                 qPrintable(QStringLiteral("undo to step %1: %2 layers, expected %3")
-                                .arg(cursor).arg(now.layers).arg(states[cursor].layers)));
-        QVERIFY2(now.pages == states[cursor].pages,
-                 qPrintable(QStringLiteral("undo to step %1: %2 pages, expected %3")
-                                .arg(cursor).arg(now.pages).arg(states[cursor].pages)));
+        const QString now = fingerprint(controller);
+        QVERIFY2(now == states[cursor],
+                 qPrintable(QStringLiteral("undo to step %1:\n  now %2\n  was %3")
+                                .arg(cursor)
+                                .arg(now)
+                                .arg(states[cursor])));
     }
     QCOMPARE(cursor, std::size_t(0));
-    QCOMPARE(snapshot().layers, 1);
-    QCOMPARE(snapshot().hash, states[0].hash);
 
     // And forward again.
     while (controller.canRedo()) QVERIFY(controller.redo());
-    QCOMPARE(snapshot().hash, states.back().hash);
-    QCOMPARE(snapshot().layers, states.back().layers);
+    const QString end = fingerprint(controller);
+    QVERIFY2(end == states.back(),
+             qPrintable(QStringLiteral("after redo:\n  now %1\n  was %2").arg(end).arg(states.back())));
 }
 
 void CanvasTest::lockedLayerRefusesDrawing() {
