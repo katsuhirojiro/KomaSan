@@ -172,6 +172,12 @@ the same `Renderer::prepare` the Qt item calls. Viewport 1280×800, page fitted,
 | 4096×4096 | 4096 | 10.28 ms | 0.385 ms | 1.030 ms | 154 | 523 124 px |
 | 8192×8192 | 16 384 | 41.78 ms | 1.738 ms | 3.481 ms | 520 | 2 064 622 px |
 
+The same benchmark on the CI runner (Qt 6.12.1, run `48162966807`) reports the
+same shape, faster: 1024×768 0.28/0.013/0.061 ms, 2048×1536 1.04/0.040/0.173,
+A4 2.98/0.154/0.381, 4096² 5.68/0.255/0.615, 8192² 23.62/1.137/2.281
+(first/warm/stroke), with the same 12/40/90/154/520 tiles rebuilt. Host and CI
+differ by the usual 20–40 %; neither is a tablet.
+
 A stroke on a page that already has ink (A4, 4 layers, 40 prior strokes):
 **90–100 of 2145 visible tiles rebuilt, 0.7–1.4 ms**, worst 1.42 ms. The
 recomposited count grows with the *stroke*, not with the page.

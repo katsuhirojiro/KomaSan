@@ -41,6 +41,15 @@ are **not** done. No APK exists and none may be produced before the gates
       predictor that leaves no trace, arc-length curve, committed-vs-preview
       dabs, dirty-rect reporting; 6 tools with distinct character
       ([`architecture/18`](./architecture/18-drawing-pipeline.md) §5–§9).
+- [x] **Canvas foundation** — sparse tiles kept, camera (zoom/pan/rotation),
+      composited tile cache with LRU budget and per-tile revisions, compositor,
+      renderer; layer management (add raster/vector, delete, duplicate, rename,
+      reorder, hide, lock, opacity, select) with exactly one undo entry each; one
+      history for pixels and structure; the illustration window (`--illustration`)
+      with a layer panel, page bar and a canvas item that paints visible tiles.
+      Measured: a stroke on a fitted A4 page recomposes 90 of 2145 tiles in
+      ~0.4–1 ms; an 8 MiB cache bounds an unbounded page by evicting
+      ([`architecture/19`](./architecture/19-canvas-foundation.md)).
 
 ## Next, in order
 
@@ -49,9 +58,10 @@ are **not** done. No APK exists and none may be produced before the gates
 2. **Step 4 — tools to artist level.** Expose the existing per-tool parameters
    (opacity, hardness, grain, pressure curve, size) through one settings
    contract; no new brush engine.
-3. **Step 8 — QML canvas.** A `QQuickItem` that consumes the pipeline's dirty
-   rectangles and preview, on the tiled compositor of doc 02. The first step
-   that can be *seen*; still no device claim.
+3. **Step 8b — canvas presentation performance.** The canvas item paints whole
+   tiles through `QPainter`; the faster GPU path (one texture per tile, camera on
+   a scene-graph transform, uploads only for tiles whose revision changed) is the
+   next step, together with tablet pressure events. No device claim until then.
 4. **Spike 2 — input probe.** Log `QInputDevice` capabilities and sample
    retention on 3 devices; add the native source if needed. Purpose: G1.
 5. **Spike 3 — format round-trip in the application.** Save/recover a real
