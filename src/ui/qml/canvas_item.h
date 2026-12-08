@@ -1,33 +1,33 @@
-// Koma-San — the canvas item (Qt Quick scene graph).
+// Koma-San — the canvas item.
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
-// One texture per *visible tile that has ink*, positioned in canvas coordinates
-// and transformed to the screen by a single scene-graph transform node. That is
-// what makes zoom/pan/rotation a transform change instead of a recomposite, and
-// what keeps a stroke's update to the tiles it touched.
+// The item paints the *visible composited tiles* and nothing else. Everything
+// about what to draw (camera, visible tiles, compositing, caching) comes from
+// CanvasController; this class turns that list into QPainter calls and keeps a
+// record of how much work a frame actually was.
 //
-// Everything about *what* to draw comes from `CanvasController`, which owns the
-// document, the camera and the tile cache. This class owns exactly two things:
-// GPU textures and their revisions.
+// Why QQuickPaintedItem rather than a hand-built scene-graph node: it owns its
+// pixels, so there is no texture whose lifetime we can get wrong, and it behaves
+// identically on the raster and the GPU backends. The tile/camera/cache design
+// is what makes it cheap — a stroke repaints the tiles it touched, and a paint
+// clipped to that rectangle draws only tiles intersecting the clip.
 #pragma once
 
 #include "canvas_controller.h"
 
-#include <QHash>
-#include <QQuickItem>
-#include <QSGNode>
-
-class QSGSimpleTextureNode;
+#include <QQuickPaintedItem>
+#include <cstdint>
 
 namespace koma::ui {
 
-class CanvasItem : public QQuickItem {
+class CanvasItem : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(koma::ui::CanvasController* controller READ controller WRITE setController
                    NOTIFY controllerChanged)
-    Q_PROPERTY(int textureCount READ textureCount NOTIFY texturesChanged)
-    Q_PROPERTY(int tilesDrawn READ tilesDrawn NOTIFY texturesChanged)
+    //! Tiles drawn by the last paint (not visible tiles: this is the work done).
+    Q_PROPERTY(int tilesDrawn READ tilesDrawn NOTIFY painted)
+    Q_PROPERTY(double lastPaintMs READ lastPaintMs NOTIFY painted)
 
 public:
     explicit CanvasItem(QQuickItem* parent = nullptr);
@@ -36,44 +36,34 @@ public:
     CanvasController* controller() const { return m_controller; }
     void setController(CanvasController* controller);
 
-    int textureCount() const { return m_textureCount; }
     int tilesDrawn() const { return m_tilesDrawn; }
+    double lastPaintMs() const { return m_lastPaintMs; }
 
-    //! Forces a repaint of the whole item (camera change, layer visibility).
+    //! Repaint the whole item (camera change, layer visibility, page change).
     Q_INVOKABLE void repaintAll();
-    //! Repaint only a canvas-space rectangle (one stroke sample).
+    //! Repaint a canvas-space rectangle (one stroke sample's dirty area).
     Q_INVOKABLE void repaintCanvasRect(qreal x, qreal y, qreal w, qreal h);
 
-    //! Screen position of a canvas point (tests and hit tests).
+    //! Screen position of a canvas point, in item coordinates.
     Q_INVOKABLE QPointF mapCanvasToItem(qreal x, qreal y) const;
 
 signals:
     void controllerChanged();
-    //! Emitted from the GUI thread when a frame changed the texture set, never
-    //! from the render thread.
-    void texturesChanged();
+    void painted();
 
 protected:
-    QSGNode* updatePaintNode(QSGNode* node, UpdatePaintNodeData* data) override;
+    void paint(QPainter* painter) override;
     void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
     void componentComplete() override;
 
 private:
     void connectController();
     void disconnectController();
-
-    struct TileNode {
-        QSGSimpleTextureNode* node = nullptr;
-        std::uint64_t revision = 0;
-        QRectF rect;  // canvas-space rectangle
-        bool seen = false;
-    };
+    QRectF canvasRectToItem(const koma::doc::Rect& rect) const;
 
     CanvasController* m_controller = nullptr;
-    QHash<QPair<int, int>, TileNode> m_tiles;
-    int m_textureCount = 0;
     int m_tilesDrawn = 0;
-    bool m_dirty = true;
+    double m_lastPaintMs = 0.0;
 };
 
 }  // namespace koma::ui

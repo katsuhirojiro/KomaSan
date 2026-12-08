@@ -3,19 +3,20 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "canvas_item.h"
 
+#include <QElapsedTimer>
 #include <QImage>
-#include <QMutexLocker>
-#include <QSGSimpleTextureNode>
-#include <QSGTransformNode>
-#include <QQuickWindow>
-#include <cmath>
+#include <QPainter>
+#include <QTransform>
 
 namespace koma::ui {
 
-CanvasItem::CanvasItem(QQuickItem* parent) : QQuickItem(parent) {
+CanvasItem::CanvasItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
     setFlag(ItemHasContents, true);
-    setAcceptedMouseButtons(Qt::NoButton);  // the QML InputArea handles input
+    setAcceptedMouseButtons(Qt::NoButton);  // the QML input area handles input
     setAntialiasing(false);
+    setOpaquePainting(false);
+    setFillColor(Qt::transparent);
+    setPerformanceHint(QQuickPaintedItem::FastFBOResizing, false);
 }
 
 CanvasItem::~CanvasItem() = default;
@@ -26,28 +27,20 @@ void CanvasItem::setController(CanvasController* controller) {
     m_controller = controller;
     connectController();
     emit controllerChanged();
-    m_dirty = true;
     update();
 }
 
 void CanvasItem::connectController() {
     if (!m_controller) return;
-    connect(m_controller, &CanvasController::canvasDirty, this,
-            [this](const QRect&) {
-                // A canvas-space rectangle changed; the item repaints as a whole
-                // quad list but only re-uploads the textures whose tile was
-                // invalidated (the cache revision decides that).
-                m_dirty = true;
-                update();
-            });
-    connect(m_controller, &CanvasController::cameraChanged, this, [this]() {
-        m_dirty = true;
-        update();
+    connect(m_controller, &CanvasController::canvasDirty, this, [this](const QRect& rect) {
+        // Only the changed area is repainted; QQuickPaintedItem clips paint() to
+        // it and this item draws only the tiles that intersect that clip.
+        const koma::doc::Rect canvasRect{rect.x(), rect.y(), rect.width(), rect.height()};
+        update(canvasRectToItem(canvasRect).toAlignedRect().adjusted(-1, -1, 1, 1));
     });
-    connect(m_controller, &CanvasController::documentChanged, this, [this]() {
-        m_dirty = true;
-        update();
-    });
+    connect(m_controller, &CanvasController::cameraChanged, this, [this]() { update(); });
+    connect(m_controller, &CanvasController::documentChanged, this, [this]() { update(); });
+    connect(m_controller, &CanvasController::layersChanged, this, [this]() { update(); });
 }
 
 void CanvasItem::disconnectController() {
@@ -56,130 +49,88 @@ void CanvasItem::disconnectController() {
 }
 
 void CanvasItem::componentComplete() {
-    QQuickItem::componentComplete();
+    QQuickPaintedItem::componentComplete();
     if (m_controller) {
         m_controller->setViewport(static_cast<int>(width()), static_cast<int>(height()));
         m_controller->zoomToFit();
     }
-    m_dirty = true;
+    update();
 }
 
 void CanvasItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
-    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    QQuickPaintedItem::geometryChange(newGeometry, oldGeometry);
     if (m_controller && !qFuzzyCompare(newGeometry.width(), oldGeometry.width())) {
         m_controller->setViewport(static_cast<int>(newGeometry.width()),
                                   static_cast<int>(newGeometry.height()));
     }
-    m_dirty = true;
-}
-
-void CanvasItem::repaintAll() {
-    m_dirty = true;
     update();
 }
+
+void CanvasItem::repaintAll() { update(); }
 
 void CanvasItem::repaintCanvasRect(qreal x, qreal y, qreal w, qreal h) {
-    Q_UNUSED(x);
-    Q_UNUSED(y);
-    Q_UNUSED(w);
-    Q_UNUSED(h);
-    m_dirty = true;
-    update();
+    update(canvasRectToItem(koma::doc::Rect{x, y, w, h}).toAlignedRect().adjusted(-1, -1, 1, 1));
 }
 
 QPointF CanvasItem::mapCanvasToItem(qreal x, qreal y) const {
-    if (!m_controller) return {};
-    return m_controller->mapCanvasToItem(QPointF(x, y));
+    return canvasRectToItem(koma::doc::Rect{x, y, 0, 0}).topLeft();
 }
 
-QSGNode* CanvasItem::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
-    // Root: a transform node carrying the camera. Its children are tile nodes in
-    // canvas coordinates, so zoom/pan/rotation cost one matrix change.
-    QSGTransformNode* root = static_cast<QSGTransformNode*>(node);
-    if (!root) root = new QSGTransformNode();
+QRectF CanvasItem::canvasRectToItem(const koma::doc::Rect& rect) const {
+    if (!m_controller) return {};
+    // Corners, not a rect: under rotation the item-space bounding box of a
+    // canvas rectangle is only correct if all four corners are considered.
+    const QPointF corners[4] = {m_controller->mapCanvasToItem(QPointF(rect.x, rect.y)),
+                                m_controller->mapCanvasToItem(QPointF(rect.right(), rect.y)),
+                                m_controller->mapCanvasToItem(QPointF(rect.x, rect.bottom())),
+                                m_controller->mapCanvasToItem(QPointF(rect.right(), rect.bottom()))};
+    QRectF box(corners[0], corners[0]);
+    for (const QPointF& corner : corners) {
+        box = box.united(QRectF(corner, QSizeF(0, 0)));
+    }
+    return box;
+}
 
-    if (!m_controller) {
-        // Nothing to draw: release every texture.
-        root->removeAllChildNodes();
-        m_tiles.clear();
-        m_textureCount = 0;
-        return root;
+void CanvasItem::paint(QPainter* painter) {
+    QElapsedTimer timer;
+    timer.start();
+    m_tilesDrawn = 0;
+    if (!m_controller || m_controller->pageCount() == 0) {
+        m_lastPaintMs = 0.0;
+        return;
     }
 
     const koma::canvas::Camera camera = m_controller->cameraCopy();
-    QMatrix4x4 matrix;
-    matrix.translate(static_cast<float>(width()) * 0.5f, static_cast<float>(height()) * 0.5f);
-    matrix.rotate(camera.rotationDeg, 0.0f, 0.0f, 1.0f);
-    matrix.scale(camera.zoom, camera.zoom);
-    matrix.translate(-camera.centre.x, -camera.centre.y);
-    root->setMatrix(matrix);
+    QTransform transform;
+    transform.translate(width() * 0.5, height() * 0.5);
+    transform.rotate(camera.rotationDeg);
+    transform.scale(camera.zoom, camera.zoom);
+    transform.translate(-camera.centre.x, -camera.centre.y);
+    painter->setWorldTransform(transform, true);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-    for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it) it.value().seen = false;
+    // The clip, expressed in canvas coordinates: a stroke that dirtied four
+    // tiles paints four tiles even if the page holds thousands.
+    const QRectF clip = painter->clipBoundingRect();
 
-    const double pageWidth = m_controller->pageWidth();
-    const double pageHeight = m_controller->pageHeight();
-    QHash<QPair<int, int>, TileNode> rebuilt;
-    rebuilt.reserve(m_tiles.size());
-
+    // The tiles come from the composited cache; this pass only uploads and draws.
     m_controller->forEachRenderTile(
-        [this, &rebuilt, root, pageWidth, pageHeight](
-            const koma::doc::TileCoord& coord, const std::vector<std::uint8_t>& pixels,
+        [&](const koma::doc::TileCoord& coord, const std::vector<std::uint8_t>& pixels,
             std::uint64_t revision) {
+            Q_UNUSED(revision);
             if (pixels.size() != 64u * 64u * 4u) return;
-            const QPair<int, int> key{coord.x, coord.y};
-            TileNode entry = m_tiles.value(key);
-            const bool fresh = entry.node == nullptr || entry.revision != revision;
-            if (fresh) {
-                // Straight-alpha RGBA8888 → premultiplied ARGB32 for the GPU; the
-                // conversion happens only when the tile actually changed.
-                const QImage straight(pixels.data(), 64, 64, 64 * 4, QImage::Format_RGBA8888);
-                const QImage premultiplied = straight.convertToFormat(
-                    QImage::Format_ARGB32_Premultiplied);
-                QSGTexture* texture =
-                    window() ? window()->createTextureFromImage(premultiplied) : nullptr;
-                if (!texture) return;
-                if (entry.node == nullptr) {
-                    entry.node = new QSGSimpleTextureNode();
-                    root->appendChildNode(entry.node);
-                }
-                // Ownership stays here (setOwnsTexture(false), the default) and
-                // the replaced texture is released with deleteLater(): the frame
-                // that was just submitted may still reference it, and deleting a
-                // QSGTexture out from under the renderer is a crash, not a leak.
-                QSGTexture* previous = entry.node->texture();
-                entry.node->setTexture(texture);
-                if (previous && previous != texture) previous->deleteLater();
-                entry.node->setFiltering(QSGTexture::Linear);
-                entry.revision = revision;
-            }
-            // Geometry is in canvas pixels; a page-edge tile shows part of its
-            // texture, hence the source rectangle.
-            // A page narrower than its tile grid shows only part of the tile.
-            const double tileX = static_cast<double>(coord.x) * 64.0;
-            const double tileY = static_cast<double>(coord.y) * 64.0;
-            const double w = std::min(64.0, pageWidth - tileX);
-            const double h = std::min(64.0, pageHeight - tileY);
-            if (w <= 0.0 || h <= 0.0) return;
-            entry.rect = QRectF(tileX, tileY, w, h);
-            entry.node->setRect(entry.rect);
-            entry.node->setSourceRect(QRectF(0, 0, w, h));
-            entry.seen = true;
-            rebuilt.insert(key, entry);
+            const QRectF tileRect(static_cast<double>(coord.x) * 64.0,
+                                  static_cast<double>(coord.y) * 64.0, 64.0, 64.0);
+            if (!clip.intersects(tileRect)) return;
+            // Straight-alpha RGBA8888 over the tile's bytes: no copy, the image
+            // only lives for the duration of the draw call.
+            const QImage image(pixels.data(), 64, 64, 64 * 4, QImage::Format_RGBA8888);
+            painter->drawImage(tileRect, image);
+            ++m_tilesDrawn;
         });
 
-    // Drop nodes whose tiles are no longer visible.
-    for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it) {
-        if (!it.value().seen) {
-            root->removeChildNode(it.value().node);
-            if (it.value().node->texture()) it.value().node->texture()->deleteLater();
-            delete it.value().node;
-        }
-    }
-    m_tiles = rebuilt;
-    m_textureCount = m_tiles.size();
-    m_tilesDrawn = m_tiles.size();
-    m_dirty = false;
-    return root;
+    m_lastPaintMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
+    emit painted();
 }
 
 }  // namespace koma::ui
