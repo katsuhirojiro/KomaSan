@@ -137,18 +137,24 @@ Rectangle {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
                     propagateComposedEvents: false
+                    // Pointer capture, explicit: once the press started a stroke,
+                    // every move belongs to it until the release. Testing
+                    // `mouse.buttons` instead loses moves from devices and test
+                    // harnesses that do not report the button on every event.
+                    property bool drawing: false
 
                     onPressed: (mouse) => {
-                        if (!root.controller.beginStroke(mouse.x, mouse.y, 1.0))
-                            return;
+                        drawing = root.controller.beginStroke(mouse.x, mouse.y, 1.0);
                         mouse.accepted = true;
                     }
                     onPositionChanged: (mouse) => {
-                        if (mouse.buttons & Qt.LeftButton)
+                        if (drawing)
                             root.controller.continueStroke(mouse.x, mouse.y, 1.0);
                     }
                     onReleased: (mouse) => {
-                        root.controller.endStroke();
+                        if (drawing)
+                            root.controller.endStroke();
+                        drawing = false;
                         mouse.accepted = true;
                     }
                 }

@@ -187,14 +187,18 @@ void CanvasTest::dragDrawsIntoTheDocument() {
     const QPoint to = area.center() + QPoint(80, 40);
     qInfo("drag: press at %d,%d", from.x(), from.y());
     drag(view, from, to);
-    qInfo("drag: released, hash %llu -> %llu",
-          static_cast<unsigned long long>(hashBefore),
+    qInfo("drag: released, hash %llu -> %llu", static_cast<unsigned long long>(hashBefore),
           static_cast<unsigned long long>(activeHash(controller)));
 
     QVERIFY(activeHash(controller) != hashBefore);
     const QImage after = grab(view);
     QVERIFY2(!after.isNull(), "the window produced no frame");
     const int inkAfter = inkPixels(after, pageRect(view));
+    qInfo("paint: %d tiles drawn in %.2f ms; frame visible %d rebuilt %d drawn %d; page box %d,%d %dx%d",
+          canvasItem(view)->tilesDrawn(), canvasItem(view)->lastPaintMs(),
+          controller.lastFrameVisibleTiles(), controller.lastFrameRebuiltTiles(),
+          controller.lastFrameDrawnTiles(), pageRect(view).x(), pageRect(view).y(),
+          pageRect(view).width(), pageRect(view).height());
     QVERIFY2(inkAfter > inkBefore + 10,
              qPrintable(QStringLiteral("ink pixels %1 -> %2").arg(inkBefore).arg(inkAfter)));
     QVERIFY(controller.canUndo());
