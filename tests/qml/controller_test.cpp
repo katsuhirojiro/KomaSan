@@ -30,6 +30,7 @@ private slots:
     void playbackAdvances();
     void errorsDoNotMutateDocument();
     void saveReopenContinueEditing();
+    void selectionIsClampedAfterStructuralEdits();
     void largeDocumentRendersWindowOnly();
 
 private:
@@ -283,6 +284,25 @@ void ControllerTest::saveReopenContinueEditing() {
     broken.close();
     QVERIFY(!reopened.loadSheet(path));
     QCOMPARE(reopened.rowCount(), rows);
+}
+
+void ControllerTest::selectionIsClampedAfterStructuralEdits() {
+    QVERIFY(m_controller.newDocument(1, 10, 1));
+    m_controller.selectRows(8, 9);
+    QVERIFY(m_controller.removeFrames(0, 0, 5));  // document is now 5 rows
+    QCOMPARE(m_controller.rowCount(), 5);
+
+    const QVariantMap selection = m_controller.selection();
+    const int row = selection.value(QStringLiteral("row")).toInt();
+    const int height = selection.value(QStringLiteral("height")).toInt();
+    QVERIFY2(row >= 0 && row < m_controller.rowCount(), "selection row must be in range");
+    QVERIFY2(row + height - 1 < m_controller.rowCount(),
+             "the whole selection must stay inside the document");
+
+    // Undo restores the length; the selection stays where it was clamped.
+    QVERIFY(m_controller.undo());
+    QCOMPARE(m_controller.rowCount(), 10);
+    QVERIFY(m_controller.selection().value(QStringLiteral("row")).toInt() < 10);
 }
 
 void ControllerTest::largeDocumentRendersWindowOnly() {

@@ -43,6 +43,8 @@ private slots:
     void dragMovesExposure();
     void playheadScrollsViewport();
     void rejectedEditIsReportedInTheUi();
+    void ctrlDragInsertsInsteadOfOverwriting();
+    void destroyingTheViewLeavesTheControllerIntact();
     void largeDocumentKeepsItemCountSmall();
 
 private:
@@ -198,6 +200,63 @@ void ViewTest::rejectedEditIsReportedInTheUi() {
     pump(view, 80);
     QTRY_VERIFY_WITH_TIMEOUT(
         banner->property("text").toString().contains(QStringLiteral("positive")), 2000);
+}
+
+void ViewTest::ctrlDragInsertsInsteadOfOverwriting() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(1, 10, 1));  // rows 0..9 expose drawings 1..10
+    QQuickView view;
+    createView(controller, view);
+
+    const QPoint from = cellCentre(5, 0);
+    const QPoint to = cellCentre(7, 0);
+    QTest::mousePress(&view, Qt::LeftButton, Qt::ControlModifier, from);
+    pump(view, 40);
+    QTest::mouseMove(&view, to, 60);
+    pump(view, 60);
+    QTest::mouseRelease(&view, Qt::LeftButton, Qt::ControlModifier, to);
+    pump(view, 120);
+
+    // Insert keeps the length: rows 5..7 are removed and re-inserted at 7, so
+    // rows below the block shift up by three and row 7 is the old row 5.
+    const QString dragState =
+        QStringLiteral("press=%1 move=%2 selection=%3x%4@%5 rows=%6")
+            .arg(view.rootObject()->property("pressCount").toInt())
+            .arg(view.rootObject()->property("moveCount").toInt())
+            .arg(controller.selection().value(QStringLiteral("width")).toInt())
+            .arg(controller.selection().value(QStringLiteral("height")).toInt())
+            .arg(controller.selection().value(QStringLiteral("row")).toInt())
+            .arg(controller.rowCount());
+    QVERIFY2(controller.rowCount() == 10, qPrintable(dragState));
+    QCOMPARE(controller.cells(7, 1, 0, 1, 0, 0).first().toMap()
+                 .value(QStringLiteral("number")).toString(),
+             QStringLiteral("6"));
+    QCOMPARE(controller.cells(4, 1, 0, 1, 0, 0).first().toMap()
+                 .value(QStringLiteral("number")).toString(),
+             QStringLiteral("5"));
+
+    QVERIFY(controller.undo());
+    QCOMPARE(controller.cells(5, 1, 0, 1, 0, 0).first().toMap()
+                 .value(QStringLiteral("number")).toString(),
+             QStringLiteral("6"));
+}
+
+void ViewTest::destroyingTheViewLeavesTheControllerIntact() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(1, 6, 1));
+    {
+        QQuickView view;
+        createView(controller, view);
+        QVERIFY(view.rootObject() != nullptr);
+    }  // view (and its QML) destroyed while it points at the controller
+
+    // The controller owns the document, not the view: it must still work, and
+    // destroying the view must not have destroyed it (no double ownership).
+    QCOMPARE(controller.levelCount(), 1);
+    QVERIFY(controller.insertFrames(0, 0, 2));
+    QCOMPARE(controller.rowCount(), 8);
+    QVERIFY(controller.undo());
+    QCOMPARE(controller.rowCount(), 6);
 }
 
 void ViewTest::largeDocumentKeepsItemCountSmall() {

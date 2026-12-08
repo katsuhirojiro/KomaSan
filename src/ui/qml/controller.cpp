@@ -326,6 +326,19 @@ QVariantMap SheetController::selection() const {
 
 // -------------------------------------------------------------------- edits
 
+void SheetController::clampSelection() {
+    SelectionState& selection = m_engine.selection();
+    if (!selection.hasSelection) return;
+    const int rows = std::max(1, rowCount());
+    const int levels = std::max(1, levelCount());
+    auto clampPos = [&](CellPos& pos) {
+        pos.row = std::clamp(pos.row, 0, rows - 1);
+        pos.level = std::clamp(pos.level, 0, levels - 1);
+    };
+    clampPos(selection.anchor);
+    clampPos(selection.active);
+}
+
 void SheetController::reportError(const QString& message) {
     m_lastError = message;
     emit errorOccurred(message);
@@ -336,6 +349,7 @@ bool SheetController::commit(const ChangeSet& changes, const QString& label) {
         reportError(label + QStringLiteral(": operation had no effect"));
         return false;
     }
+    clampSelection();
     const ViewGeometry g = viewGeometry();
     const RowSpanView span = changedRows(changes, g.firstRow, g.rowCount);
     emit changed(QVariantMap{{QStringLiteral("firstRow"), span.firstRow},
@@ -488,6 +502,7 @@ bool SheetController::undo() {
         return false;
     }
     m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
+    clampSelection();
     emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
                              {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
                              {QStringLiteral("needsFullReload"), true}});
@@ -504,6 +519,7 @@ bool SheetController::redo() {
         return false;
     }
     m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
+    clampSelection();
     emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
                              {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
                              {QStringLiteral("needsFullReload"), true}});

@@ -110,6 +110,10 @@ signals:
 private:
     koma::anim::ViewGeometry viewGeometry() const;
     void reportError(const QString& message);
+    //! Keep the selection inside the document after a structural edit. OpenToonz
+    //! leaves a stale selection here (xsheetcmd.cpp doInsertSceneFrame never
+    //! touches it); clamping is a deliberate, documented deviation.
+    void clampSelection();
     bool commit(const koma::anim::ChangeSet& changes, const QString& label);
     bool commitEdit(const QString& label,
                     const std::function<koma::anim::ChangeSet(
