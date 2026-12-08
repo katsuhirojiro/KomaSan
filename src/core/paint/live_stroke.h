@@ -64,8 +64,11 @@ public:
     Update finish(std::int64_t nowUs);
 
     //! Pointer cancelled: the preview is removed and every committed dab of this
-    //! stroke is undone. Requires the recorder passed to `begin`.
-    void cancel();
+    //! stroke is undone through the recorder passed to `begin`.
+    //! Returns false when there was no recorder, i.e. when the ink could not be
+    //! removed - the caller must then not treat the page as unchanged. The
+    //! stroke is deactivated either way.
+    bool cancel();
 
     bool active() const { return m_active; }
     const Stats& stats() const { return m_stats; }

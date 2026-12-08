@@ -6,7 +6,7 @@ The repository contains the Qt-free X-sheet core
 (`src/core/animation/xsheet/`) and the shared document + drawing pipeline
 (`src/core/doc/`, `src/core/paint/`), with two executable unit suites built and
 run on the development host on 2026-12-08: `xsheet_engine_test` (**15 474**
-assertions) and `paint_test` (**234** assertions), **0 failures** together, also
+assertions) and `paint_test` (**239** assertions), **0 failures** together, also
 clean under ASan+UBSan (the X-sheet suite includes a 1 500-operation adversarial
 sequence with save/reopen checkpoints). Details:
 [`architecture/16`](./architecture/16-verification.md) §10 and

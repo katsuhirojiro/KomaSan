@@ -363,8 +363,20 @@ void testHistory() {
     for (std::size_t i = 1; i < partial.size(); ++i)
         stroke.addSample(partial[i], partial[i].timeUs);
     CHECK(raster.contentHash() != beforeCancel);
-    stroke.cancel();
+    CHECK(stroke.cancel());
     CHECK(raster.contentHash() == beforeCancel);
+
+    // A cancelled stroke without a recorder cannot remove its ink, and says so
+    // instead of pretending the page is clean.
+    paint::LiveStroke uncancellable;
+    const std::uint64_t beforeUncancellable = raster.contentHash();
+    uncancellable.begin(raster, spec, partial.front(), kInk);
+    for (std::size_t i = 1; i < partial.size(); ++i)
+        uncancellable.addSample(partial[i], partial[i].timeUs);
+    CHECK(raster.contentHash() != beforeUncancellable);
+    CHECK(!uncancellable.cancel());
+    CHECK(raster.contentHash() != beforeUncancellable);
+    CHECK(!uncancellable.active());
 }
 
 // --------------------------------------------------------------- container

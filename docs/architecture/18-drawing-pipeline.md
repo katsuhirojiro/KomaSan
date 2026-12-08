@@ -15,7 +15,7 @@ works under a real workload. Code:
 | Geometry | `src/core/geom/curve.{h,cpp}` |
 | Document | `src/core/doc/{image,layer,vector,document,history,koma_file}.{h,cpp}` |
 | Pipeline | `src/core/paint/{input,sampler,stabilise,predict,stroke,live_stroke,rasteriser,tools}.{h,cpp}` |
-| Tests | `tests/unit/paint_test.cpp` (234 checks) |
+| Tests | `tests/unit/paint_test.cpp` (239 checks) |
 | Benchmark | `tools/bench/paint_bench.cpp` |
 | Build | `koma_core` target in `CMakeLists.txt` |
 
@@ -229,8 +229,8 @@ Other measured results:
 | Prediction | 199/199 accepted on a smooth stroke; suppressed at a ≥75° corner; predicted stroke hashes identically to unpredicted |
 | `.koma`, 24 pages, 0.66 MB | encode 10 ms, decode 18 ms, hash-identical |
 | Undo + redo of a 200-sample stroke | 0.05 / 0.03 ms, 672 KiB retained |
-| `paint_test` | **234 checks, 0 failures** (default and `RelWithDebInfo` builds) |
-| ASan+UBSan | clean, 0 failures; 233 checks because the 300 µs/sample host guard reports instead of asserting under instrumentation |
+| `paint_test` | **239 checks, 0 failures** (default and `RelWithDebInfo` builds) |
+| ASan+UBSan | clean, 0 failures; 238 checks because the 300 µs/sample host guard reports instead of asserting under instrumentation |
 
 Two honest observations from the table:
 
@@ -254,7 +254,7 @@ figures in the tests are host guards, explicitly labelled as such in the code.
 
 ## 10. Verification
 
-`tests/unit/paint_test.cpp` — 234 checks. What it actually proves:
+`tests/unit/paint_test.cpp` — 239 checks (238 under sanitisers, where the host perf guard reports instead of asserting). What it actually proves:
 
 - geometry: arc-length resampling preserves length and corner shape; Catmull-Rom
   rounds a 90° hand corner; turn-angle measurement is exact on known cases;

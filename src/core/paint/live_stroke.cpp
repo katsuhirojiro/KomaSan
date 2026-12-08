@@ -234,15 +234,17 @@ LiveStroke::Update LiveStroke::finish(std::int64_t nowUs) {
     return update;
 }
 
-void LiveStroke::cancel() {
-    if (!m_active || !m_target) return;
+bool LiveStroke::cancel() {
+    if (!m_active || !m_target) return true;
     revertPreview();
-    if (m_recorder) {
+    const bool removed = m_recorder != nullptr;
+    if (removed) {
         m_recorder->restore(*m_target);  // removes every committed dab of this stroke
         m_committedDabs = 0;
         m_stats.dabsCommitted = 0;
     }
     m_active = false;
+    return removed;
 }
 
 }  // namespace koma::paint
