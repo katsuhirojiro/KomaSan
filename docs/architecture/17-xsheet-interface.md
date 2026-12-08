@@ -273,11 +273,16 @@ candidate).
 3. **`.koma` container.** Persistence is the standalone sheet stream behind
    `saveSheet`/`loadSheet`; a real document needs the container gate G5, which
    does not exist yet.
-4. **Registered type instead of injected `var`.** The loader injects the
+4. **Insert-drag destination semantics.** A Ctrl-drag that inserts lands the
+   block one row above the drop row, and a *downward* insert-drag shorter than
+   the block is a no-op (`ops::moveCells` clamps the insertion point). That is
+   the behaviour the runtime test pins; it has **not** been compared with
+   OpenToonz, so it is recorded as a question, not as parity.
+5. **Registered type instead of injected `var`.** The loader injects the
    controller with `setInitialProperties`, which keeps the QML free of a
    duplicate API description but also means `qmllint` cannot type every call.
    `qmlRegisterType` becomes worthwhile once the module is packaged.
-5. **Device qualification.** Frame times, touch latency and an Android build
+6. **Device qualification.** Frame times, touch latency and an Android build
    need the Android SDK/NDK/JDK and a tablet — none of which exist in either
    environment, so Phase 6 has not started.
 

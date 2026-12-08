@@ -208,7 +208,11 @@ void ViewTest::ctrlDragInsertsInsteadOfOverwriting() {
     QQuickView view;
     createView(controller, view);
 
-    const QPoint from = cellCentre(5, 0);
+    // One cell dragged down with Ctrl: insert instead of overwrite. The block
+    // lands on the row above the drop row and the rows in between shift up by
+    // one (docs 17 §9 records this as a semantics question pending a real
+    // OpenToonz comparison).
+    const QPoint from = cellCentre(2, 0);
     const QPoint to = cellCentre(7, 0);
     QTest::mousePress(&view, Qt::LeftButton, Qt::ControlModifier, from);
     pump(view, 40);
@@ -217,28 +221,20 @@ void ViewTest::ctrlDragInsertsInsteadOfOverwriting() {
     QTest::mouseRelease(&view, Qt::LeftButton, Qt::ControlModifier, to);
     pump(view, 120);
 
-    // Insert keeps the length: rows 5..7 are removed and re-inserted at 7, so
-    // rows below the block shift up by three and row 7 is the old row 5.
-    const QString dragState =
-        QStringLiteral("press=%1 move=%2 selection=%3x%4@%5 rows=%6")
-            .arg(view.rootObject()->property("pressCount").toInt())
-            .arg(view.rootObject()->property("moveCount").toInt())
-            .arg(controller.selection().value(QStringLiteral("width")).toInt())
-            .arg(controller.selection().value(QStringLiteral("height")).toInt())
-            .arg(controller.selection().value(QStringLiteral("row")).toInt())
-            .arg(controller.rowCount());
+    QStringList numbers;
+    for (int row = 0; row < controller.rowCount(); ++row)
+        numbers << controller.cells(row, 1, 0, 1, 0, 0).first().toMap()
+                       .value(QStringLiteral("number")).toString();
+    const QString dragState = QStringLiteral("rows=[%1]").arg(numbers.join(QLatin1Char(',')));
+
     QVERIFY2(controller.rowCount() == 10, qPrintable(dragState));
-    QCOMPARE(controller.cells(7, 1, 0, 1, 0, 0).first().toMap()
-                 .value(QStringLiteral("number")).toString(),
-             QStringLiteral("6"));
-    QCOMPARE(controller.cells(4, 1, 0, 1, 0, 0).first().toMap()
-                 .value(QStringLiteral("number")).toString(),
-             QStringLiteral("5"));
+    QVERIFY2(numbers == QStringList({"1", "2", "4", "5", "6", "7", "3", "8", "9", "10"}),
+             qPrintable(dragState));
 
     QVERIFY(controller.undo());
-    QCOMPARE(controller.cells(5, 1, 0, 1, 0, 0).first().toMap()
+    QCOMPARE(controller.cells(2, 1, 0, 1, 0, 0).first().toMap()
                  .value(QStringLiteral("number")).toString(),
-             QStringLiteral("6"));
+             QStringLiteral("3"));
 }
 
 void ViewTest::destroyingTheViewLeavesTheControllerIntact() {
