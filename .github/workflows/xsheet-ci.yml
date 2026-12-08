@@ -205,6 +205,24 @@ jobs:
           fi
           exit 0
 
+      # A segfault in the render path needs a stack, not a guess.
+      - name: Canvas window test under gdb
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          command -v gdb >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq gdb)
+          timeout 300 gdb -batch -ex run -ex "bt 15" -ex "thread apply all bt 6" \
+            --args ./build/tests/qml/canvas_ui_test dragDrawsIntoTheDocument \
+            > /tmp/gdb.log 2>&1
+          echo "::notice::gdb finished"
+          grep -nE "^#[0-9]+|SIGSEGV|Thread [0-9]+|Program received|QFATAL|QINFO" /tmp/gdb.log \
+            | head -60 | cut -c1-240 | sed 's/^/::error::  /'
+          exit 0
+
       - name: Test log
         if: always()
         run: |
