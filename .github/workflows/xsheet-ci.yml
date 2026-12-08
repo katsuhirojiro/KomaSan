@@ -87,7 +87,15 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 
       - name: Build (core + Qt application + tests)
-        run: cmake --build build
+        run: |
+          set +e
+          cmake --build build 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error:|Error [0-9]" /tmp/build.log | head -25 | sed 's/^/::error::/'
+            grep -A4 -E "error:" /tmp/build.log | head -60 | sed 's/^/::notice::/'
+          fi
+          exit $rc
 
       - name: Qt-free core, bridge and QML runtime tests
         env:
