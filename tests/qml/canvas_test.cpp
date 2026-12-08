@@ -40,6 +40,7 @@ QImage grab(QQuickView& view) {
 
 //! Dark pixels (ink) inside the canvas area of a grabbed frame.
 int inkPixels(const QImage& image, const QRect& area) {
+    if (image.isNull()) return -1;  // callers assert on -1, never read a null image
     int count = 0;
     const QRect clipped = area.intersected(image.rect());
     for (int y = clipped.top(); y <= clipped.bottom(); y += 2) {
@@ -79,10 +80,12 @@ private slots:
 
 private:
     CanvasController* controller(QQuickView& view) {
+        if (!view.rootObject()) return nullptr;
         return qobject_cast<CanvasController*>(
             view.rootObject()->property("controller").value<QObject*>());
     }
     CanvasItem* canvasItem(QQuickView& view) {
+        if (!view.rootObject()) return nullptr;
         return view.rootObject()->findChild<CanvasItem*>(QStringLiteral("canvasItem"));
     }
     QPoint canvasOrigin(QQuickView& view);
@@ -152,7 +155,10 @@ void CanvasTest::dragDrawsIntoTheDocument() {
 
     const QRect area = canvasRect(view);
     QVERIFY(area.isValid());
-    const int inkBefore = inkPixels(grab(view), area);
+    const QImage before = grab(view);
+    QVERIFY2(!before.isNull(), "the window produced no frame");
+    const int inkBefore = inkPixels(before, area);
+    QVERIFY(inkBefore >= 0);
     const std::uint64_t hashBefore = activeHash(controller);
 
     const QPoint from = area.center() - QPoint(80, 40);
@@ -160,7 +166,9 @@ void CanvasTest::dragDrawsIntoTheDocument() {
     drag(view, from, to);
 
     QVERIFY(activeHash(controller) != hashBefore);
-    const int inkAfter = inkPixels(grab(view), area);
+    const QImage after = grab(view);
+    QVERIFY2(!after.isNull(), "the window produced no frame");
+    const int inkAfter = inkPixels(after, area);
     QVERIFY2(inkAfter > inkBefore + 10,
              qPrintable(QStringLiteral("ink pixels %1 -> %2").arg(inkBefore).arg(inkAfter)));
     QVERIFY(controller.canUndo());
@@ -274,12 +282,16 @@ void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
 
     const QRect area = canvasRect(view);
     drag(view, area.center() - QPoint(50, 0), area.center() + QPoint(50, 0));
-    const int visibleInk = inkPixels(grab(view), area);
+    const QImage inked = grab(view);
+    QVERIFY2(!inked.isNull(), "the window produced no frame");
+    const int visibleInk = inkPixels(inked, area);
     QVERIFY(visibleInk > 10);
 
     QVERIFY(controller.setLayerVisible(0, false));
     pump(80);
-    const int hiddenInk = inkPixels(grab(view), area);
+    const QImage hiddenFrame = grab(view);
+    QVERIFY2(!hiddenFrame.isNull(), "the window produced no frame");
+    const int hiddenInk = inkPixels(hiddenFrame, area);
     QVERIFY2(hiddenInk < visibleInk / 3,
              qPrintable(QStringLiteral("hidden ink %1 vs %2").arg(hiddenInk).arg(visibleInk)));
 
@@ -301,7 +313,10 @@ void CanvasTest::undoRestoresPixelsAndCanvas() {
     pump(150);
 
     const QRect area = canvasRect(view);
-    const int inkBefore = inkPixels(grab(view), area);
+    const QImage before = grab(view);
+    QVERIFY2(!before.isNull(), "the window produced no frame");
+    const int inkBefore = inkPixels(before, area);
+    QVERIFY(inkBefore >= 0);
     const std::uint64_t hashBefore = activeHash(controller);
 
     drag(view, area.center() - QPoint(60, 30), area.center() + QPoint(60, 30));
@@ -417,6 +432,7 @@ void CanvasTest::zoomAndRotationMapThroughTheItem() {
         if (pass == 2) controller.setRotation(90.0);
         pump(90);
         const QImage frame = grab(view);
+        QVERIFY2(!frame.isNull(), "the window produced no frame");
         // Where does the canvas point under the page centre land now?
         const QPointF canvasPoint(400.0, 300.0);
         const QPointF predicted = controller.mapCanvasToItem(canvasPoint);
