@@ -1,4 +1,4 @@
-// Koma-San — X-root.sheet workspace (virtualised).
+// Koma-San — X-sheet workspace (virtualised).
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
@@ -101,6 +101,44 @@ FocusScope {
     onVisibleLevelsChanged: refreshAll()
     onOnionBeforeChanged: refreshAll()
     onOnionAfterChanged: refreshAll()
+
+    //! Bridge signals: the view holds no document state, so every refresh is
+    //! driven from here (docs 17 §4).
+    Connections {
+        target: root.sheet
+
+        function onChanged(span) {
+            root.patchSpan(span)
+        }
+        function onDocumentChanged() {
+            root.refreshAll()
+        }
+        function onFrameChanged(frame) {
+            root.followPlayhead()
+            sheetArea.requestPaint()
+        }
+        function onSelectionChanged() {
+            if (root.sheet)
+                root.selectionInfo = root.sheet.selection()
+            sheetArea.requestPaint()
+        }
+        function onErrorOccurred(message) {
+            errorBanner.text = message
+        }
+    }
+
+    //! Keep the playhead inside the window, the way a paper X-sheet is scrolled
+    //! to the frame you are working on.
+    function followPlayhead() {
+        if (!root.sheet)
+            return
+        let frame = root.sheet.frame
+        if (frame < root.firstRow || frame >= root.firstRow + root.visibleRows) {
+            let target = Math.max(0, (frame - Math.floor(root.visibleRows / 2)) * root.rowHeight)
+            if (target !== flick.contentY)
+                flick.contentY = target
+        }
+    }
 
     // ------------------------------------------------------------ toolbar
     Rectangle {
@@ -342,6 +380,25 @@ FocusScope {
                     }
                 }
             }
+        }
+    }
+
+    //! Rejected operations are reported, never swallowed (docs 17 §6).
+    Rectangle {
+        id: errorBannerArea
+        objectName: "errorBannerArea"
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: errorBanner.text.length > 0 ? 24 : 0
+        color: "#4a1c18"
+        visible: height > 0 && root.sheet !== null
+        Label {
+            id: errorBanner
+            objectName: "errorBanner"
+            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+            color: "#ffb4a8"
+            font.pixelSize: 12
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
         }
     }
 }

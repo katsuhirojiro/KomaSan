@@ -39,6 +39,7 @@ private slots:
     void clickSelectsCell();
     void dragMovesExposure();
     void playheadScrollsViewport();
+    void rejectedEditIsReportedInTheUi();
     void largeDocumentKeepsItemCountSmall();
 
 private:
@@ -145,6 +146,23 @@ void ViewTest::playheadScrollsViewport() {
         controller.geometry().value(QStringLiteral("firstRow")).toInt() +
         controller.geometry().value(QStringLiteral("rowCount")).toInt() - 1;
     QVERIFY(lastVisible <= controller.rowCount());
+}
+
+void ViewTest::rejectedEditIsReportedInTheUi() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(2, 10, 1));
+    QQuickView view;
+    createView(controller, view);
+
+    auto* banner = view.rootObject()->findChild<QObject*>(QStringLiteral("errorBanner"));
+    QVERIFY(banner);
+    QVERIFY(!banner->property("text").toString().contains(QStringLiteral("positive")));
+
+    // An invalid request must surface in the interface, not vanish.
+    QVERIFY(!controller.insertFrames(0, 0, 0));
+    pump(view, 80);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        banner->property("text").toString().contains(QStringLiteral("positive")), 2000);
 }
 
 void ViewTest::largeDocumentKeepsItemCountSmall() {

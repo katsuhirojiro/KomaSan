@@ -75,17 +75,20 @@ bool SheetController::newDocument(int levels, int drawingsPerLevel, int hold) {
         return false;
     }
     Scene scene;
+    for (int level = 0; level < levels; ++level) {
+        Level lv;
+        lv.id = scene.allocateLevelId();
+        lv.name = "Level " + std::to_string(level + 1);
+        scene.levels.push_back(std::move(lv));
+    }
+
     hist::Txn txn(scene);
     for (int level = 0; level < levels; ++level) {
-        createBlankDrawing(scene, txn, level, 0);
-        Level* lv = scene.levelAt(level);
-        const DrawingId first = lv->drawings.front().id;
-        const Exposure cell = Exposure::ref(static_cast<std::uint16_t>(level), first);
-        for (int k = 1; k < hold; ++k) koma::anim::setCell(scene, txn, k, level, cell);
-        for (int drawing = 1; drawing < drawingsPerLevel; ++drawing) {
+        for (int drawing = 0; drawing < drawingsPerLevel; ++drawing) {
             const int row = drawing * hold;
             createBlankDrawing(scene, txn, level, row);
-            const DrawingId id = scene.levelAt(level)->drawings.back().id;
+            const Level* lv = scene.levelAt(level);
+            const DrawingId id = lv->drawings.back().id;
             const Exposure held = Exposure::ref(static_cast<std::uint16_t>(level), id);
             for (int k = 1; k < hold; ++k)
                 koma::anim::setCell(scene, txn, row + k, level, held);
