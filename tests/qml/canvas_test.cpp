@@ -251,9 +251,19 @@ void CanvasTest::canvasRepaintsOnlyTouchedTiles() {
     // more than a handful of tiles, whatever the page size.
     const QRect area = canvasRect(view);
     drag(view, area.center() - QPoint(30, 10), area.center() + QPoint(30, 10));
-    QVERIFY(controller.lastFrameVisibleTiles() > 30);
-    QVERIFY2(controller.lastFrameRebuiltTiles() <= 6,
+    // The claim is not a magic number: a stroke repaints the tiles it touched,
+    // not the page. On a 2048x2048 page fitted into the window that is a handful
+    // out of a thousand, and the two assertions below stay true as the layout
+    // changes.
+    QVERIFY(controller.lastFrameVisibleTiles() > 500);
+    QVERIFY2(controller.lastFrameRebuiltTiles() <= 16,
              qPrintable(QStringLiteral("rebuilt %1 of %2 visible tiles")
+                            .arg(controller.lastFrameRebuiltTiles())
+                            .arg(controller.lastFrameVisibleTiles())));
+    QVERIFY2(controller.lastFrameRebuiltTiles() * 32 <
+                 static_cast<int>(controller.lastFrameVisibleTiles()),
+             qPrintable(QStringLiteral("a stroke recomposited %1 of %2 tiles - that is not "
+                                       "tile-incremental")
                             .arg(controller.lastFrameRebuiltTiles())
                             .arg(controller.lastFrameVisibleTiles())));
     QVERIFY(controller.lastFrameDrawnTiles() <= controller.lastFrameVisibleTiles());

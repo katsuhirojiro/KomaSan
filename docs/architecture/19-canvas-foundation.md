@@ -127,7 +127,7 @@ opposed to the core being correct:
 |---|---|
 | `windowLoadsWithCanvasAndPanel` | the workspace loads, canvas and panel exist, page fitted |
 | `dragDrawsIntoTheDocument` | a mouse drag reaches the document *and* shows ink on the paper |
-| `canvasRepaintsOnlyTouchedTiles` | a stroke on a 2048² page rebuilds ≤ 6 of >30 visible tiles |
+| `canvasRepaintsOnlyTouchedTiles` | a stroke on a 2048² page rebuilds a handful of tiles (8 of 1024 visible: ≤ 16, and under 1/32 of the visible tiles) |
 | `layerPanelFollowsDocument` | rows follow the document; new layer on top, active, named |
 | `layerButtonsChangeTheDocument` | panel buttons add/duplicate/delete layers, model agrees |
 | `hiddenLayerDisappearsFromTheCanvas` | hiding a layer removes its ink from the screen |
