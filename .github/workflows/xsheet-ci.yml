@@ -41,16 +41,30 @@ jobs:
           echo "::notice::architectures for $V: $ARCHS"
           ARCH=$(echo "$ARCHS" | tr ' ' '\n' | grep -E '^linux_gcc_64$' | head -1)
           [ -n "$ARCH" ] || ARCH=linux_gcc_64
-          if ! OUT=$(aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" \
-                        --modules qtdeclarative 2>&1); then
+          if ! OUT=$(aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" 2>&1); then
             echo "$OUT" | tail -12 | sed 's/^/::error::aqt: /'
             exit 1
           fi
           echo "::notice::aqt: $(echo "$OUT" | tail -2 | tr '\n' ' ')"
-          [ -d "$HOME/Qt/$V/gcc_64" ] || {
-            echo "::error::expected $HOME/Qt/$V/gcc_64 to exist; found: $(ls "$HOME/Qt/$V" 2>&1)"
+
+          # QtQuick/Controls may ship in the base archive or in a module,
+          # depending on the Qt release; find out instead of guessing.
+          if [ ! -d "$HOME/Qt/$V/gcc_64/lib/cmake/Qt6Quick" ]; then
+            MODS=$(aqt list-qt linux desktop --modules "$V" "$ARCH" 2>&1 | tr '\n' ' ' || true)
+            echo "::notice::modules for $V: $MODS"
+            for m in qtdeclarative declarative qtquick; do
+              if ! echo " $MODS " | grep -q " $m "; then continue; fi
+              if aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" --modules "$m" \
+                     > /dev/null 2>&1; then
+                echo "::notice::installed module $m"
+                break
+              fi
+            done
+          fi
+          if [ ! -d "$HOME/Qt/$V/gcc_64/lib/cmake/Qt6Quick" ]; then
+            echo "::error::QtQuick is missing from Qt $V: $(ls "$HOME/Qt/$V/gcc_64/lib/cmake" | head -40 | tr '\n' ' ')"
             exit 1
-          }
+          fi
           echo "$HOME/Qt/$V/gcc_64/bin" >> "$GITHUB_PATH"
           echo "QT_ROOT=$HOME/Qt/$V/gcc_64" >> "$GITHUB_ENV"
           echo "::notice::Qt $V installed at $HOME/Qt/$V/gcc_64"
