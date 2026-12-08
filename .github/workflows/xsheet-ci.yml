@@ -102,13 +102,28 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: |
-          set -eu
-          if ! ctest --test-dir build --output-on-failure; then
-            for log in build/Testing/Temporary/LastTest.log; do
-              [ -f "$log" ] && tail -c 1500 "$log" | sed 's/^/::error::/' || true
-            done
-            exit 1
-          fi
+          set +e
+          ctest --test-dir build --output-on-failure --output-junit /tmp/junit.xml
+          rc=$?
+          python3 - "$rc" <<'PYEOF'
+          import sys, xml.etree.ElementTree as ET
+          rc = int(sys.argv[1])
+          try:
+              root = ET.parse('/tmp/junit.xml').getroot()
+          except Exception as exc:
+              print(f"::error::no junit report: {exc}")
+              sys.exit(1 if rc else 0)
+          bad = 0
+          for case in root.iter('testcase'):
+              failures = list(case.findall('failure'))
+              if failures:
+                  bad += 1
+                  text = " ".join((failures[0].text or "").split())[:900]
+                  print(f"::error::{case.get('name')} FAILED: {text}")
+              else:
+                  print(f"::notice::{case.get('name')} passed in {case.get('time')}s")
+          sys.exit(1 if (rc or bad) else 0)
+          PYEOF
 
       - name: QML lint
         run: tools/lint-qml.sh "$(command -v qmllint)"

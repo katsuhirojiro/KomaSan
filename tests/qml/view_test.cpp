@@ -112,6 +112,8 @@ void ViewTest::dragMovesExposure() {
     pump(view, 100);
 
     // Overwrite drag keeps the row count and clears the source cell.
+    qInfo("drag: selection row %d height %d", controller.selection().value(QStringLiteral("row")).toInt(),
+          controller.selection().value(QStringLiteral("height")).toInt());
     QCOMPARE(controller.rowCount(), 20);
     const QVariantList source = controller.cells(0, 1, 0, 1, 0, 0);
     QVERIFY(!source.isEmpty());
@@ -140,12 +142,15 @@ void ViewTest::playheadScrollsViewport() {
 
     // The window follows the playhead and stays clamped inside the document.
     controller.setFrame(controller.rowCount() - 1);
-    pump(view, 150);
-    QVERIFY(controller.geometry().value(QStringLiteral("firstRow")).toInt() >= 0);
-    const int lastVisible =
-        controller.geometry().value(QStringLiteral("firstRow")).toInt() +
-        controller.geometry().value(QStringLiteral("rowCount")).toInt() - 1;
-    QVERIFY(lastVisible <= controller.rowCount());
+    pump(view, 300);
+    const QVariantMap geometry = controller.geometry();
+    const int firstRow = geometry.value(QStringLiteral("firstRow")).toInt();
+    const int windowRows = geometry.value(QStringLiteral("rowCount")).toInt();
+    qInfo("playhead follow: document %d rows, window %d rows from %d",
+          controller.rowCount(), windowRows, firstRow);
+    QVERIFY(firstRow >= 0);
+    QVERIFY(firstRow + windowRows <= controller.rowCount() + 1);
+    QVERIFY(firstRow > controller.rowCount() / 2);
 }
 
 void ViewTest::rejectedEditIsReportedInTheUi() {

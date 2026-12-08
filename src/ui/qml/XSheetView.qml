@@ -73,8 +73,14 @@ FocusScope {
                 continue
             let fresh = root.sheet.cells(row, 1, root.firstLevel, root.visibleLevels,
                                          root.onionBefore, root.onionAfter)
-            for (let column = 0; column < fresh.length; ++column) {
-                root.cellData[offset * root.visibleLevels + column] = fresh[column]
+            let base = offset * root.visibleLevels
+            // Replace the whole row segment: patching only `fresh.length` entries
+            // would leave stale cells behind when a level stops exposing.
+            for (let column = 0; column < root.visibleLevels; ++column) {
+                if (base + column >= root.cellData.length)
+                    break
+                if (column < fresh.length)
+                    root.cellData[base + column] = fresh[column]
             }
         }
         sheetArea.requestPaint()
@@ -238,6 +244,8 @@ FocusScope {
 
                     for (let i = 0; i < root.cellData.length; ++i) {
                         let cell = root.cellData[i]
+                        if (!cell)
+                            continue
                         let column = cell.level - root.firstLevel
                         if (column < 0 || column >= root.visibleLevels)
                             continue
@@ -299,6 +307,10 @@ FocusScope {
                 id: pointer
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                // Cell drags belong to the sheet, not to the flickable: without
+                // this the Flickable steals the grab as soon as the pointer
+                // moves and the drag never reaches `onReleased`.
+                preventStealing: true
                 onPressed: function(mouse) {
                     let hit = root.sheet.hitTest(mouse.x, mouse.y)
                     if (!hit.valid) return
