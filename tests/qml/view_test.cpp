@@ -1,0 +1,173 @@
+// Koma-San — QML runtime interaction tests (real Qt Quick, offscreen).
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// Loads the real XSheetView.qml in a QQuickView, injects the real bridge, sends
+// real mouse events, scrolls and paints. This is runtime verification with the
+// offscreen platform: it proves the QML and bridge run together, not that the
+// tablet feels good (that stays Phase 6).
+#include "controller.h"
+
+#include <QQuickItem>
+#include <QQuickView>
+#include <QtTest>
+
+using koma::ui::SheetController;
+
+namespace {
+constexpr int kHeaderWidth = 56;
+constexpr int kRowHeight = 24;
+constexpr int kLevelWidth = 88;
+constexpr int kToolbar = 40;
+
+QPoint cellCentre(int row, int level) {
+    return QPoint(kHeaderWidth + level * kLevelWidth + kLevelWidth / 2,
+                  kToolbar + row * kRowHeight + kRowHeight / 2);
+}
+
+void pump(QQuickView& view, int ms = 50) {
+    QTest::qWait(ms);
+    QCoreApplication::processEvents();
+}
+}  // namespace
+
+class ViewTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void loadsAndPaints();
+    void clickSelectsCell();
+    void dragMovesExposure();
+    void playheadScrollsViewport();
+    void largeDocumentKeepsItemCountSmall();
+
+private:
+    void createView(SheetController& controller, QQuickView& view);
+};
+
+void ViewTest::createView(SheetController& controller, QQuickView& view) {
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.setInitialProperties({{QStringLiteral("sheet"),
+                                QVariant::fromValue<QObject*>(&controller)}});
+    view.setSource(QUrl(QStringLiteral("qrc:/XSheetView.qml")));
+    QCOMPARE(view.status(), QQuickView::Ready);
+    view.resize(1024, 720);
+    view.show();
+    QTRY_VERIFY_WITH_TIMEOUT(view.rootObject() != nullptr, 5000);
+    pump(view, 100);
+}
+
+void ViewTest::loadsAndPaints() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(3, 40, 2));
+    QQuickView view;
+    createView(controller, view);
+
+    QCOMPARE(controller.levelCount(), 3);
+    QCOMPARE(controller.rowCount(), 80);
+
+    // The window actually renders: a non-empty image of the right size.
+    const QImage frame = view.grabWindow();
+    QVERIFY(!frame.isNull());
+    QCOMPARE(frame.size(), view.size());
+
+    // The view must have told the controller its viewport.
+    const QVariantMap geometry = controller.geometry();
+    QCOMPARE(geometry.value(QStringLiteral("headerWidth")).toInt(), kHeaderWidth);
+    QCOMPARE(geometry.value(QStringLiteral("rowHeight")).toInt(), kRowHeight);
+    QVERIFY(geometry.value(QStringLiteral("rowCount")).toInt() > 0);
+}
+
+void ViewTest::clickSelectsCell() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(3, 40, 2));
+    QQuickView view;
+    createView(controller, view);
+
+    QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, cellCentre(5, 1));
+    QTRY_COMPARE_WITH_TIMEOUT(controller.selection().value(QStringLiteral("row")).toInt(), 5, 2000);
+    QCOMPARE(controller.selection().value(QStringLiteral("level")).toInt(), 1);
+
+    // Shift-click extends the range instead of moving the anchor.
+    QTest::mouseClick(&view, Qt::LeftButton, Qt::ShiftModifier, cellCentre(9, 2));
+    QTRY_COMPARE_WITH_TIMEOUT(controller.selection().value(QStringLiteral("height")).toInt(), 5, 2000);
+    QCOMPARE(controller.selection().value(QStringLiteral("width")).toInt(), 2);
+}
+
+void ViewTest::dragMovesExposure() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(2, 20, 1));
+    QQuickView view;
+    createView(controller, view);
+
+    // Drag row 0 onto row 4 (plain drag = overwrite).
+    const QPoint from = cellCentre(0, 0);
+    const QPoint to = cellCentre(4, 0);
+    QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, from);
+    pump(view, 40);
+    QTest::mouseMove(&view, to, 60);
+    pump(view, 60);
+    QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
+    pump(view, 100);
+
+    // Overwrite drag keeps the row count and clears the source cell.
+    QCOMPARE(controller.rowCount(), 20);
+    const QVariantList source = controller.cells(0, 1, 0, 1, 0, 0);
+    QVERIFY(!source.isEmpty());
+    QVERIFY(source.first().toMap().value(QStringLiteral("visual")).toInt() == 0);
+    const QVariantList target = controller.cells(4, 1, 0, 1, 0, 0);
+    QCOMPARE(target.first().toMap().value(QStringLiteral("number")).toString(),
+             QStringLiteral("1"));
+
+    QVERIFY(controller.undo());
+    QCOMPARE(controller.cells(0, 1, 0, 1, 0, 0).first().toMap()
+                 .value(QStringLiteral("number")).toString(),
+             QStringLiteral("1"));
+}
+
+void ViewTest::playheadScrollsViewport() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(2, 200, 1));  // 400 rows
+    QQuickView view;
+    createView(controller, view);
+    QCOMPARE(controller.geometry().value(QStringLiteral("firstRow")).toInt(), 0);
+
+    controller.setFrame(200);
+    pump(view, 150);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        controller.geometry().value(QStringLiteral("firstRow")).toInt() > 100, 3000);
+
+    // The window follows the playhead and stays clamped inside the document.
+    controller.setFrame(controller.rowCount() - 1);
+    pump(view, 150);
+    QVERIFY(controller.geometry().value(QStringLiteral("firstRow")).toInt() >= 0);
+    const int lastVisible =
+        controller.geometry().value(QStringLiteral("firstRow")).toInt() +
+        controller.geometry().value(QStringLiteral("rowCount")).toInt() - 1;
+    QVERIFY(lastVisible <= controller.rowCount());
+}
+
+void ViewTest::largeDocumentKeepsItemCountSmall() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(96, 3000, 2));  // 96 x 6000 = 576 000 cells
+    QCOMPARE(controller.rowCount(), 6000);
+    QQuickView view;
+    createView(controller, view);
+
+    const auto items = view.rootObject()->findChildren<QQuickItem*>();
+    // Virtualised: a handful of items per visible row, never one per cell.
+    QVERIFY2(items.size() < 600,
+             qPrintable(QStringLiteral("created %1 items for 576000 cells")
+                            .arg(items.size())));
+
+    QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, cellCentre(3, 2));
+    QTRY_COMPARE_WITH_TIMEOUT(controller.selection().value(QStringLiteral("row")).toInt(), 3, 2000);
+
+    const QImage frame = view.grabWindow();
+    QVERIFY(!frame.isNull());
+    qInfo("large view: %lld items for %d cells", static_cast<long long>(items.size()),
+          controller.rowCount() * controller.levelCount());
+}
+
+QTEST_MAIN(ViewTest)
+#include "view_test.moc"

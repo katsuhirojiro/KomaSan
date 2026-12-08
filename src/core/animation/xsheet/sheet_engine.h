@@ -41,6 +41,8 @@ public:
 
     bool canUndo() const { return m_undo.canUndo(); }
     bool canRedo() const { return m_undo.canRedo(); }
+    std::string undoLabel() const { return m_undo.undoLabel(); }
+    std::string redoLabel() const { return m_undo.redoLabel(); }
     ChangeSet undo();
     ChangeSet redo();
     void clearHistory() { m_undo.clear(); }

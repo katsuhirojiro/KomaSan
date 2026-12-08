@@ -1,0 +1,31 @@
+# Koma-San — Qt Quick application (X-sheet workspace).
+#
+# Requires a real Qt 6 development installation. The core library is Qt-free and
+# is linked without Qt headers (ADR-0011); everything Qt lives in this directory.
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Quick QuickControls2)
+
+qt_standard_project_setup()
+
+qt_add_executable(koma_xsheet
+    qml/main.cpp
+    qml/controller.cpp
+    qml/controller.h
+)
+
+target_include_directories(koma_xsheet PRIVATE qml)
+target_link_libraries(koma_xsheet PRIVATE
+    koma_anim_xsheet
+    Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2
+)
+
+qt_add_resources(koma_xsheet "xsheet_qml"
+    PREFIX "/"
+    BASE qml
+    FILES
+        qml/XSheetView.qml
+)
+
+set_target_properties(koma_xsheet PROPERTIES
+    WIN32_EXECUTABLE TRUE
+    MACOSX_BUNDLE TRUE
+)

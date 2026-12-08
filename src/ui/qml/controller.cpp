@@ -1,0 +1,551 @@
+// Koma-San — X-sheet controller implementation.
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+#include "controller.h"
+
+#include "clipboard.h"
+#include "ops.h"
+#include "serialise.h"
+
+#include <QFile>
+#include <QFileInfo>
+
+#include <algorithm>
+#include <cstring>
+#include <functional>
+
+namespace koma::ui {
+using namespace koma::anim;
+
+namespace {
+
+QVariantMap cellToMap(const CellView& cell) {
+    QVariantMap map;
+    map.insert(QStringLiteral("row"), cell.row);
+    map.insert(QStringLiteral("level"), cell.level);
+    map.insert(QStringLiteral("visual"), static_cast<int>(cell.visual));
+    map.insert(QStringLiteral("number"), QString::fromStdString(cell.number));
+    map.insert(QStringLiteral("runStart"), cell.runStart);
+    map.insert(QStringLiteral("runLength"), cell.runLength);
+    map.insert(QStringLiteral("onPlayhead"), cell.onPlayhead);
+    map.insert(QStringLiteral("onionDistance"), cell.onionDistance);
+    map.insert(QStringLiteral("drawing"), static_cast<uint>(cell.drawing));
+    return map;
+}
+
+QVariantMap rowToMap(const RowView& row) {
+    QVariantMap map;
+    map.insert(QStringLiteral("row"), row.row);
+    map.insert(QStringLiteral("number"), row.displayedNumber);
+    map.insert(QStringLiteral("onPlayhead"), row.onPlayhead);
+    map.insert(QStringLiteral("onionDistance"), row.onionDistance);
+    map.insert(QStringLiteral("hasDrawing"), row.hasDrawing);
+    return map;
+}
+
+QString describeSpan(const RowSpanView& span) {
+    return QStringLiteral("rows %1..%2%3")
+        .arg(span.firstRow)
+        .arg(span.lastRow)
+        .arg(span.needsFullReload ? QStringLiteral(" (full reload)") : QString());
+}
+
+}  // namespace
+
+SheetController::SheetController(QObject* parent) : QObject(parent) {
+    m_playback.frame = 0;
+    m_playback.rangeStart = 0;
+    m_playback.rangeEnd = -1;
+    m_geometryMap = QVariantMap{{QStringLiteral("firstRow"), 0},
+                                {QStringLiteral("rowCount"), 40},
+                                {QStringLiteral("firstLevel"), 0},
+                                {QStringLiteral("levelCount"), 8},
+                                {QStringLiteral("rowHeight"), 24},
+                                {QStringLiteral("levelWidth"), 88},
+                                {QStringLiteral("headerWidth"), 56}};
+    m_playTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_playTimer, &QTimer::timeout, this, &SheetController::onPlaybackTick);
+}
+
+// ------------------------------------------------------------------ document
+
+bool SheetController::newDocument(int levels, int drawingsPerLevel, int hold) {
+    if (levels <= 0 || drawingsPerLevel <= 0 || hold <= 0) {
+        reportError(QStringLiteral("newDocument: levels, drawings and hold must be positive"));
+        return false;
+    }
+    Scene scene;
+    hist::Txn txn(scene);
+    for (int level = 0; level < levels; ++level) {
+        createBlankDrawing(scene, txn, level, 0);
+        Level* lv = scene.levelAt(level);
+        const DrawingId first = lv->drawings.front().id;
+        const Exposure cell = Exposure::ref(static_cast<std::uint16_t>(level), first);
+        for (int k = 1; k < hold; ++k) setCell(scene, txn, k, level, cell);
+        for (int drawing = 1; drawing < drawingsPerLevel; ++drawing) {
+            const int row = drawing * hold;
+            createBlankDrawing(scene, txn, level, row);
+            const DrawingId id = scene.levelAt(level)->drawings.back().id;
+            const Exposure held = Exposure::ref(static_cast<std::uint16_t>(level), id);
+            for (int k = 1; k < hold; ++k) setCell(scene, txn, row + k, level, held);
+        }
+    }
+    m_engine.reset(std::move(scene));
+    m_playback.frame = 0;
+    m_playback.rangeStart = 0;
+    m_playback.rangeEnd = -1;
+    refreshPlayRange();
+    m_lastError.clear();
+    emit documentChanged();
+    emit frameChanged(m_playback.frame);
+    emit selectionChanged();
+    return true;
+}
+
+bool SheetController::saveSheet(const QString& path) {
+    const std::vector<std::uint8_t> data = serialiseScene(m_engine.scene());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        reportError(QStringLiteral("cannot write %1: %2").arg(path, file.errorString()));
+        return false;
+    }
+    const auto written = file.write(reinterpret_cast<const char*>(data.data()),
+                                    static_cast<qint64>(data.size()));
+    if (written != static_cast<qint64>(data.size())) {
+        reportError(QStringLiteral("short write to %1").arg(path));
+        return false;
+    }
+    file.close();
+    m_lastError.clear();
+    return true;
+}
+
+bool SheetController::loadSheet(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        reportError(QStringLiteral("cannot read %1: %2").arg(path, file.errorString()));
+        return false;
+    }
+    const QByteArray data = file.readAll();
+    const DeserialiseResult result = deserialiseScene(
+        reinterpret_cast<const std::uint8_t*>(data.constData()),
+        static_cast<std::size_t>(data.size()));
+    if (!result.ok()) {
+        reportError(QStringLiteral("invalid sheet %1 at byte %2: %3")
+                        .arg(path)
+                        .arg(result.error.byte)
+                        .arg(QString::fromStdString(result.error.message)));
+        return false;  // document untouched
+    }
+    m_engine.reset(std::move(*result.scene));
+    m_playback.frame = 0;
+    refreshPlayRange();
+    m_lastError.clear();
+    emit documentChanged();
+    emit frameChanged(m_playback.frame);
+    emit selectionChanged();
+    return true;
+}
+
+int SheetController::rowCount() const { return m_engine.scene().rowCount(); }
+
+int SheetController::levelCount() const { return m_engine.scene().levelCount(); }
+
+int SheetController::frame() const { return m_playback.frame; }
+
+void SheetController::setFrame(int frame) {
+    const int clamped = std::clamp(frame, 0, std::max(0, rowCount() - 1));
+    if (clamped == m_playback.frame) return;
+    m_playback.frame = clamped;
+    m_engine.selection().active.row = clamped;
+    emit frameChanged(m_playback.frame);
+    emit selectionChanged();
+    const QVariantMap span{{QStringLiteral("firstRow"), clamped},
+                           {QStringLiteral("lastRow"), clamped},
+                           {QStringLiteral("needsFullReload"), false}};
+    emit changed(span);
+}
+
+bool SheetController::canUndo() const { return m_engine.canUndo(); }
+
+bool SheetController::canRedo() const { return m_engine.canRedo(); }
+
+QString SheetController::undoLabel() const {
+    // Labels come from the engine's own stack: no second history lives here.
+    return QString::fromStdString(m_engine.undoLabel());
+}
+
+QVariantList SheetController::levelNames() const {
+    QVariantList names;
+    for (int level = 0; level < levelCount(); ++level) {
+        const Level* lv = m_engine.scene().levelAt(level);
+        names.push_back(QString::fromStdString(lv ? lv->name : std::string{}));
+    }
+    return names;
+}
+
+// ------------------------------------------------------------------ queries
+
+ViewGeometry SheetController::geometry() const {
+    ViewGeometry g;
+    g.firstRow = m_geometryMap.value(QStringLiteral("firstRow")).toInt();
+    g.rowCount = m_geometryMap.value(QStringLiteral("rowCount")).toInt();
+    g.firstLevel = m_geometryMap.value(QStringLiteral("firstLevel")).toInt();
+    g.levelCount = m_geometryMap.value(QStringLiteral("levelCount")).toInt();
+    g.rowHeight = m_geometryMap.value(QStringLiteral("rowHeight")).toInt();
+    g.levelWidth = m_geometryMap.value(QStringLiteral("levelWidth")).toInt();
+    g.headerWidth = m_geometryMap.value(QStringLiteral("headerWidth")).toInt();
+    return g;
+}
+
+void SheetController::setViewport(int firstRow, int rowCount_, int firstLevel,
+                                  int levelCount_, int rowHeight, int levelWidth,
+                                  int headerWidth) {
+    m_geometryMap = QVariantMap{{QStringLiteral("firstRow"), std::max(0, firstRow)},
+                                {QStringLiteral("rowCount"), std::max(1, rowCount_)},
+                                {QStringLiteral("firstLevel"), std::max(0, firstLevel)},
+                                {QStringLiteral("levelCount"), std::max(1, levelCount_)},
+                                {QStringLiteral("rowHeight"), std::max(1, rowHeight)},
+                                {QStringLiteral("levelWidth"), std::max(1, levelWidth)},
+                                {QStringLiteral("headerWidth"), std::max(0, headerWidth)}};
+}
+
+QVariantList SheetController::rows(int firstRow, int rowCount_, int onionBefore,
+                                   int onionAfter) const {
+    ViewGeometry g = geometry();
+    g.firstRow = std::max(0, firstRow);
+    g.rowCount = std::max(0, rowCount_);
+    QVariantList list;
+    const auto rowsView = visibleRows(m_engine.scene(), g, m_playback.frame,
+                                      std::max(0, onionBefore), std::max(0, onionAfter));
+    list.reserve(static_cast<int>(rowsView.size()));
+    for (const RowView& row : rowsView) list.push_back(rowToMap(row));
+    return list;
+}
+
+QVariantList SheetController::cells(int firstRow, int rowCount_, int firstLevel,
+                                    int levelCount_, int onionBefore,
+                                    int onionAfter) const {
+    ViewGeometry g = geometry();
+    g.firstRow = std::max(0, firstRow);
+    g.rowCount = std::max(0, rowCount_);
+    g.firstLevel = std::max(0, firstLevel);
+    g.levelCount = std::max(0, levelCount_);
+    QVariantList list;
+    const auto cellsView = visibleCells(m_engine.scene(), g, m_playback.frame,
+                                        std::max(0, onionBefore), std::max(0, onionAfter));
+    list.reserve(static_cast<int>(cellsView.size()));
+    for (const CellView& cell : cellsView) list.push_back(cellToMap(cell));
+    return list;
+}
+
+QVariantMap SheetController::hitTest(int x, int y) const {
+    QVariantMap map;
+    int row = 0;
+    int level = 0;
+    const ViewGeometry g = geometry();
+    // The view passes coordinates relative to the cell area; the header lives
+    // left of it, so shift x by the header width before testing.
+    const bool valid = koma::anim::hitTest(m_engine.scene(), g, x + g.headerWidth, y, row, level);
+    map.insert(QStringLiteral("valid"), valid);
+    if (valid) {
+        map.insert(QStringLiteral("row"), row);
+        map.insert(QStringLiteral("level"), level);
+    }
+    return map;
+}
+
+// ---------------------------------------------------------------- selection
+
+void SheetController::selectCell(int row, int level) {
+    const int rows = std::max(1, rowCount());
+    const int levels = std::max(1, levelCount());
+    const CellPos pos{std::clamp(row, 0, rows - 1), std::clamp(level, 0, levels - 1)};
+    m_engine.selection().begin(pos);
+    emit selectionChanged();
+    const QVariantMap span{{QStringLiteral("firstRow"), pos.row},
+                           {QStringLiteral("lastRow"), pos.row},
+                           {QStringLiteral("needsFullReload"), false}};
+    emit changed(span);
+}
+
+void SheetController::extendSelection(int row, int level) {
+    const int rows = std::max(1, rowCount());
+    const int levels = std::max(1, levelCount());
+    const CellPos pos{std::clamp(row, 0, rows - 1), std::clamp(level, 0, levels - 1)};
+    m_engine.selection().extendTo(pos);
+    emit selectionChanged();
+    const CellRange range = m_engine.selection().range();
+    const QVariantMap span{{QStringLiteral("firstRow"), range.from.row},
+                           {QStringLiteral("lastRow"), range.to.row},
+                           {QStringLiteral("needsFullReload"), false}};
+    emit changed(span);
+}
+
+void SheetController::selectRows(int firstRow, int lastRow) {
+    const int rows = std::max(1, rowCount());
+    const int begin = std::clamp(std::min(firstRow, lastRow), 0, rows - 1);
+    const int end = std::clamp(std::max(firstRow, lastRow), 0, rows - 1);
+    m_engine.selection().selectRows(begin, end, levelCount());
+    emit selectionChanged();
+    const QVariantMap span{{QStringLiteral("firstRow"), begin},
+                           {QStringLiteral("lastRow"), end},
+                           {QStringLiteral("needsFullReload"), false}};
+    emit changed(span);
+}
+
+void SheetController::selectLevel(int level) {
+    const int rows = std::max(1, rowCount());
+    m_engine.selection().selectLevel(std::clamp(level, 0, std::max(0, levelCount() - 1)),
+                                     rows);
+    emit selectionChanged();
+    const QVariantMap span{{QStringLiteral("firstRow"), 0},
+                           {QStringLiteral("lastRow"), rows - 1},
+                           {QStringLiteral("needsFullReload"), true}};
+    emit changed(span);
+}
+
+QVariantMap SheetController::selection() const {
+    const CellRange range = m_engine.selection().range();
+    QVariantMap map;
+    map.insert(QStringLiteral("row"), range.from.row);
+    map.insert(QStringLiteral("level"), range.from.level);
+    map.insert(QStringLiteral("width"), std::max(1, range.levelCount()));
+    map.insert(QStringLiteral("height"), std::max(1, range.rowCount()));
+    map.insert(QStringLiteral("empty"), !m_engine.selection().hasSelection);
+    return map;
+}
+
+// -------------------------------------------------------------------- edits
+
+void SheetController::reportError(const QString& message) {
+    m_lastError = message;
+    emit errorOccurred(message);
+}
+
+bool SheetController::commit(const ChangeSet& changes, const QString& label) {
+    if (changes.empty()) {
+        reportError(label + QStringLiteral(": operation had no effect"));
+        return false;
+    }
+    const RowSpanView span = changedRows(changes, geometry().firstRow, geometry().rowCount);
+    emit changed(QVariantMap{{QStringLiteral("firstRow"), span.firstRow},
+                             {QStringLiteral("lastRow"), span.lastRow},
+                             {QStringLiteral("needsFullReload"), span.needsFullReload}});
+    emit documentChanged();
+    m_lastError.clear();
+    return true;
+}
+
+bool SheetController::commitEdit(
+    const QString& label,
+    const std::function<ChangeSet(Scene&, hist::Txn&)>& fn) {
+    const ChangeSet changes = m_engine.edit(label.toStdString(), fn);
+    if (changes.empty()) {
+        reportError(label + QStringLiteral(": rejected (locked or out of range)"));
+        return false;
+    }
+    return commit(changes, label);
+}
+
+bool SheetController::setCell(int row, int level, int drawingNumber) {
+    if (drawingNumber == 0) return eraseSelection();
+    const Level* lv = m_engine.scene().levelAt(level);
+    if (!lv) {
+        reportError(QStringLiteral("setCell: no such level"));
+        return false;
+    }
+    const Drawing* drawing = lv->findDrawingByNumber(DrawingNumber{drawingNumber, {}});
+    if (!drawing) {
+        reportError(QStringLiteral("setCell: drawing %1 is not in level %2")
+                        .arg(drawingNumber)
+                        .arg(level));
+        return false;
+    }
+    const DrawingId id = drawing->id;
+    return commitEdit(QStringLiteral("Set Cell"), [&](Scene& scene, hist::Txn& txn) {
+        return koma::anim::setCell(scene, txn, row, level,
+                             Exposure::ref(static_cast<std::uint16_t>(level), id));
+    });
+}
+
+bool SheetController::eraseSelection() {
+    const CellRange range = m_engine.selection().range();
+    return commitEdit(QStringLiteral("Erase"), [&](Scene& scene, hist::Txn& txn) {
+        ChangeSet total;
+        for (int level = range.from.level; level <= range.to.level; ++level) {
+            const ChangeSet part = koma::anim::clearFrames(scene, txn, range.from.row, level,
+                                                     range.rowCount());
+            part.forEach([&](Change change) {
+                if (change.kind == Change::Kind::CellsChanged)
+                    total.addCells(change.level, change.rowBegin, change.rowEnd);
+            });
+        }
+        return total;
+    });
+}
+
+bool SheetController::insertFrames(int level, int row, int count) {
+    if (count <= 0) {
+        reportError(QStringLiteral("insertFrames: count must be positive"));
+        return false;
+    }
+    return commitEdit(QStringLiteral("Insert Frames"), [&](Scene& scene, hist::Txn& txn) {
+        return koma::anim::insertFrames(scene, txn, row, level, count);
+    });
+}
+
+bool SheetController::removeFrames(int level, int row, int count) {
+    if (count <= 0) {
+        reportError(QStringLiteral("removeFrames: count must be positive"));
+        return false;
+    }
+    return commitEdit(QStringLiteral("Remove Frames"), [&](Scene& scene, hist::Txn& txn) {
+        return koma::anim::removeFrames(scene, txn, row, level, count);
+    });
+}
+
+bool SheetController::moveSelection(int toLevel, int toRow, bool insert) {
+    const CellRange range = m_engine.selection().range();
+    return commitEdit(QStringLiteral("Move Cells"), [&](Scene& scene, hist::Txn& txn) {
+        ChangeSet total;
+        for (int level = range.from.level; level <= range.to.level; ++level) {
+            const ChangeSet part =
+                koma::anim::moveCells(scene, txn, level, range.from.row, range.rowCount(),
+                                std::clamp(toLevel, 0, std::max(0, levelCount() - 1)),
+                                toRow, insert);
+            part.forEach([&](Change change) { total.add(change); });
+        }
+        return total;
+    });
+}
+
+bool SheetController::copySelection() {
+    m_clipboard = koma::anim::copy(m_engine.scene(), m_engine.selection().range());
+    if (m_clipboard.empty()) {
+        reportError(QStringLiteral("copySelection: nothing to copy"));
+        return false;
+    }
+    m_lastError.clear();
+    return true;
+}
+
+bool SheetController::cutSelection() {
+    if (!copySelection()) return false;
+    return eraseSelection();
+}
+
+bool SheetController::paste(int level, int row, int mode) {
+    if (m_clipboard.empty()) {
+        reportError(QStringLiteral("paste: clipboard is empty"));
+        return false;
+    }
+    const PasteMode pasteMode = mode == 1 ? PasteMode::Overwrite
+                                : mode == 2 ? PasteMode::NumbersOnly
+                                            : PasteMode::Insert;
+    return commitEdit(QStringLiteral("Paste"), [&](Scene& scene, hist::Txn& txn) {
+        return koma::anim::paste(scene, txn, level, row, m_clipboard, pasteMode);
+    });
+}
+
+bool SheetController::applyPattern(const QString& name, int arg, int arg2) {
+    const CellRange range = m_engine.selection().range();
+    return commitEdit(name, [&](Scene& scene, hist::Txn& txn) {
+        if (name == QStringLiteral("reverse")) return koma::anim::reverse(scene, txn, range);
+        if (name == QStringLiteral("swing")) return koma::anim::swing(scene, txn, range);
+        if (name == QStringLiteral("step")) return koma::anim::step(scene, txn, range, arg);
+        if (name == QStringLiteral("each")) return koma::anim::each(scene, txn, range, arg);
+        if (name == QStringLiteral("rollup")) return koma::anim::rollUp(scene, txn, range);
+        if (name == QStringLiteral("rolldown")) return koma::anim::rollDown(scene, txn, range);
+        if (name == QStringLiteral("resetstep")) return koma::anim::resetStep(scene, txn, range);
+        if (name == QStringLiteral("reframe"))
+            return koma::anim::reframe(scene, txn, range, arg, arg2);
+        if (name == QStringLiteral("timestretch"))
+            return koma::anim::timeStretch(scene, txn, range, arg);
+        if (name == QStringLiteral("autoexpose"))
+            return koma::anim::autoExpose(scene, txn, range);
+        if (name == QStringLiteral("increasestep"))
+            return koma::anim::increaseStep(scene, txn, range);
+        if (name == QStringLiteral("decreasestep"))
+            return koma::anim::decreaseStep(scene, txn, range);
+        return ChangeSet{};
+    });
+}
+
+bool SheetController::undo() {
+    const ChangeSet changes = m_engine.undo();
+    if (changes.empty()) {
+        reportError(QStringLiteral("undo: nothing to undo"));
+        return false;
+    }
+    m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
+    emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
+                             {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
+                             {QStringLiteral("needsFullReload"), true}});
+    emit documentChanged();
+    emit selectionChanged();
+    m_lastError.clear();
+    return true;
+}
+
+bool SheetController::redo() {
+    const ChangeSet changes = m_engine.redo();
+    if (changes.empty()) {
+        reportError(QStringLiteral("redo: nothing to redo"));
+        return false;
+    }
+    m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
+    emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
+                             {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
+                             {QStringLiteral("needsFullReload"), true}});
+    emit documentChanged();
+    m_lastError.clear();
+    return true;
+}
+
+// ----------------------------------------------------------------- playback
+
+void SheetController::refreshPlayRange() {
+    m_playback.rangeStart = 0;
+    m_playback.rangeEnd = std::max(0, rowCount() - 1);
+    m_playback.frame = std::clamp(m_playback.frame, m_playback.rangeStart,
+                                  m_playback.rangeEnd);
+}
+
+void SheetController::setPlayRange(int first, int last) {
+    const int rows = std::max(1, rowCount());
+    m_playback.rangeStart = std::clamp(std::min(first, last), 0, rows - 1);
+    m_playback.rangeEnd = std::clamp(std::max(first, last), 0, rows - 1);
+}
+
+void SheetController::stepFrame(int delta) {
+    setFrame(m_playback.frame + delta);
+}
+
+void SheetController::togglePlayback() {
+    if (m_playTimer.isActive()) {
+        stopPlayback();
+return;
+    }
+    if (rowCount() <= 0) {
+        reportError(QStringLiteral("playback: the document is empty"));
+        return;
+    }
+    const double ms = frameDurationMs(m_engine.scene());
+    m_playTimer.setInterval(std::max(1, static_cast<int>(ms > 0 ? ms : 42.0)));
+    m_playTimer.start();
+    emit playingChanged();
+}
+
+void SheetController::stopPlayback() {
+    if (!m_playTimer.isActive()) return;
+    m_playTimer.stop();
+    emit playingChanged();
+}
+
+void SheetController::onPlaybackTick() {
+    const int next = advanceFrame(m_engine.scene(), m_playback, m_playback.frame);
+    setFrame(next);
+}
+
+}  // namespace koma::ui

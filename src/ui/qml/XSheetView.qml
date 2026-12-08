@@ -18,18 +18,18 @@ pragma ComponentBehavior: Bound
 FocusScope {
     id: root
 
-    required property int rowHeight
-    required property int levelWidth
-    required property int headerWidth
-    required property int onionBefore
-    required property int onionAfter
+    property int rowHeight: 24
+    property int levelWidth: 88
+    property int headerWidth: 56
+    property int onionBefore: 2
+    property int onionAfter: 1
 
-    //! Injected by the C++ loader (`qmlRegisterType<SheetController>` +
-    //! rootObject property). Typed `var` on purpose: the authoritative API is
-    //! `controller.h`, described for tooling by `Koma/Sheet/sheet_bridge.qmltypes`.
-    //! Declaring a QML-side copy of the bridge would make the view a second
-    //! source of truth, which ADR-0011 forbids.
-    required property var sheet
+    //! Injected by the C++ loader through `QQuickView::setInitialProperties`.
+    //! Typed `var` on purpose: the authoritative API is the C++ bridge
+    //! (`controller.h`); a QML-side copy of it would make the view a second
+    //! source of truth, which ADR-0011 forbids. Until the loader sets it, the
+    //! view paints an empty sheet (that state is also what the smoke test checks).
+    property var sheet: null
     property int firstRow: 0
     property int firstLevel: 0
     property int visibleRows: Math.ceil(flick.height / rowHeight)
@@ -45,14 +45,23 @@ FocusScope {
     signal frameReported(int frame)
 
     function refreshAll() {
-        root.cellData = root.sheet.cells(root.firstRow, root.visibleRows, root.firstLevel, root.visibleLevels,
-                               root.onionBefore, root.onionAfter)
-        root.rowData = root.sheet.rows(root.firstRow, root.visibleRows, root.onionBefore, root.onionAfter)
+        if (!root.sheet)
+            return
+        root.sheet.setViewport(root.firstRow, root.visibleRows, root.firstLevel,
+                               root.visibleLevels, root.rowHeight, root.levelWidth,
+                               root.headerWidth)
+        root.cellData = root.sheet.cells(root.firstRow, root.visibleRows,
+                                         root.firstLevel, root.visibleLevels,
+                                         root.onionBefore, root.onionAfter)
+        root.rowData = root.sheet.rows(root.firstRow, root.visibleRows,
+                                       root.onionBefore, root.onionAfter)
         flick.contentHeight = root.sheet.rowCount * root.rowHeight
         sheetArea.requestPaint()
     }
 
     function patchSpan(span) {
+        if (!root.sheet)
+            return
         if (span.needsFullReload) {
             refreshAll()
             return
@@ -63,7 +72,7 @@ FocusScope {
             if (offset < 0 || offset >= root.visibleRows)
                 continue
             let fresh = root.sheet.cells(row, 1, root.firstLevel, root.visibleLevels,
-                                    root.onionBefore, root.onionAfter)
+                                         root.onionBefore, root.onionAfter)
             for (let column = 0; column < fresh.length; ++column) {
                 root.cellData[offset * root.visibleLevels + column] = fresh[column]
             }

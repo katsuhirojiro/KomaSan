@@ -1,8 +1,8 @@
-# Koma-San — build bootstrap (core only, Qt-free).
+# Koma-San — build.
 #
-# This file deliberately builds only the Qt-free core and its unit tests. The
-# Qt 6 / Qt Quick application target is added once gate G0 (licence decision)
-# and the Android toolchain are in place; see docs/architecture/02-stack.md.
+# The Qt-free core always builds. The Qt Quick application and its runtime tests
+# build when a real Qt 6 development installation is available (configure prints
+# which mode it is in). See docs/architecture/02-stack.md and 17.
 cmake_minimum_required(VERSION 3.25)
 project(KomaSan LANGUAGES CXX)
 
@@ -39,15 +39,25 @@ else()
     target_compile_options(koma_anim_xsheet PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# The core must never depend on Qt or on a GUI toolkit (ADR-0011).
-find_package(Qt6 QUIET COMPONENTS Core)
-if(Qt6_FOUND)
-    message(WARNING
-        "Qt6 was found on this machine. koma_anim_xsheet must not link Qt; "
-        "no Qt target is linked here by design.")
+# The core must never depend on Qt or on a GUI toolkit (ADR-0011): it never
+# links Qt. The Qt application lives in src/ui and is built
+# only when a real Qt 6 development installation is present.
+option(KOMA_WITH_QT "Build the Qt Quick X-sheet application and its tests" ON)
+find_package(Qt6 QUIET COMPONENTS Core Gui Quick QuickControls2 Test)
+if(KOMA_WITH_QT AND Qt6_FOUND)
+    set(KOMA_QT_AVAILABLE ON)
+    message(STATUS "Qt ${Qt6_VERSION} found: building the X-sheet application")
+elseif(KOMA_WITH_QT)
+    message(STATUS
+        "No Qt 6 development installation found: the Qt application and the "
+        "QML/bridge tests are skipped (the Qt-free core still builds).")
 endif()
 
 if(KOMA_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/unit)
+    if(KOMA_QT_AVAILABLE)
+        add_subdirectory(src/ui)
+        add_subdirectory(tests/qml)
+    endif()
 endif()

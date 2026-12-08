@@ -1,0 +1,58 @@
+name: xsheet-ci
+
+# Proves the X-sheet core, the Qt bridge and the QML workspace build and run on
+# a machine that has a real Qt 6 development installation. The agent sandbox has
+# none, so this workflow is the only place Phases 1-2 can be executed.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 6.12.1 (development installation)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          modules: 'qtdeclarative qt5compat'
+          cache: true
+
+      - name: Toolchain packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Build (core + Qt application + tests)
+        run: cmake --build build
+
+      - name: Qt-free core and bridge/QML tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir build --output-on-failure
+
+      - name: QML lint
+        run: tools/lint-qml.sh "$(command -v qmllint)"
+
+      - name: Application smoke run
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ./build/src/ui/koma_xsheet --smoke-test 1500
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-logs
+          path: build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
