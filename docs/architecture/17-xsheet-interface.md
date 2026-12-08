@@ -1,6 +1,7 @@
 # 17 — X-Sheet Interface: virtualised Qt Quick layer and core contract
 
-**Status (2026-12-08):** the X-sheet application **builds and runs**. The Qt
+**Status (2026-12-08, last green run `48127218023`):** the X-sheet application
+**builds and runs**. The Qt
 Quick workspace (`src/ui/qml/XSheetView.qml`), the C++ bridge
 (`src/ui/qml/controller.{h,cpp}`) and the application shell
 (`src/ui/qml/main.cpp`) compile against **Qt 6.12.1** and are exercised by two
@@ -302,21 +303,28 @@ gaps between "runs on a desktop CI runner" and "the tool an animator uses".
 **Automated tests passed**
 
 - `xsheet_engine_test`: 15 474 assertions, 0 failures (host, ASan/UBSan clean).
-- `controller_test`: 6 cases (document load, window queries + clamping, selection
+- `controller_test`: 7 cases (document load, window queries + clamping, selection
   sync and notifications, change spans, undo/redo, clipboard incl. cross-column
   paste and clipboard-after-document-replacement, drag-move + undo, frame
   insert/remove, playback timer, error handling leaving the document untouched,
-  save → reopen in a fresh controller → continue editing, 288 000-drawing
-  document).
-- `view_test`: 6 cases (load + paint + bridge handshake, click selection,
-  shift-extend, real pointer drag-move with undo, playhead-driven scrolling,
-  error banner, 576 000-cell virtualisation at 65 items).
+  selection clamping after structural edits, save → reopen in a fresh controller
+  → continue editing, 288 000-drawing document).
+- `view_test`: 8 cases (load + paint + bridge handshake, click selection,
+  shift-extend, pointer drag-move with undo, Ctrl-drag insert with the exact
+  resulting layout, playhead-driven scrolling, error banner, view destroyed
+  under the controller leaving it intact, 576 000-cell virtualisation at 65
+  items).
 - `qmllint` (SDK 6.12.1): clean.
 
 **Runtime interaction verified**
 
-- Pointer press/move/release on the sheet (real events through the window),
-  including the overwrite-vs-insert distinction (Ctrl) and undo afterwards.
+- Pointer press/move/release on the sheet (real events through the window):
+  a tap-then-drag moves one cell (overwrite), Ctrl-drag inserts and shifts the
+  rows in between, Shift-tap/drag extends the range without moving, and undo
+  reverses each of them. Note the gesture rule this forced: dragging used to
+  rubber-band a range and then move it, so a single-cell move was impossible;
+  now a press inside the selection (or a plain tap) arms a move and Shift is the
+  only way to extend.
 - Scrolling: the playhead scrolls the window and the last full window is not
   overshot (`contentY = contentHeight − height`).
 - Rendering: `QQuickWindow::grabWindow()` returns a frame of the window size.
