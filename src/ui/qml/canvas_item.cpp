@@ -122,8 +122,9 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     rebuilt.reserve(m_tiles.size());
 
     m_controller->forEachRenderTile(
-        [this, &rebuilt, root](const koma::doc::TileCoord& coord,
-                               const std::vector<std::uint8_t>& pixels, std::uint64_t revision) {
+        [this, &rebuilt, root, pageWidth, pageHeight](
+            const koma::doc::TileCoord& coord, const std::vector<std::uint8_t>& pixels,
+            std::uint64_t revision) {
             if (pixels.size() != 64u * 64u * 4u) return;
             const QPair<int, int> key{coord.x, coord.y};
             TileNode entry = m_tiles.value(key);
