@@ -198,17 +198,18 @@ jobs:
           set +e
           # One function at a time when a few fail: a filtered run keeps its
           # output short enough that the trace survives annotation truncation.
-          timeout 240 ./build/tests/qml/canvas_ui_test -v1 \
-            hiddenLayerDisappearsFromTheCanvas zoomAndRotationMapThroughTheItem \
-            redoAndLongSequence 2>&1 | tee /tmp/canvas-ui.log
+          timeout 300 ./build/tests/qml/canvas_ui_test -v1 2>&1 | tee /tmp/canvas-ui.log
           rc=${PIPESTATUS[0]}
           echo "::notice::canvas_ui_test exit $rc"
           if [ $rc -ne 0 ]; then
             # The tail, verbatim: a QVERIFY2 message is the only place a pixel
             # count, a page box or a stroke position is ever printed.
-            # Names and verdicts first: short, and never truncated away.
+            # Verdicts, then the last lines before the process died: when a test
+            # takes the process down, the tail is the evidence.
             grep -E "FAIL!|PASS   :|Totals|QFATAL|Received signal" /tmp/canvas-ui.log \
-              | cut -c1-260 | sed 's/^/::error::  /'
+              | cut -c1-220 | sed 's/^/::error::  /'
+            echo "::error::  ---- last lines ----"
+            tail -12 /tmp/canvas-ui.log | cut -c1-220 | sed 's/^/::error::  /'
           fi
           exit 0
 
