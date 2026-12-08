@@ -23,19 +23,19 @@ set_tests_properties(view_test PROPERTIES
 
 # Canvas foundation: the drawing workspace, the layer panel and the shared
 # document, driven by real mouse events in a real Qt Quick window.
-qt_add_executable(canvas_test
+qt_add_executable(canvas_ui_test
     canvas_test.cpp
     ../../src/ui/qml/canvas_controller.cpp
     ../../src/ui/qml/canvas_item.cpp)
-target_include_directories(canvas_test PRIVATE ../../src/ui/qml)
-target_link_libraries(canvas_test PRIVATE
+target_include_directories(canvas_ui_test PRIVATE ../../src/ui/qml)
+target_link_libraries(canvas_ui_test PRIVATE
     koma_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
-qt_add_resources(canvas_test "canvas_test_qml"
+qt_add_resources(canvas_ui_test "canvas_ui_test_qml"
     PREFIX "/"
     BASE ../../src/ui/qml
     FILES
         ../../src/ui/qml/IllustrationWindow.qml
         ../../src/ui/qml/LayerPanel.qml)
-add_test(NAME canvas_test COMMAND canvas_test)
-set_tests_properties(canvas_test PROPERTIES
+add_test(NAME canvas_ui_test COMMAND canvas_ui_test)
+set_tests_properties(canvas_ui_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
