@@ -35,10 +35,14 @@ void CanvasItem::setController(CanvasController* controller) {
 void CanvasItem::connectController() {
     if (!m_controller) return;
     connect(m_controller, &CanvasController::canvasDirty, this, [this](const QRect& rect) {
-        // Only the changed area is repainted; QQuickPaintedItem clips paint() to
-        // it and this item draws only the tiles that intersect that clip.
-        const koma::doc::Rect canvasRect{rect.x(), rect.y(), rect.width(), rect.height()};
-        update(canvasRectToItem(canvasRect).toAlignedRect().adjusted(-1, -1, 1, 1));
+        Q_UNUSED(rect);
+        // Repaint the item. The expensive half of a stroke - deciding what the
+        // tiles contain - is already incremental in the compositor, and paint()
+        // is a handful of 64x64 blits; asking the painted item for a partial
+        // repaint instead was measurably wrong here (the painter received a clip
+        // far smaller than the dirty area, so ink the cache already held never
+        // reached the screen). Correct and cheap beats clever and stale.
+        update();
     });
     connect(m_controller, &CanvasController::cameraChanged, this, [this]() { update(); });
     connect(m_controller, &CanvasController::documentChanged, this, [this]() { update(); });
@@ -71,7 +75,11 @@ void CanvasItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeom
 void CanvasItem::repaintAll() { update(); }
 
 void CanvasItem::repaintCanvasRect(qreal x, qreal y, qreal w, qreal h) {
-    update(canvasRectToItem(koma::doc::Rect{x, y, w, h}).toAlignedRect().adjusted(-1, -1, 1, 1));
+    Q_UNUSED(x);
+    Q_UNUSED(y);
+    Q_UNUSED(w);
+    Q_UNUSED(h);
+    update();
 }
 
 QPointF CanvasItem::mapCanvasToItem(qreal x, qreal y) const {
