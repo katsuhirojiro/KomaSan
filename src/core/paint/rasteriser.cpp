@@ -210,6 +210,8 @@ void eraseWithMask(doc::RasterImage& target, const StrokeMask& mask,
             target.setPixel(x, y, pixel);
         }
     }
+    // Erasing everything must release the tiles, not leave blank ones behind.
+    target.pruneBlankTiles(area);
     target.markDirty(area);
 }
 

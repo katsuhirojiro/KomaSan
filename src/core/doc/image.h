@@ -89,6 +89,11 @@ public:
     //! Copies `source` pixels whose alpha is non-zero into this image.
     void blit(const RasterImage& source, int dx, int dy);
 
+    //! Drops tiles inside `rect` that hold nothing but transparency, so an
+    //! erased or restored area does not keep allocating blank tiles that would
+    //! then be saved, counted and hashed as if they were ink.
+    void pruneBlankTiles(const Rect& rect);
+
     // --- dirty tracking -------------------------------------------------
     void markDirty(const Rect& rect);
     //! Const so a loaded document can drop its load-time dirty marks without

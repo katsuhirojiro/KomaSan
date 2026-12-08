@@ -19,6 +19,14 @@ if(NOT MSVC)
 endif()
 add_test(NAME paint_test COMMAND paint_test)
 
+# Canvas foundation: camera, tile cache, compositing, layer operations, undo.
+add_executable(canvas_test canvas_test.cpp)
+target_link_libraries(canvas_test PRIVATE koma_core)
+if(NOT MSVC)
+    target_compile_options(canvas_test PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME canvas_test COMMAND canvas_test)
+
 # Benchmark harness (not a test: it prints host numbers, it does not assert).
 add_executable(xsheet_bench ../../tools/bench/xsheet_bench.cpp)
 target_link_libraries(xsheet_bench PRIVATE koma_anim_xsheet)

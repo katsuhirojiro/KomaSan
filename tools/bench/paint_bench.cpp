@@ -203,11 +203,12 @@ int main() {
         // Undo cost with the real tile patches of one stroke.
         doc::History history;
         doc::RasterImage& first = document.pageAt(0)->layers.front().raster;
+        const std::uint32_t firstPageId = document.pageAt(0)->id;
         const std::uint32_t firstId = document.pageAt(0)->layers.front().id;
         doc::TileRecorder recorder(first);
         runStroke(first, paint::brushSpec(paint::BrushId::InkPen),
                   path(200, 6.0f, 620, 877, 30, 8333, 1.0f), &recorder);
-        history.push(recorder.finish(first, 0, firstId, "stroke"));
+        history.push(recorder.finish(first, firstPageId, firstId, "stroke"));
         const std::size_t retained = history.byteSize();
         const auto undoStart = Clock::now();
         const bool undone = history.undo(document);

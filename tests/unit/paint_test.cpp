@@ -341,8 +341,8 @@ void testHistory() {
     const std::uint64_t drawn = raster.contentHash();
     CHECK(drawn != blank);
 
-    history.push(recorder.finish(raster, 0, document.pageAt(0)->layers.front().id,
-                                 "Ink stroke"));
+    history.push(recorder.finish(raster, document.pageAt(0)->id,
+                                 document.pageAt(0)->layers.front().id, "Ink stroke"));
     CHECK(history.canUndo());
     CHECK(history.undoLabel() == "Ink stroke");
 
@@ -356,8 +356,8 @@ void testHistory() {
     doc::History tight(1024);
     doc::TileRecorder small(raster);
     runStroke(raster, spec, curveSamples(5, 5, 60, 1.0f, 4.0f, 0, 1000), kInk, &small);
-    tight.push(small.finish(raster, 0, 1, "small"));
-    tight.push(small.finish(raster, 0, 1, "small"));
+    tight.push(small.finish(raster, document.pageAt(0)->id, 1, "small"));
+    tight.push(small.finish(raster, document.pageAt(0)->id, 1, "small"));
     CHECK(tight.byteSize() <= 1024 || tight.undoCount() <= 1);
 
     // Cancelling a stroke restores the page exactly.

@@ -63,7 +63,13 @@ const Page* Document::pageById(std::uint32_t id) const {
     return nullptr;
 }
 
-Page& Document::addPage(int width, int height, const std::string& name) {
+int Document::pageIndexById(std::uint32_t id) const {
+    for (int i = 0; i < pageCount(); ++i)
+        if (pages[static_cast<std::size_t>(i)].id == id) return i;
+    return -1;
+}
+
+Page Document::makePage(int width, int height, const std::string& name) {
     Page page;
     page.id = allocatePageId();
     page.width = std::max(1, width);
@@ -75,6 +81,11 @@ Page& Document::addPage(int width, int height, const std::string& name) {
     firstLayer.kind = LayerKind::Raster;
     firstLayer.raster.resize(page.width, page.height);
     page.layers.push_back(std::move(firstLayer));
+    return page;
+}
+
+Page& Document::addPage(int width, int height, const std::string& name) {
+    Page page = makePage(width, height, name);
     pages.push_back(std::move(page));
     return pages.back();
 }

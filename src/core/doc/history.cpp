@@ -7,21 +7,91 @@
 #include <utility>
 
 namespace koma::doc {
+namespace {
 
-std::size_t LayerEdit::byteSize() const {
+std::size_t layerBytes(const Layer& layer) {
+    std::size_t total = 0;
+    for (const TileCoord& coord : layer.raster.tiles()) total += layer.raster.tile(coord).size();
+    for (const VectorStroke& stroke : layer.strokes) {
+        total += sizeof(VectorStroke);
+        total += stroke.points.size() * sizeof(VectorPoint);
+    }
+    total += layer.name.size();
+    return total;
+}
+
+std::size_t pageBytes(const Page& page) {
+    std::size_t total = sizeof(Page) + page.name.size() + page.sheet.size();
+    for (const Layer& layer : page.layers) total += layerBytes(layer);
+    return total;
+}
+
+void moveLayerInside(Page& page, std::uint32_t layerId, int from, int to) {
+    const int count = page.layerCount();
+    if (count <= 1) return;
+    int actualFrom = from;
+    if (actualFrom < 0 || actualFrom >= count || page.layers[static_cast<std::size_t>(actualFrom)].id != layerId) {
+        actualFrom = page.layerIndex(layerId);
+    }
+    if (actualFrom < 0) return;
+    int actualTo = std::clamp(to, 0, count - 1);
+    if (actualFrom == actualTo) return;
+    Layer moved = std::move(page.layers[static_cast<std::size_t>(actualFrom)]);
+    page.layers.erase(page.layers.begin() + actualFrom);
+    page.layers.insert(page.layers.begin() + actualTo, std::move(moved));
+}
+
+}  // namespace
+
+LayerProps LayerProps::of(const Layer& layer) {
+    LayerProps props;
+    props.name = layer.name;
+    props.visible = layer.visible;
+    props.locked = layer.locked;
+    props.opacity = layer.opacity;
+    props.blend = layer.blend;
+    return props;
+}
+
+void LayerProps::applyTo(Layer& layer) const {
+    layer.name = name;
+    layer.visible = visible;
+    layer.opacity = opacity;
+    layer.blend = blend;
+    // A template layer is locked by construction; unlocking one would produce a
+    // document that cannot be saved (validate() refuses it).
+    layer.locked = layer.isTemplate() ? true : locked;
+}
+
+std::size_t Edit::byteSize() const {
     std::size_t total = 0;
     for (const TilePatch& patch : tiles) {
         if (patch.before) total += patch.before->size();
         if (patch.after) total += patch.after->size();
     }
-    total += vectorsBefore.size() * sizeof(VectorStroke);
-    total += vectorsAfter.size() * sizeof(VectorStroke);
+    for (const VectorStroke& stroke : vectorsBefore) {
+        total += sizeof(VectorStroke) + stroke.points.size() * sizeof(VectorPoint);
+    }
+    for (const VectorStroke& stroke : vectorsAfter) {
+        total += sizeof(VectorStroke) + stroke.points.size() * sizeof(VectorPoint);
+    }
+    if (kind == EditKind::LayerInsert || kind == EditKind::LayerRemove) {
+        total += layerBytes(layer);
+    }
+    if (kind == EditKind::PageInsert || kind == EditKind::PageRemove) total += pageBytes(page);
+    total += nameBefore.size() + nameAfter.size() + label.size() + propsBefore.name.size() +
+             propsAfter.name.size();
     return total;
 }
 
 History::History(std::size_t byteBudget) : m_budget(byteBudget) {}
 
-void History::push(LayerEdit edit) {
+void History::setBudget(std::size_t bytes) {
+    m_budget = bytes;
+    trim();
+}
+
+void History::push(Edit edit) {
     m_bytes += edit.byteSize();
     m_undo.push_back(std::move(edit));
     m_redo.clear();
@@ -49,32 +119,138 @@ std::string History::redoLabel() const {
     return m_redo.empty() ? std::string{} : m_redo.back().label;
 }
 
-void History::apply(Document& document, const LayerEdit& edit, bool forward) {
-    Page* page = document.pageAt(edit.pageIndex);
-    if (!page) return;
-    Layer* layer = page->layerById(edit.layerId);
-    if (!layer) return;
-
-    if (edit.touchesVectors) {
-        layer->strokes = forward ? edit.vectorsAfter : edit.vectorsBefore;
-        return;
-    }
-    for (const TilePatch& patch : edit.tiles) {
-        const std::optional<TileData>& state = forward ? patch.after : patch.before;
-        if (state) {
-            layer->raster.setTile(patch.coord, *state);
-        } else {
-            layer->raster.eraseTile(patch.coord);
-            layer->raster.markDirty(layer->raster.tileRect(patch.coord));
+bool History::apply(Document& document, const Edit& edit, bool forward) {
+    switch (edit.kind) {
+    case EditKind::RasterTiles: {
+        Page* page = document.pageById(edit.pageId);
+        Layer* layer = page ? page->layerById(edit.layerId) : nullptr;
+        if (!layer) {
+            m_lastApplyError = "the layer this edit belongs to no longer exists";
+            return false;
         }
+        for (const TilePatch& patch : edit.tiles) {
+            const std::optional<TileData>& state = forward ? patch.after : patch.before;
+            if (state) {
+                layer->raster.setTile(patch.coord, *state);
+            } else {
+                layer->raster.eraseTile(patch.coord);
+                layer->raster.markDirty(layer->raster.tileRect(patch.coord));
+            }
+        }
+        return true;
     }
+    case EditKind::VectorStrokes: {
+        Page* page = document.pageById(edit.pageId);
+        Layer* layer = page ? page->layerById(edit.layerId) : nullptr;
+        if (!layer) {
+            m_lastApplyError = "the vector layer this edit belongs to no longer exists";
+            return false;
+        }
+        layer->strokes = forward ? edit.vectorsAfter : edit.vectorsBefore;
+        return true;
+    }
+    case EditKind::LayerInsert:
+    case EditKind::LayerRemove: {
+        Page* page = document.pageById(edit.pageId);
+        if (!page) {
+            m_lastApplyError = "the page this layer edit belongs to no longer exists";
+            return false;
+        }
+        const bool insert = (edit.kind == EditKind::LayerInsert) == forward;
+        if (insert) {
+            const int index = std::clamp(edit.index, 0, page->layerCount());
+            page->layers.insert(page->layers.begin() + index, edit.layer);
+        } else {
+            const int index = page->layerIndex(edit.layerId != 0 ? edit.layerId : edit.layer.id);
+            if (index < 0) {
+                m_lastApplyError = "the layer to remove is not in the page";
+                return false;
+            }
+            page->layers.erase(page->layers.begin() + index);
+        }
+        return true;
+    }
+    case EditKind::LayerMove: {
+        Page* page = document.pageById(edit.pageId);
+        if (!page) {
+            m_lastApplyError = "the page this move belongs to no longer exists";
+            return false;
+        }
+        if (page->layerIndex(edit.layerId) < 0) {
+            m_lastApplyError = "the layer this move belongs to no longer exists";
+            return false;
+        }
+        moveLayerInside(*page, edit.layerId, forward ? edit.index : edit.indexTo,
+                        forward ? edit.indexTo : edit.index);
+        return true;
+    }
+    case EditKind::LayerUpdate: {
+        Page* page = document.pageById(edit.pageId);
+        Layer* layer = page ? page->layerById(edit.layerId) : nullptr;
+        if (!layer) {
+            m_lastApplyError = "the layer this property edit belongs to no longer exists";
+            return false;
+        }
+        (forward ? edit.propsAfter : edit.propsBefore).applyTo(*layer);
+        return true;
+    }
+    case EditKind::PageInsert:
+    case EditKind::PageRemove: {
+        const bool insert = (edit.kind == EditKind::PageInsert) == forward;
+        if (insert) {
+            const int index = std::clamp(edit.index, 0, document.pageCount());
+            document.pages.insert(document.pages.begin() + index, edit.page);
+        } else {
+            const int index = document.pageIndexById(edit.pageId != 0 ? edit.pageId : edit.page.id);
+            if (index < 0) {
+                m_lastApplyError = "the page to remove is not in the document";
+                return false;
+            }
+            document.pages.erase(document.pages.begin() + index);
+        }
+        return true;
+    }
+    case EditKind::PageMove: {
+        const int count = document.pageCount();
+        if (count < 2) {
+            m_lastApplyError = "there is no page left to reorder";
+            return false;
+        }
+        const int from = forward ? edit.index : edit.indexTo;
+        const int to = forward ? edit.indexTo : edit.index;
+        if (from < 0 || from >= count) {
+            m_lastApplyError = "the page to reorder is not at the recorded position";
+            return false;
+        }
+        const int clampedTo = std::clamp(to, 0, count - 1);
+        if (from == clampedTo) return true;
+        Page moved = std::move(document.pages[static_cast<std::size_t>(from)]);
+        document.pages.erase(document.pages.begin() + from);
+        document.pages.insert(document.pages.begin() + clampedTo, std::move(moved));
+        return true;
+    }
+    case EditKind::PageRename: {
+        Page* page = document.pageById(edit.pageId);
+        if (!page) {
+            m_lastApplyError = "the page to rename no longer exists";
+            return false;
+        }
+        page->name = forward ? edit.nameAfter : edit.nameBefore;
+        return true;
+    }
+    }
+    return false;
 }
 
 bool History::undo(Document& document) {
     if (m_undo.empty()) return false;
-    LayerEdit edit = std::move(m_undo.back());
+    m_lastApplyError.clear();
+    Edit edit = std::move(m_undo.back());
     m_undo.pop_back();
-    apply(document, edit, /*forward=*/false);
+    if (!apply(document, edit, /*forward=*/false)) {
+        m_undo.push_back(std::move(edit));  // nothing happened: keep the step
+        return false;
+    }
     m_bytes -= std::min(m_bytes, edit.byteSize());
     m_redo.push_back(std::move(edit));
     return true;
@@ -82,9 +258,13 @@ bool History::undo(Document& document) {
 
 bool History::redo(Document& document) {
     if (m_redo.empty()) return false;
-    LayerEdit edit = std::move(m_redo.back());
+    m_lastApplyError.clear();
+    Edit edit = std::move(m_redo.back());
     m_redo.pop_back();
-    apply(document, edit, /*forward=*/true);
+    if (!apply(document, edit, /*forward=*/true)) {
+        m_redo.push_back(std::move(edit));
+        return false;
+    }
     m_bytes += edit.byteSize();
     m_undo.push_back(std::move(edit));
     trim();
@@ -123,11 +303,12 @@ void TileRecorder::restore(RasterImage& image) const {
     }
 }
 
-LayerEdit TileRecorder::finish(const RasterImage& image, int pageIndex,
-                               std::uint32_t layerId, std::string label) {
-    LayerEdit edit;
+Edit TileRecorder::finish(const RasterImage& image, std::uint32_t pageId,
+                          std::uint32_t layerId, std::string label) {
+    Edit edit;
+    edit.kind = EditKind::RasterTiles;
     edit.label = std::move(label);
-    edit.pageIndex = pageIndex;
+    edit.pageId = pageId;
     edit.layerId = layerId;
     edit.tiles.reserve(m_before.size());
     for (const auto& entry : m_before) {
@@ -140,7 +321,6 @@ LayerEdit TileRecorder::finish(const RasterImage& image, int pageIndex,
         if (patch.before && patch.after && *patch.before == *patch.after) continue;
         edit.tiles.push_back(std::move(patch));
     }
-    m_before.clear();
     return edit;
 }
 

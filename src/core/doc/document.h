@@ -89,7 +89,11 @@ public:
     const Page* pageAt(int index) const;
     Page* pageById(std::uint32_t id);
     const Page* pageById(std::uint32_t id) const;
+    int pageIndexById(std::uint32_t id) const;
 
+    //! Builds a page with fresh ids and one empty raster layer (not appended).
+    //! Structural undo uses this to re-create pages and layers consistently.
+    Page makePage(int width, int height, const std::string& name = {});
     //! Appends a page with a fresh id and one empty raster layer.
     Page& addPage(int width, int height, const std::string& name = {});
     //! Inserts a copy of `page` after it, with new ids for page and layers.

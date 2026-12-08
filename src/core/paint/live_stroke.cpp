@@ -139,7 +139,12 @@ void LiveStroke::revertPreview() {
         for (int x = area.x; x < area.right(); ++x)
             m_target->setPixel(x, y, m_previewBase.pixel(x - m_previewRect.x,
                                                          y - m_previewRect.y));
-    if (!area.empty()) m_target->markDirty(area);
+    if (!area.empty()) {
+        m_target->markDirty(area);
+        // Restoring wrote pixels; where the preview covered blank paper those are
+        // transparent again, and must not stay allocated as phantom tiles.
+        m_target->pruneBlankTiles(area);
+    }
     m_previewRect = {};
     m_previewDabs.clear();
 }

@@ -4,6 +4,8 @@
 //
 // The application shell is deliberately thin: the controller owns the engine and
 // the QML file is the workspace. Nothing here holds document state.
+#include "canvas_controller.h"
+#include "canvas_item.h"
 #include "controller.h"
 
 #include <QGuiApplication>
@@ -11,37 +13,56 @@
 #include <QQuickView>
 #include <QTimer>
 #include <QVariant>
+#include <qqml.h>
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("Koma-San X-sheet"));
 
-    // The controller is created before the view so it outlives it.
+    // `--illustration` opens the drawing workspace; the X-sheet stays the default
+    // so the existing smoke test keeps its meaning.
+    const QStringList arguments = app.arguments();
+    const bool illustration = arguments.contains(QStringLiteral("--illustration"));
+
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+
     koma::ui::SheetController controller;
-    if (!controller.newDocument(4, 24, 2)) {
+    koma::ui::CanvasController canvasController;
+    app.setApplicationName(illustration ? QStringLiteral("Koma-San Illustration")
+                                       : QStringLiteral("Koma-San X-sheet"));
+
+    if (!illustration && !controller.newDocument(4, 24, 2)) {
         qWarning("could not create the sample document");
         return 1;
     }
 
     QQuickView view;
     view.setResizeMode(QQuickView::SizeRootObjectToView);
-    view.setInitialProperties({{QStringLiteral("sheet"),
-                                QVariant::fromValue<QObject*>(&controller)}});
-    view.setSource(QUrl(QStringLiteral("qrc:/XSheetView.qml")));
+    if (illustration) {
+        if (!canvasController.newIllustration(1600, 1200)) {
+            qWarning("could not create the sample page");
+            return 1;
+        }
+        view.setInitialProperties({{QStringLiteral("controller"),
+                                    QVariant::fromValue<QObject*>(&canvasController)}});
+        view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
+    } else {
+        view.setInitialProperties({{QStringLiteral("sheet"),
+                                    QVariant::fromValue<QObject*>(&controller)}});
+        view.setSource(QUrl(QStringLiteral("qrc:/XSheetView.qml")));
+    }
     if (view.status() != QQuickView::Ready) {
         for (const QQmlError& error : view.errors())
             qWarning("%s", qPrintable(error.toString()));
         return 2;
     }
-    view.resize(1280, 800);
+    view.resize(illustration ? 1400 : 1280, illustration ? 900 : 800);
     view.show();
 
     // `--smoke-test N`: render, then quit after N ms with a success code. Used by
     // the CI job to prove the window, the QML and the bridge actually run.
-    QStringList args = app.arguments();
-    const int smoke = args.indexOf(QStringLiteral("--smoke-test"));
+    const int smoke = arguments.indexOf(QStringLiteral("--smoke-test"));
     if (smoke >= 0) {
-        const int ms = (smoke + 1 < args.size()) ? args.at(smoke + 1).toInt() : 1500;
+        const int ms = (smoke + 1 < arguments.size()) ? arguments.at(smoke + 1).toInt() : 1500;
         QTimer::singleShot(ms > 0 ? ms : 1500, &app, &QGuiApplication::quit);
     }
     return app.exec();

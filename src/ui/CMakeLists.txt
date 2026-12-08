@@ -10,11 +10,16 @@ qt_add_executable(koma_xsheet
     qml/main.cpp
     qml/controller.cpp
     qml/controller.h
+    qml/canvas_controller.cpp
+    qml/canvas_controller.h
+    qml/canvas_item.cpp
+    qml/canvas_item.h
 )
 
 target_include_directories(koma_xsheet PRIVATE qml)
 target_link_libraries(koma_xsheet PRIVATE
     koma_anim_xsheet
+    koma_core
     Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2
 )
 
@@ -23,6 +28,8 @@ qt_add_resources(koma_xsheet "xsheet_qml"
     BASE qml
     FILES
         qml/XSheetView.qml
+        qml/IllustrationWindow.qml
+        qml/LayerPanel.qml
 )
 
 set_target_properties(koma_xsheet PROPERTIES

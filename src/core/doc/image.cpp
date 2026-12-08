@@ -93,6 +93,10 @@ Rgba RasterImage::pixel(int x, int y) const {
 
 void RasterImage::setPixel(int x, int y, Rgba value) {
     if (!contains(x, y)) return;
+    // Writing full transparency onto a tile that does not exist must not
+    // allocate one: previews are restored pixel by pixel, and a restored blank
+    // tile would otherwise survive as phantom "content".
+    if (value.a == 0 && !hasTile(tileOf(x, y))) return;
     TileData& tile = tileForWrite(x, y);
     const std::size_t offset =
         (static_cast<std::size_t>(y % kTile) * kTile + static_cast<std::size_t>(x % kTile)) * 4;
@@ -136,6 +140,33 @@ void RasterImage::blit(const RasterImage& source, int dx, int dy) {
                 const Rgba value = source.pixel(x, y);
                 if (value.a == 0) continue;
                 blendPixel(x + dx, y + dy, value);
+            }
+        }
+    }
+}
+
+void RasterImage::pruneBlankTiles(const Rect& rect) {
+    const Rect clipped = intersect(rect, bounds());
+    if (clipped.empty()) return;
+    const int tx0 = clipped.x / kTile;
+    const int ty0 = clipped.y / kTile;
+    const int tx1 = (clipped.right() - 1) / kTile;
+    const int ty1 = (clipped.bottom() - 1) / kTile;
+    for (int ty = ty0; ty <= ty1; ++ty) {
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            auto it = m_tiles.find(TileCoord{tx, ty});
+            if (it == m_tiles.end()) continue;
+            const TileData& tile = it->second;
+            bool blank = true;
+            for (std::size_t i = 3; i < tile.size(); i += 4) {
+                if (tile[i] != 0) {
+                    blank = false;
+                    break;
+                }
+            }
+            if (blank) {
+                m_tiles.erase(it);
+                markDirty(tileRect({tx, ty}));
             }
         }
     }
