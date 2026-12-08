@@ -170,7 +170,7 @@ those numbers are host numbers; none is a device measurement, and no drawing-fee
 claim follows from them.**
 
 **Executed in CI (Qt 6.12.1, ubuntu-24.04, offscreen/software) — run
-[48134721059](https://github.com/katsuhirojiro/KomaSan/actions/runs/48134721059):**
+[48135711775](https://github.com/katsuhirojiro/KomaSan/actions/runs/48135711775):**
 
 | Check | Result |
 |---|---|
@@ -179,7 +179,7 @@ claim follows from them.**
 | `qmllint` (SDK 6.12.1) | clean, zero warnings |
 | `koma_xsheet --smoke-test 1500` | window loads QML + bridge, renders, exits 0 |
 | Virtualisation | 576 000-cell document → **65 `QQuickItem`s** |
-| `paint_bench` (host VM, recorded as annotations) | pencil 16–32 µs/sample, ink 24–44, marker 106–226, eraser 85–167 at 120 Hz |
+| `paint_bench` (host VM, recorded as annotations) | pencil 16–32 µs/sample, ink 24–44, marker 108–229, eraser 84–167 at 120 Hz |
 
 Two things this table does **not** say: that CI numbers equal the development
 host's (they do not — the same code measured 20–40 % apart between the two
