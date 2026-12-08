@@ -81,13 +81,14 @@ bool SheetController::newDocument(int levels, int drawingsPerLevel, int hold) {
         Level* lv = scene.levelAt(level);
         const DrawingId first = lv->drawings.front().id;
         const Exposure cell = Exposure::ref(static_cast<std::uint16_t>(level), first);
-        for (int k = 1; k < hold; ++k) setCell(scene, txn, k, level, cell);
+        for (int k = 1; k < hold; ++k) koma::anim::setCell(scene, txn, k, level, cell);
         for (int drawing = 1; drawing < drawingsPerLevel; ++drawing) {
             const int row = drawing * hold;
             createBlankDrawing(scene, txn, level, row);
             const DrawingId id = scene.levelAt(level)->drawings.back().id;
             const Exposure held = Exposure::ref(static_cast<std::uint16_t>(level), id);
-            for (int k = 1; k < hold; ++k) setCell(scene, txn, row + k, level, held);
+            for (int k = 1; k < hold; ++k)
+                koma::anim::setCell(scene, txn, row + k, level, held);
         }
     }
     m_engine.reset(std::move(scene));
