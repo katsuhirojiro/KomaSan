@@ -41,7 +41,8 @@ QImage grab(QQuickView& view) {
     return image;
 }
 
-//! Dark pixels (ink) inside the canvas area of a grabbed frame.
+//! Dark pixels (ink) - counting only *inside the page*, so the window
+//! background around the paper is not mistaken for drawing.
 int inkPixels(const QImage& image, const QRect& area) {
     if (image.isNull()) return -1;  // callers assert on -1, never read a null image
     int count = 0;
@@ -93,6 +94,8 @@ private:
     }
     QPoint canvasOrigin(QQuickView& view);
     QRect canvasRect(QQuickView& view);
+    //! The page's box on screen (the paper), inside the canvas area.
+    QRect pageRect(QQuickView& view);
     void drag(QQuickView& view, QPoint from, QPoint to, int steps = 10);
 };
 
@@ -109,6 +112,20 @@ QRect CanvasTest::canvasRect(QQuickView& view) {
     CanvasItem* item = canvasItem(view);
     if (!item) return {};
     return QRect(canvasOrigin(view), item->size().toSize());
+}
+
+QRect CanvasTest::pageRect(QQuickView& view) {
+    CanvasController* c = controller(view);
+    CanvasItem* item = canvasItem(view);
+    if (!c || !item) return {};
+    const QPoint origin = canvasOrigin(view);
+    const QPointF topLeft = c->mapCanvasToItem(QPointF(0, 0)) + QPointF(origin);
+    const QPointF bottomRight =
+        c->mapCanvasToItem(QPointF(c->pageWidth(), c->pageHeight())) + QPointF(origin);
+    QRect box = QRectF(topLeft, bottomRight).normalized().toAlignedRect();
+    // Inside the page edge, so the border line and the drop shadow are not
+    // counted as ink.
+    return box.adjusted(3, 3, -3, -3).intersected(QRect(origin, item->size().toSize()));
 }
 
 void CanvasTest::drag(QQuickView& view, QPoint from, QPoint to, int steps) {
@@ -162,7 +179,7 @@ void CanvasTest::dragDrawsIntoTheDocument() {
     QVERIFY(area.isValid());
     const QImage before = grab(view);
     QVERIFY2(!before.isNull(), "the window produced no frame");
-    const int inkBefore = inkPixels(before, area);
+    const int inkBefore = inkPixels(before, pageRect(view));
     QVERIFY(inkBefore >= 0);
     const std::uint64_t hashBefore = activeHash(controller);
 
@@ -177,7 +194,7 @@ void CanvasTest::dragDrawsIntoTheDocument() {
     QVERIFY(activeHash(controller) != hashBefore);
     const QImage after = grab(view);
     QVERIFY2(!after.isNull(), "the window produced no frame");
-    const int inkAfter = inkPixels(after, area);
+    const int inkAfter = inkPixels(after, pageRect(view));
     QVERIFY2(inkAfter > inkBefore + 10,
              qPrintable(QStringLiteral("ink pixels %1 -> %2").arg(inkBefore).arg(inkAfter)));
     QVERIFY(controller.canUndo());
@@ -297,20 +314,20 @@ void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
     drag(view, area.center() - QPoint(50, 0), area.center() + QPoint(50, 0));
     const QImage inked = grab(view);
     QVERIFY2(!inked.isNull(), "the window produced no frame");
-    const int visibleInk = inkPixels(inked, area);
+    const int visibleInk = inkPixels(inked, pageRect(view));
     QVERIFY(visibleInk > 10);
 
     QVERIFY(controller.setLayerVisible(0, false));
     pump(80);
     const QImage hiddenFrame = grab(view);
     QVERIFY2(!hiddenFrame.isNull(), "the window produced no frame");
-    const int hiddenInk = inkPixels(hiddenFrame, area);
+    const int hiddenInk = inkPixels(hiddenFrame, pageRect(view));
     QVERIFY2(hiddenInk < visibleInk / 3,
              qPrintable(QStringLiteral("hidden ink %1 vs %2").arg(hiddenInk).arg(visibleInk)));
 
     QVERIFY(controller.setLayerVisible(0, true));
     pump(80);
-    QVERIFY(inkPixels(grab(view), area) > visibleInk / 2);
+    QVERIFY(inkPixels(grab(view), pageRect(view)) > visibleInk / 2);
 }
 
 void CanvasTest::undoRestoresPixelsAndCanvas() {
@@ -329,7 +346,7 @@ void CanvasTest::undoRestoresPixelsAndCanvas() {
     const QRect area = canvasRect(view);
     const QImage before = grab(view);
     QVERIFY2(!before.isNull(), "the window produced no frame");
-    const int inkBefore = inkPixels(before, area);
+    const int inkBefore = inkPixels(before, pageRect(view));
     QVERIFY(inkBefore >= 0);
     const std::uint64_t hashBefore = activeHash(controller);
 
@@ -340,67 +357,80 @@ void CanvasTest::undoRestoresPixelsAndCanvas() {
     QVERIFY(controller.undo());
     pump(80);
     QCOMPARE(activeHash(controller), hashBefore);
-    const int inkUndone = inkPixels(grab(view), area);
+    const QImage undoneFrame = grab(view);
+    QVERIFY2(!undoneFrame.isNull(), "the window produced no frame");
+    const int inkUndone = inkPixels(undoneFrame, pageRect(view));
     QVERIFY2(inkUndone <= inkBefore + 4,
              qPrintable(QStringLiteral("ink after undo %1 (before %2)").arg(inkUndone).arg(inkBefore)));
 
     QVERIFY(controller.redo());
     pump(80);
     QCOMPARE(activeHash(controller), hashDrawn);
-    QVERIFY(inkPixels(grab(view), area) > inkBefore + 10);
+    const QImage redoneFrame = grab(view);
+    QVERIFY2(!redoneFrame.isNull(), "the window produced no frame");
+    QVERIFY(inkPixels(redoneFrame, pageRect(view)) > inkBefore + 10);
 }
 
 void CanvasTest::redoAndLongSequence() {
     qInfo("enter redoAndLongSequence");
     CanvasController controller;
     controller.newIllustration(512, 512);
-    const std::uint64_t initial = activeHash(controller);
 
-    // Layer and stroke operations interleaved, then unwound and rewound: the
-    // history must walk back to the empty document and forward again.
-    std::vector<std::uint64_t> states{initial};
+    // A long mixed sequence through the *controller's own* API - strokes and
+    // layer operations interleaved - recorded as separate pixel and structure
+    // facts so a mismatch says which one moved.
+    struct Snapshot {
+        std::uint64_t hash = 0;
+        int layers = 0;
+        int pages = 0;
+    };
+    const auto snapshot = [&controller]() {
+        Snapshot s;
+        s.hash = activeHash(controller);
+        s.layers = controller.activePage() ? static_cast<int>(controller.activePage()->layerCount()) : 0;
+        s.pages = controller.pageCount();
+        return s;
+    };
+
+    std::vector<Snapshot> states;
+    states.push_back(snapshot());
     for (int i = 0; i < 12; ++i) {
         if (i % 3 == 0) {
             QVERIFY(controller.addRasterLayer());
         } else {
-            koma::doc::Page* page = controller.activePage();
-            const std::uint32_t pageId = page->id;
-            koma::doc::Layer* layer = controller.activeLayer();
-            koma::doc::TileRecorder recorder(layer->raster);
-            koma::paint::LiveStroke stroke;
-            koma::paint::InputSample sample;
-            sample.x = 40.0f + static_cast<float>(i) * 12.0f;
-            sample.y = 60.0f;
-            sample.pressure = 1.0f;
-            sample.timeUs = 0;
-            sample.kind = koma::paint::PointerKind::Stylus;
-            sample.capabilities = koma::paint::CapPressure;
-            stroke.begin(layer->raster, koma::paint::brushSpec(koma::paint::BrushId::InkPen),
-                         sample, koma::doc::Rgba{20, 20, 25, 255}, &recorder);
+            QVERIFY(controller.beginStroke(40.0 + i * 12.0, 60.0, 1.0));
             for (int step = 1; step <= 16; ++step) {
-                koma::paint::InputSample next = sample;
-                next.x += 3.0f;
-                next.y += 1.5f;
-                next.timeUs = step * 8000;
-                stroke.addSample(next, next.timeUs);
+                QVERIFY(controller.continueStroke(40.0 + i * 12.0 + step * 3.0,
+                                                 60.0 + step * 1.5, 1.0));
             }
-            stroke.finish(16 * 8000);
-            controller.history().push(recorder.finish(layer->raster, pageId, layer->id, "Stroke"));
+            QVERIFY(controller.endStroke());
         }
-        states.push_back(activeHash(controller) + controller.activePage()->layerCount());
+        states.push_back(snapshot());
+        QVERIFY(states.back().hash != states[states.size() - 2].hash ||
+                states.back().layers != states[states.size() - 2].layers);
     }
 
-    std::size_t replayed = states.size() - 1;
+    // Walk all the way back: every step must restore exactly the recorded state.
+    std::size_t cursor = states.size() - 1;
     while (controller.canUndo()) {
         QVERIFY(controller.undo());
-        QVERIFY(replayed > 0);
-        --replayed;
-        QCOMPARE(activeHash(controller) + controller.activePage()->layerCount(), states[replayed]);
+        QVERIFY(cursor > 0);
+        --cursor;
+        const Snapshot now = snapshot();
+        QVERIFY2(now.hash == states[cursor].hash,
+                 qPrintable(QStringLiteral("undo to step %1: pixel hash %2, expected %3")
+                                .arg(cursor).arg(now.hash).arg(states[cursor].hash)));
+        QCOMPARE(now.layers, states[cursor].layers);
+        QCOMPARE(now.pages, states[cursor].pages);
     }
-    QCOMPARE(activeHash(controller) + controller.activePage()->layerCount(), initial + 1);
+    QCOMPARE(cursor, std::size_t(0));
+    QCOMPARE(snapshot().layers, 1);
+    QCOMPARE(snapshot().hash, states[0].hash);
 
+    // And forward again.
     while (controller.canRedo()) QVERIFY(controller.redo());
-    QCOMPARE(activeHash(controller) + controller.activePage()->layerCount(), states.back());
+    QCOMPARE(snapshot().hash, states.back().hash);
+    QCOMPARE(snapshot().layers, states.back().layers);
 }
 
 void CanvasTest::lockedLayerRefusesDrawing() {

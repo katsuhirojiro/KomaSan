@@ -109,6 +109,14 @@ void CanvasItem::paint(QPainter* painter) {
     painter->setWorldTransform(transform, true);
     painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
 
+    // Paper. Without it the canvas would be ink floating on the window colour
+    // and there would be no way - for a person or a test - to tell a stroke from
+    // the background.
+    const QRectF page(0.0, 0.0, m_controller->pageWidth(), m_controller->pageHeight());
+    painter->fillRect(page, QColor(252, 251, 248));
+    painter->setPen(QPen(QColor(120, 125, 135), 0.0));  // cosmetic: one screen pixel
+    painter->drawRect(page);
+
     // The clip, expressed in canvas coordinates: a stroke that dirtied four
     // tiles paints four tiles even if the page holds thousands.
     const QRectF clip = painter->clipBoundingRect();
