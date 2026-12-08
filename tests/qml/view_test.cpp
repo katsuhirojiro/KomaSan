@@ -21,10 +21,11 @@ constexpr int kHeaderWidth = 56;
 constexpr int kRowHeight = 24;
 constexpr int kLevelWidth = 88;
 constexpr int kToolbar = 40;
+constexpr int kLevelHeader = 28;  // column-header strip above the sheet
 
 QPoint cellCentre(int row, int level) {
     return QPoint(kHeaderWidth + level * kLevelWidth + kLevelWidth / 2,
-                  kToolbar + row * kRowHeight + kRowHeight / 2);
+                  kToolbar + kLevelHeader + row * kRowHeight + kRowHeight / 2);
 }
 
 void pump(QQuickView& view, int ms = 50) {

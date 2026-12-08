@@ -95,21 +95,6 @@ FocusScope {
         sheetArea.requestPaint()
     }
 
-    Connections {
-        target: root.sheet
-        function onChanged(span) { root.patchSpan(span) }
-        function onDocumentChanged() { root.refreshAll() }
-        function onSelectionChanged() { root.selectionInfo = root.sheet.selection() }
-        function onFrameChanged(frame) {
-            root.frameReported(frame)
-            flick.contentY = Math.max(0, (frame - Math.floor(root.visibleRows / 2)) * root.rowHeight)
-        }
-    }
-
-    Component.onCompleted: {
-        root.selectionInfo = root.sheet.selection()
-        refreshAll()
-    }
     onFirstRowChanged: refreshAll()
     onFirstLevelChanged: refreshAll()
     onVisibleRowsChanged: refreshAll()
@@ -229,10 +214,58 @@ FocusScope {
         color: "#141416"
         clip: true
 
+        // Column headers: their own strip. Overlaying them on the first rows
+        // would swallow clicks meant for the sheet (found by the runtime test).
+        Rectangle {
+            id: levelHeaderStrip
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            height: 28
+            color: "#1c1c1e"
+            clip: true
+
+            Row {
+                id: levelHeader
+                anchors {
+                    top: parent.top
+                    left: parent.left
+                    leftMargin: root.headerWidth - flick.contentX +
+                                root.firstLevel * root.levelWidth
+                }
+                Repeater {
+                    model: root.sheet ? root.sheet.levelNames : []
+                    delegate: Rectangle {
+                        id: levelDelegate
+                        required property var modelData
+                        required property int index
+                        width: root.levelWidth
+                        height: 28
+                        color: levelDelegate.index === root.selectionInfo.level
+                               ? "#2b3a4d" : "#1c1c1e"
+                        Label {
+                            anchors.centerIn: parent
+                            color: "#cfcfd4"
+                            font.pixelSize: 12
+                            text: levelDelegate.modelData
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: root.sheet.selectLevel(levelDelegate.index)
+                        }
+                    }
+                }
+            }
+        }
+
         Flickable {
             id: flick
             objectName: "flick"
-            anchors { fill: parent; leftMargin: root.headerWidth }
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: levelHeaderStrip.bottom
+                bottom: parent.bottom
+                leftMargin: root.headerWidth
+            }
             contentWidth: root.sheet.levelCount * root.levelWidth
             contentHeight: root.sheet.rowCount * root.rowHeight
             boundsBehavior: Flickable.StopAtBounds
@@ -384,52 +417,42 @@ FocusScope {
             }
         }
 
-        // Row-number header, virtualised with the same window.
-        Column {
-            id: rowHeader
-            anchors { left: parent.left; top: parent.top }
-            width: root.headerWidth
-            Repeater {
-                model: root.rowData
-                delegate: Rectangle {
-                    id: rowDelegate
-                    required property var modelData
-                    width: root.headerWidth
-                    height: root.rowHeight
-                    color: rowDelegate.modelData.onPlayhead ? "#3a3216" : "#1c1c1e"
-                    Label {
-                        anchors.centerIn: parent
-                        color: rowDelegate.modelData.onionDistance !== 0 ? "#8a8a94" : "#cfcfd4"
-                        font.pixelSize: 12
-                        text: rowDelegate.modelData.number
-                    }
-                }
+        // Row-number header, virtualised with the same window and scrolled with
+        // the sheet: it must never overlap the cells either.
+        Rectangle {
+            id: rowHeaderStrip
+            anchors {
+                left: parent.left
+                top: levelHeaderStrip.bottom
+                bottom: parent.bottom
             }
-        }
+            width: root.headerWidth
+            color: "#1c1c1e"
+            clip: true
 
-        // Column header (level names), follows horizontal scroll.
-        Row {
-            id: levelHeader
-            anchors { left: parent.left; leftMargin: root.headerWidth; top: parent.top }
-            x: -flick.contentX
-            Repeater {
-                model: root.sheet.levelNames
-                delegate: Rectangle {
-                    id: levelDelegate
-                    required property var modelData
-                    required property int index
-                    width: root.levelWidth
-                    height: 28
-                    color: levelDelegate.index === root.selectionInfo.level ? "#2b3a4d" : "#1c1c1e"
-                    Label {
-                        anchors.centerIn: parent
-                        color: "#cfcfd4"
-                        font.pixelSize: 12
-                        text: levelDelegate.modelData
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.sheet.selectLevel(levelDelegate.index)
+            Column {
+                id: rowHeader
+                width: root.headerWidth
+                anchors {
+                    left: parent.left
+                    top: parent.top
+                    topMargin: root.firstRow * root.rowHeight - flick.contentY
+                }
+                Repeater {
+                    model: root.rowData
+                    delegate: Rectangle {
+                        id: rowDelegate
+                        required property var modelData
+                        width: root.headerWidth
+                        height: root.rowHeight
+                        color: rowDelegate.modelData.onPlayhead ? "#3a3216" : "#1c1c1e"
+                        Label {
+                            anchors.centerIn: parent
+                            color: rowDelegate.modelData.onionDistance !== 0
+                                   ? "#8a8a94" : "#cfcfd4"
+                            font.pixelSize: 12
+                            text: rowDelegate.modelData.number
+                        }
                     }
                 }
             }
