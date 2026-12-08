@@ -214,6 +214,20 @@ jobs:
           fi
           exit 0
 
+      # Canvas: rendering and memory, through the same Renderer the item uses.
+      - name: Canvas rendering and memory benchmark (host numbers, no assertions)
+        run: |
+          set +e
+          timeout 900 ./build/tests/unit/canvas_bench 2>&1 | tee /tmp/canvas-bench.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            echo "::error::canvas_bench exited $rc"
+            exit $rc
+          fi
+          grep -E '^(1024x768|2048x1536|2480x3508|4096x4096|8192x8192|worst|pan|page |cache |undo )' \
+            /tmp/canvas-bench.log | head -20 | cut -c1-200 | sed 's/^/::notice::/'
+          exit 0
+
       - name: Test log
         if: always()
         run: |

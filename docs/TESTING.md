@@ -1,16 +1,25 @@
 # Testing and Qualification (Charter H.2, H.3)
 
-## Current status: two suites executed, everything else unqualified
+## Current status: four suites executed, everything else unqualified
 
 The repository contains the Qt-free X-sheet core
-(`src/core/animation/xsheet/`) and the shared document + drawing pipeline
-(`src/core/doc/`, `src/core/paint/`), with two executable unit suites built and
-run on the development host on 2026-12-08: `xsheet_engine_test` (**15 474**
-assertions) and `paint_test` (**487** assertions), **0 failures** together, also
-clean under ASan+UBSan (the X-sheet suite includes a 1 500-operation adversarial
-sequence with save/reopen checkpoints). Details:
-[`architecture/16`](./architecture/16-verification.md) §10 and
-[`architecture/18`](./architecture/18-drawing-pipeline.md) §10.
+(`src/core/animation/xsheet/`), the shared document + drawing pipeline
+(`src/core/doc/`, `src/core/paint/`) and the canvas foundation
+(`src/core/canvas/`), with three executable unit suites built and run on the
+development host on 2026-12-08: `xsheet_engine_test` (**15 474** assertions),
+`paint_test` (**487**) and `canvas_test` (**1 073**), **0 failures** together,
+also clean under ASan+UBSan (`canvas_test` 1073/0, `paint_test` 486/0 with no
+leaks; the X-sheet suite includes a 1 500-operation adversarial sequence with
+save/reopen checkpoints). Details:
+[`architecture/16`](./architecture/16-verification.md) §10,
+[`architecture/18`](./architecture/18-drawing-pipeline.md) §10 and
+[`architecture/19`](./architecture/19-canvas-foundation.md) §3–§6.
+
+The canvas gets two kinds of evidence, on purpose. `canvas_test` (core) proves
+the document, the compositor, the cache and the history; `tests/qml/canvas_test.cpp`
+(**`canvas_ui_test`**, run in CI) proves the interface: it loads the real
+illustration window, sends real mouse events and reads the rendered pixels back.
+Neither is accepted as proof of the other.
 
 **The Qt Quick interface is built and run in CI**, not on this host: the agent
 sandbox has no Qt development installation (no headers, no CMake packages, no
@@ -44,7 +53,9 @@ evidence (device, build id, date, logs).
 |---|---|---|---|
 | Core unit | in-house assertions (no Qt linked) | host | model invariants, stroke reconstruction, stabilisation, spacing, exposure semantics, undo/redo, format round-trip, migration |
 | Render golden-image | in-house harness, headless QRhi | host CI | tile indexing, dirty regions, blending, eraser, onion-skin tints, determinism between CPU raster and GPU preview |
+| Canvas unit | in-house assertions (no Qt linked) | host | camera round-trips, cache LRU/eviction/revisions, compositing rules, per-stroke rebuilt-tile bound, every layer and page operation with its undo entry, 120-step fuzz with per-step comparison, save/reopen hashes |
 | Integration | Qt Test + real `QQuickView` (offscreen) | CI runner with Qt 6.12.1 | X-sheet: window queries, selection sync, change spans, undo/redo, clipboard, drag-move, frame insert/remove, playback, save → reopen → continue, error banner, 576 000-cell virtualisation |
+| Canvas interaction | Qt Test + real `QQuickView` (offscreen), `grabWindow()` pixels | CI runner with Qt 6.12.1 | illustration window: drag paints and shows ink, panel follows the document, layer buttons, hide removes ink, undo restores pixels *and* canvas, zoom/rotation land ink where the camera predicts, pages independent, save → reopen |
 | Performance | `tools/bench` stroke replay | reference device + host sanity | G2 budgets (latency, frame rate, uploads, memory, page switch, playback) |
 | Fault injection | harness + adb | device | kill mid-save, truncated entry, read-only/full storage, corrupt preview |
 | Device qualification | scripted adb runs | real tablets | G1 stylus fidelity, G3 packaging, G4 recovery |

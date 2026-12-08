@@ -37,6 +37,11 @@ add_executable(paint_bench ../../tools/bench/paint_bench.cpp)
 target_link_libraries(paint_bench PRIVATE koma_core)
 target_compile_options(paint_bench PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>)
 
+# Canvas rendering and memory: the same Renderer/cache the Qt item uses.
+add_executable(canvas_bench ../../tools/bench/canvas_bench.cpp)
+target_link_libraries(canvas_bench PRIVATE koma_core)
+target_compile_options(canvas_bench PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>)
+
 # Registry footprint probe (measurement tool, prints only).
 add_executable(registry_probe ../../tools/bench/registry_probe.cpp)
 target_link_libraries(registry_probe PRIVATE koma_anim_xsheet)
