@@ -1,0 +1,338 @@
+// Koma-San — X-root.sheet workspace (virtualised).
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// Only the visible window exists as items: rows come from `root.sheet.rows(...)` and
+// cells from `root.sheet.cells(...)` for the current viewport (docs 17 §3). Every
+// edit goes through the SheetController, which forwards to SheetEngine; this
+// file holds no document state and never reverses an edit locally. After an
+// edit the controller emits `changed(span)` and only that span is re-queried
+// (docs 17 §4).
+import QtQuick
+import QtQuick.Controls.Basic
+
+// Delegates must see the root's ids (docs 17 §3): without this pragma every
+// `root.sheet` access inside a delegate is an unqualified-access warning.
+pragma ComponentBehavior: Bound
+
+FocusScope {
+    id: root
+
+    required property int rowHeight
+    required property int levelWidth
+    required property int headerWidth
+    required property int onionBefore
+    required property int onionAfter
+
+    //! Injected by the C++ loader (`qmlRegisterType<SheetController>` +
+    //! rootObject property). Typed `var` on purpose: the authoritative API is
+    //! `controller.h`, described for tooling by `Koma/Sheet/sheet_bridge.qmltypes`.
+    //! Declaring a QML-side copy of the bridge would make the view a second
+    //! source of truth, which ADR-0011 forbids.
+    required property var sheet
+    property int firstRow: 0
+    property int firstLevel: 0
+    property int visibleRows: Math.ceil(flick.height / rowHeight)
+    property int visibleLevels: Math.max(1, Math.floor((width - headerWidth) / levelWidth))
+    property var cellData: []
+    property var rowData: []
+    property var selectionInfo: ({ row: 0, level: 0, width: 1, height: 1 })
+    property int dragRow: -1
+    property int dragLevel: -1
+    property bool dragActive: false
+    property bool dragging: false
+
+    signal frameReported(int frame)
+
+    function refreshAll() {
+        root.cellData = root.sheet.cells(root.firstRow, root.visibleRows, root.firstLevel, root.visibleLevels,
+                               root.onionBefore, root.onionAfter)
+        root.rowData = root.sheet.rows(root.firstRow, root.visibleRows, root.onionBefore, root.onionAfter)
+        flick.contentHeight = root.sheet.rowCount * root.rowHeight
+        sheetArea.requestPaint()
+    }
+
+    function patchSpan(span) {
+        if (span.needsFullReload) {
+            refreshAll()
+            return
+        }
+        // Re-query only the changed rows, keeping every other row untouched.
+        for (let row = span.firstRow; row <= span.lastRow; ++row) {
+            let offset = row - root.firstRow
+            if (offset < 0 || offset >= root.visibleRows)
+                continue
+            let fresh = root.sheet.cells(row, 1, root.firstLevel, root.visibleLevels,
+                                    root.onionBefore, root.onionAfter)
+            for (let column = 0; column < fresh.length; ++column) {
+                root.cellData[offset * root.visibleLevels + column] = fresh[column]
+            }
+        }
+        sheetArea.requestPaint()
+    }
+
+    Connections {
+        target: root.sheet
+        function onChanged(span) { root.patchSpan(span) }
+        function onDocumentChanged() { root.refreshAll() }
+        function onSelectionChanged() { root.selectionInfo = root.sheet.selection() }
+        function onFrameChanged(frame) {
+            root.frameReported(frame)
+            flick.contentY = Math.max(0, (frame - Math.floor(root.visibleRows / 2)) * root.rowHeight)
+        }
+    }
+
+    Component.onCompleted: {
+        root.selectionInfo = root.sheet.selection()
+        refreshAll()
+    }
+    onFirstRowChanged: refreshAll()
+    onFirstLevelChanged: refreshAll()
+    onVisibleRowsChanged: refreshAll()
+    onVisibleLevelsChanged: refreshAll()
+    onOnionBeforeChanged: refreshAll()
+    onOnionAfterChanged: refreshAll()
+
+    // ------------------------------------------------------------ toolbar
+    Rectangle {
+        id: toolbar
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: 40
+        color: "#1c1c1e"
+
+        Row {
+            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+            spacing: 6
+
+            Button {
+                text: "Undo"
+                enabled: root.sheet.canUndo
+                onClicked: root.sheet.undo()
+                ToolTip.visible: hovered
+                ToolTip.text: root.sheet.undoLabel
+            }
+            Button { text: "Redo"; enabled: root.sheet.canRedo; onClicked: root.sheet.redo() }
+            Button { text: "Insert"; onClicked: root.sheet.insertFrames(root.selectionInfo.level, root.selectionInfo.row, 1) }
+            Button { text: "Remove"; onClicked: root.sheet.removeFrames(root.selectionInfo.level, root.selectionInfo.row, 1) }
+            Button { text: "Copy"; onClicked: root.sheet.copySelection() }
+            Button { text: "Cut"; onClicked: root.sheet.cutSelection() }
+            Button { text: "Paste"; onClicked: root.sheet.paste(root.selectionInfo.level, root.selectionInfo.row, 0) }
+            Button { text: "Erase"; onClicked: root.sheet.eraseSelection() }
+            Button { text: "Reverse"; onClicked: root.sheet.applyPattern("reverse", 0, 0) }
+            Button { text: "Swing"; onClicked: root.sheet.applyPattern("swing", 0, 0) }
+        }
+
+        Row {
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            Label {
+                color: "#d0d0d0"
+                text: "Frame " + (root.sheet.frame + 1) + " / " + root.sheet.rowCount
+            }
+            Button { text: "◀"; onClicked: root.sheet.stepFrame(-1) }
+            Button { text: "▶"; onClicked: root.sheet.stepFrame(1) }
+        }
+    }
+
+    // ------------------------------------------------- virtualised viewport
+    Rectangle {
+        id: viewport
+        anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
+        color: "#141416"
+        clip: true
+
+        Flickable {
+            id: flick
+            anchors { fill: parent; leftMargin: root.headerWidth }
+            contentWidth: root.sheet.levelCount * root.levelWidth
+            contentHeight: root.sheet.rowCount * root.rowHeight
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            onContentYChanged: {
+                let row = Math.floor(contentY / root.rowHeight)
+                if (row !== root.firstRow) root.firstRow = row
+            }
+            onContentXChanged: {
+                let level = Math.floor(contentX / root.levelWidth)
+                if (level !== root.firstLevel) root.firstLevel = level
+            }
+
+            // Cell painting is one Canvas for the window, not one item per cell.
+            Canvas {
+                id: sheetArea
+                width: flick.width
+                height: flick.height
+                renderStrategy: Canvas.Immediate
+                onPaint: {
+                    let ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.fillStyle = "#141416"
+                    ctx.fillRect(0, 0, width, height)
+
+                    for (let r = 0; r < root.rowData.length; ++r) {
+                        let rowView = root.rowData[r]
+                        let y = r * root.rowHeight
+                        if (rowView.hasDrawing)
+                            ctx.fillStyle = "#1b1b1f"
+                        else
+                            ctx.fillStyle = "#141416"
+                        ctx.fillRect(0, y, width, root.rowHeight)
+                        if (rowView.onPlayhead) {
+                            ctx.fillStyle = "#2a2413"
+                            ctx.fillRect(0, y, width, root.rowHeight)
+                        } else if (rowView.onionDistance < 0) {
+                            ctx.fillStyle = "#101a24"
+                            ctx.fillRect(0, y, width, root.rowHeight)
+                        } else if (rowView.onionDistance > 0) {
+                            ctx.fillStyle = "#241416"
+                            ctx.fillRect(0, y, width, root.rowHeight)
+                        }
+                    }
+
+                    for (let i = 0; i < root.cellData.length; ++i) {
+                        let cell = root.cellData[i]
+                        let column = cell.level - root.firstLevel
+                        if (column < 0 || column >= root.visibleLevels)
+                            continue
+                        let cx = column * root.levelWidth
+                        let cy = (cell.row - root.firstRow) * root.rowHeight
+                        ctx.strokeStyle = "#2b2b30"
+                        ctx.lineWidth = 1
+                        ctx.strokeRect(cx + 0.5, cy + 0.5, root.levelWidth - 1, root.rowHeight - 1)
+
+                        if (cell.visual === 0) continue  // blank
+
+                        if (cell.visual === 3) {         // missing drawing: refuse to lie
+                            ctx.fillStyle = "#5a1d1d"
+                            ctx.fillRect(cx + 2, cy + 2, root.levelWidth - 4, root.rowHeight - 4)
+                            continue
+                        }
+
+                        // Holds are drawn dimmer than a drawing's first frame.
+                        ctx.fillStyle = cell.visual === 1 ? "#e8e4d8" : "#8f8b80"
+                        ctx.font = (cell.visual === 1 ? "bold " : "") + "13px sans-serif"
+                        ctx.textBaseline = "middle"
+                        ctx.fillText(cell.number, cx + 8, cy + root.rowHeight / 2)
+
+                        if (cell.runLength > 1 && cell.visual === 1) {
+                            // Hold bracket on the right edge of the first frame.
+                            ctx.strokeStyle = "#c8a34a"
+                            ctx.beginPath()
+                            ctx.moveTo(cx + root.levelWidth - 6, cy + 4)
+                            ctx.lineTo(cx + root.levelWidth - 6, cy + root.rowHeight * cell.runLength - 4)
+                            ctx.stroke()
+                        }
+                    }
+
+                    // Selection rectangle.
+                    if (root.selectionInfo.width > 0) {
+                        ctx.strokeStyle = "#57a6ff"
+                        ctx.lineWidth = 2
+                        ctx.strokeRect(
+                            (root.selectionInfo.level - root.firstLevel) * root.levelWidth + 1,
+                            (root.selectionInfo.row - root.firstRow) * root.rowHeight + 1,
+                            root.selectionInfo.width * root.levelWidth - 2,
+                            root.selectionInfo.height * root.rowHeight - 2)
+                    }
+
+                    // Playhead.
+                    let playheadY = (root.sheet.frame - root.firstRow) * root.rowHeight
+                    if (playheadY >= 0 && playheadY <= height) {
+                        ctx.strokeStyle = "#f0c040"
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        ctx.moveTo(0, playheadY + 1)
+                        ctx.lineTo(width, playheadY + 1)
+                        ctx.stroke()
+                    }
+                }
+            }
+
+            MouseArea {
+                id: pointer
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: function(mouse) {
+                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
+                    if (!hit.valid) return
+                    root.dragRow = hit.row
+                    root.dragLevel = hit.level
+                    if (mouse.modifiers & Qt.ShiftModifier)
+                        root.sheet.extendSelection(hit.row, hit.level)
+                    else
+                        root.sheet.selectCell(hit.row, hit.level)
+                    root.dragActive = false
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
+                    if (!hit.valid) return
+                    if (hit.row !== root.dragRow || hit.level !== root.dragLevel) {
+                        root.dragActive = true
+                        root.sheet.extendSelection(hit.row, hit.level)
+                    }
+                }
+                onReleased: function(mouse) {
+                    if (!root.dragActive) { root.dragActive = false; return }
+                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
+                    root.dragActive = false
+                    if (!hit.valid) return
+                    // Ctrl drag inserts (shifts frames), plain drag overwrites.
+                    root.sheet.moveSelection(hit.level, hit.row,
+                                        (mouse.modifiers & Qt.ControlModifier) !== 0)
+                }
+            }
+        }
+
+        // Row-number header, virtualised with the same window.
+        Column {
+            id: rowHeader
+            anchors { left: parent.left; top: parent.top }
+            width: root.headerWidth
+            Repeater {
+                model: root.rowData
+                delegate: Rectangle {
+                    id: rowDelegate
+                    required property var modelData
+                    width: root.headerWidth
+                    height: root.rowHeight
+                    color: rowDelegate.modelData.onPlayhead ? "#3a3216" : "#1c1c1e"
+                    Label {
+                        anchors.centerIn: parent
+                        color: rowDelegate.modelData.onionDistance !== 0 ? "#8a8a94" : "#cfcfd4"
+                        font.pixelSize: 12
+                        text: rowDelegate.modelData.number
+                    }
+                }
+            }
+        }
+
+        // Column header (level names), follows horizontal scroll.
+        Row {
+            id: levelHeader
+            anchors { left: parent.left; leftMargin: root.headerWidth; top: parent.top }
+            x: -flick.contentX
+            Repeater {
+                model: root.sheet.levelNames
+                delegate: Rectangle {
+                    id: levelDelegate
+                    required property var modelData
+                    required property int index
+                    width: root.levelWidth
+                    height: 28
+                    color: levelDelegate.index === root.selectionInfo.level ? "#2b3a4d" : "#1c1c1e"
+                    Label {
+                        anchors.centerIn: parent
+                        color: "#cfcfd4"
+                        font.pixelSize: 12
+                        text: levelDelegate.modelData
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.sheet.selectLevel(levelDelegate.index)
+                    }
+                }
+            }
+        }
+    }
+}

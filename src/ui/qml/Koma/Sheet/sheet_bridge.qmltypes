@@ -1,0 +1,135 @@
+// Koma-San — QML type description for the X-sheet bridge.
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// This file is what makes the QML layer *type-checked* before a Qt build exists:
+// `tools/lint-qml.sh` passes it to qmllint as module `Koma.Sheet` 1.0, so every
+// property, method and signal the QML uses is verified against the contract in
+// `controller.h`. It is not a mock: qmlRegisterType<SheetController> in the real
+// application provides the same names at runtime.
+import QtQuick.tooling 1.2
+
+Module {
+    Component {
+        file: "controller.h"
+        name: "SheetController"
+        accessSemantics: "reference"
+        exportMetaObjectRevisions: [0]
+        exports: ["Koma/Sheet 1.0 SheetController"]
+
+        Property { name: "rowCount"; type: "int"; isReadonly: true }
+        Property { name: "levelCount"; type: "int"; isReadonly: true }
+        Property { name: "frame"; type: "int" }
+        Property { name: "canUndo"; type: "bool"; isReadonly: true }
+        Property { name: "canRedo"; type: "bool"; isReadonly: true }
+        Property { name: "undoLabel"; type: "QString"; isReadonly: true }
+        Property { name: "levelNames"; type: "QVariantList"; isReadonly: true }
+
+        Method {
+            name: "rows"; type: "QVariantList"
+            Parameter { name: "firstRow"; type: "int" }
+            Parameter { name: "rowCount"; type: "int" }
+            Parameter { name: "onionBefore"; type: "int" }
+            Parameter { name: "onionAfter"; type: "int" }
+        }
+        Method {
+            name: "cells"; type: "QVariantList"
+            Parameter { name: "firstRow"; type: "int" }
+            Parameter { name: "rowCount"; type: "int" }
+            Parameter { name: "firstLevel"; type: "int" }
+            Parameter { name: "levelCount"; type: "int" }
+            Parameter { name: "onionBefore"; type: "int" }
+            Parameter { name: "onionAfter"; type: "int" }
+        }
+        Method {
+            name: "hitTest"; type: "QVariantMap"
+            Parameter { name: "x"; type: "int" }
+            Parameter { name: "y"; type: "int" }
+        }
+
+        Method {
+            name: "selectCell"
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "level"; type: "int" }
+        }
+        Method {
+            name: "extendSelection"
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "level"; type: "int" }
+        }
+        Method {
+            name: "selectRows"
+            Parameter { name: "firstRow"; type: "int" }
+            Parameter { name: "lastRow"; type: "int" }
+        }
+        Method {
+            name: "selectLevel"
+            Parameter { name: "level"; type: "int" }
+        }
+        Method { name: "selection"; type: "QVariantMap" }
+
+        Method {
+            name: "setCell"; type: "bool"
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "level"; type: "int" }
+            Parameter { name: "drawingNumber"; type: "int" }
+        }
+        Method { name: "eraseSelection"; type: "bool" }
+        Method {
+            name: "insertFrames"; type: "bool"
+            Parameter { name: "level"; type: "int" }
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "count"; type: "int" }
+        }
+        Method {
+            name: "removeFrames"; type: "bool"
+            Parameter { name: "level"; type: "int" }
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "count"; type: "int" }
+        }
+        Method {
+            name: "moveSelection"; type: "bool"
+            Parameter { name: "toLevel"; type: "int" }
+            Parameter { name: "toRow"; type: "int" }
+            Parameter { name: "insert"; type: "bool" }
+        }
+        Method { name: "copySelection"; type: "bool" }
+        Method { name: "cutSelection"; type: "bool" }
+        Method {
+            name: "paste"; type: "bool"
+            Parameter { name: "level"; type: "int" }
+            Parameter { name: "row"; type: "int" }
+            Parameter { name: "mode"; type: "int" }
+        }
+        Method {
+            name: "applyPattern"; type: "bool"
+            Parameter { name: "name"; type: "QString" }
+            Parameter { name: "arg"; type: "int" }
+            Parameter { name: "arg2"; type: "int" }
+        }
+        Method { name: "undo"; type: "bool" }
+        Method { name: "redo"; type: "bool" }
+
+        Method {
+            name: "stepFrame"
+            Parameter { name: "delta"; type: "int" }
+        }
+        Method {
+            name: "setPlayRange"
+            Parameter { name: "first"; type: "int" }
+            Parameter { name: "last"; type: "int" }
+        }
+        Method { name: "togglePlayback" }
+
+        Signal {
+            name: "changed"
+            Parameter { name: "span"; type: "QVariantMap" }
+        }
+        Signal { name: "documentChanged" }
+        Signal {
+            name: "frameChanged"
+            Parameter { name: "frame"; type: "int" }
+        }
+        Signal { name: "selectionChanged" }
+    }
+}

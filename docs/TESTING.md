@@ -9,7 +9,8 @@ host on 2026-12-08: **15 437 assertions, 0 failures**, also clean under
 ASan+UBSan (including a 1 500-operation adversarial sequence with save/reopen
 checkpoints). Details: [`architecture/16`](./architecture/16-verification.md) §10.
 
-The Qt Quick interface is **not built**: this environment has no Qt development
+QML is checked by `tools/lint-qml.sh` (`qmllint` 6.12.1, currently clean) — that
+is a syntax/import/id check, not a run. The Qt Quick interface is **not built**: this environment has no Qt development
 installation (no headers, no CMake packages, no `moc`; the PySide6 wheel ships
 runtime libraries only). The view contract it will consume, the drag-move
 operation and the headless interaction tests exist — see

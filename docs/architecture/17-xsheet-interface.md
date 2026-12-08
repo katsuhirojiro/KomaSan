@@ -1,9 +1,11 @@
 # 17 — X-Sheet Interface: virtualised Qt Quick layer and core contract
 
-**Status:** contract and core-side implementation complete; the Qt Quick layer is
-**written to spec but not built in this environment** — see §7 for the exact
-blocker and §8 for what was verified instead. No screenshot, frame time or
-touch result is claimed anywhere in this document.
+**Status:** core contract complete and tested; the Qt Quick workspace exists as
+QML (`src/ui/qml/XSheetView.qml`) and is **lint-clean against Qt 6.12.1**, but it
+cannot be **built or run** in this environment (no Qt development installation —
+§7). The C++ side of the bridge (`controller.h`) is a pinned, uncompiled
+contract. No screenshot, frame time or touch result is claimed anywhere in this
+document.
 
 ---
 
@@ -139,17 +141,59 @@ The sandbox has **no Qt development installation**:
   compiled against them. Using PySide6 in Python would contradict ADR-0004
   (application logic in C++).
 
-Consequently `src/ui/qml/` is not present: writing QML that cannot be parsed or
-run would be a placeholder, which the project forbids. What is present is the
-part that *can* be built and tested: the view contract above, the drag-move
-operation the interface needs, and the `ChangeSet`→span mapping. When a Qt
-toolchain exists, the QML layer is thin by construction (§3, §4) and the
-integration tests already exist for every sequence it can produce.
+What *is* possible here and was done: the QML is written and **verified by
+`qmllint` 6.12.1** (the same Qt version as the architecture), taking the linter
+from the PySide6 6.12.1 wheel; `tools/lint-qml.sh` runs it and fails on any
+warning. So the QML is not an unparsed sketch: its syntax, ids, imports, pragmas
+and QML types are checked. What cannot be checked without headers is the
+**bridge contract** — `src/ui/qml/Koma/Sheet/sheet_bridge.qmltypes` describes
+`SheetController` for IDE/build use, but the standalone `qmllint` binary cannot
+resolve `typeinfo` qmltypes modules (verified with a minimal test module before
+giving up on that path), so method-level checking waits for a real build.
+
+Structure delivered:
+
+| File | Role |
+|---|---|
+| `src/ui/qml/XSheetView.qml` | the workspace: toolbar, row-number header, level header, virtualised cell canvas, selection, playhead, drag |
+| `src/ui/qml/Koma/Sheet/sheet_bridge.qmltypes` | type description of the C++ bridge (contract for build/IDE) |
+| `src/ui/qml/Koma/Sheet/qmldir` | module index for the above |
+| `src/ui/qml/controller.h` | the C++ bridge contract: properties, invokables, signals |
+| `tools/lint-qml.sh` | runs `qmllint`; the only QML check that can run here |
+
+Deliberate design choices in the QML, and why:
+
+- **One `Canvas` paints the window.** Not one item per cell: items are created
+  per *row* (headers) and the cell grid is a single repaint driven by
+  `cellData`. A 10 000-row document at 40 visible rows creates ~80 items.
+- **The bridge is a `var` property, not a QML-side model.** Declaring a QML
+  object that mimics the document would be a second source of truth
+  (ADR-0011); the loader injects the real `SheetController`.
+- **Hold brackets and dimmed holds** come from `CellView.runStart/runLength`,
+  so the view never recomputes runs.
+- **Missing drawings paint red**, never as blanks: a corrupted document must be
+  visible, not silently plausible.
+- **`pragma ComponentBehavior: Bound`** so delegates can reach the root's ids
+  without unqualified-access warnings; lint-clean means no such access exists.
 
 ## 8. What was verified in place of a Qt build
 
-- 15 437 assertions pass, clean under ASan+UBSan (docs 14 §8a has the timings).
-- Interface query costs measured on the host (17.6 µs per 400-cell window).
+- 15 474 assertions pass, clean under ASan+UBSan (docs 14 §8a has the timings).
+- Interface query costs measured on the host (17.9 µs per 400-cell window,
+  0.1 µs per hit test, 1.0 µs per drag-move plus undo).
+- `tools/lint-qml.sh` → `qmllint 6.12.1`: **clean, zero warnings**.
 - Every interaction in §5 is exercised at the core level by the tests in §6.
 - Nothing in this document claims a frame rate, a touch latency or a device
   result — those require the missing toolchain and hardware (§7, Phase 6).
+
+## 9. What a real Qt build still has to do
+
+1. Implement `SheetController` against `controller.h` (mechanical: forward to
+   `SheetEngine`, translate `ChangeSet` through `changedRows`).
+2. Register it (`qmlRegisterType<koma::ui::SheetController>("Koma.Sheet", 1, 0,
+   "SheetController")`) and switch the QML back from the injected `var` to the
+   registered type so `qmllint` type-checks every method call.
+3. Replace the placeholder root window with the application shell and wire
+   keyboard, touch and stylus (ADR-0008 input abstraction).
+4. Run the interface on the reference tablet and record frame times — Phase 6,
+   which cannot start without the Android SDK/NDK/JDK that are also absent.
