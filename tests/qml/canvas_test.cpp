@@ -62,6 +62,29 @@ int inkPixels(const QImage& image, const QRect& area) {
     return count;
 }
 
+//! Bounding box of pixels that are neither paper nor window background: where
+//! the ink actually landed, whatever the page box arithmetic says.
+QRect inkBounds(const QImage& image, const QRect& area) {
+    if (image.isNull()) return {};
+    QRect box;
+    const QRect clipped = area.intersected(image.rect());
+    for (int y = clipped.top(); y <= clipped.bottom(); y += 2) {
+        for (int x = clipped.left(); x <= clipped.right(); x += 2) {
+            const QColor colour = image.pixelColor(x, y);
+            const int paper = std::max({std::abs(colour.red() - 252),
+                                        std::abs(colour.green() - 251),
+                                        std::abs(colour.blue() - 248)});
+            const int background = std::max({std::abs(colour.red() - 20),
+                                             std::abs(colour.green() - 22),
+                                             std::abs(colour.blue() - 26)});
+            if (paper <= 14 || background <= 14) continue;
+            const QRect pixelRect(x, y, 2, 2);
+            box = box.isNull() ? pixelRect : box.united(pixelRect);
+        }
+    }
+    return box;
+}
+
 std::uint64_t activeHash(CanvasController& controller) {
     koma::doc::Layer* layer = controller.activeLayer();
     return layer ? layer->raster.contentHash() : 0;
@@ -338,7 +361,19 @@ void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
     const int visibleInk = inkPixels(inked, pageRect(view));
     qInfo("hidden: ink on paper %d, painted %d tiles in %.2f ms", visibleInk,
           canvasItem(view)->tilesDrawn(), canvasItem(view)->lastPaintMs());
-    QVERIFY(visibleInk > 10);
+    const QRect inkBox = inkBounds(inked, QRect(canvasOrigin(view), canvasItem(view)->size().toSize()));
+    QVERIFY2(visibleInk > 10,
+             qPrintable(QStringLiteral("ink %1 in page box (%2,%3 %4x%5); ink anywhere in the "
+                                       "item: (%6,%7 %8x%9)")
+                            .arg(visibleInk)
+                            .arg(pageRect(view).x())
+                            .arg(pageRect(view).y())
+                            .arg(pageRect(view).width())
+                            .arg(pageRect(view).height())
+                            .arg(inkBox.x())
+                            .arg(inkBox.y())
+                            .arg(inkBox.width())
+                            .arg(inkBox.height())));
 
     QVERIFY(controller.setLayerVisible(0, false));
     pump(80);
