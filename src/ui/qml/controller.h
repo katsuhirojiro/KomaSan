@@ -108,7 +108,7 @@ signals:
     //! (Kept as one signal so QML gets both a property and an event.)
 
 private:
-    koma::anim::ViewGeometry geometry() const;
+    koma::anim::ViewGeometry viewGeometry() const;
     void reportError(const QString& message);
     bool commit(const koma::anim::ChangeSet& changes, const QString& label);
     bool commitEdit(const QString& label,

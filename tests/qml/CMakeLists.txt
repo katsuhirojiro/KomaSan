@@ -1,7 +1,8 @@
 # Qt Quick integration tests: the bridge and the QML run in a real Qt runtime.
 find_package(Qt6 REQUIRED COMPONENTS Test)
+qt_standard_project_setup()
 
-qt_add_executable(controller_test controller_test.cpp ../..//src/ui/qml/controller.cpp)
+qt_add_executable(controller_test controller_test.cpp ../../src/ui/qml/controller.cpp)
 target_include_directories(controller_test PRIVATE ../../src/ui/qml)
 target_link_libraries(controller_test PRIVATE koma_anim_xsheet Qt6::Core Qt6::Test)
 add_test(NAME controller_test COMMAND controller_test)

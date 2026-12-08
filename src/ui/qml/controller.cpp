@@ -186,7 +186,7 @@ QVariantList SheetController::levelNames() const {
 
 // ------------------------------------------------------------------ queries
 
-ViewGeometry SheetController::geometry() const {
+ViewGeometry SheetController::viewGeometry() const {
     ViewGeometry g;
     g.firstRow = m_geometryMap.value(QStringLiteral("firstRow")).toInt();
     g.rowCount = m_geometryMap.value(QStringLiteral("rowCount")).toInt();
@@ -212,7 +212,7 @@ void SheetController::setViewport(int firstRow, int rowCount_, int firstLevel,
 
 QVariantList SheetController::rows(int firstRow, int rowCount_, int onionBefore,
                                    int onionAfter) const {
-    ViewGeometry g = geometry();
+    ViewGeometry g = viewGeometry();
     g.firstRow = std::max(0, firstRow);
     g.rowCount = std::max(0, rowCount_);
     QVariantList list;
@@ -226,7 +226,7 @@ QVariantList SheetController::rows(int firstRow, int rowCount_, int onionBefore,
 QVariantList SheetController::cells(int firstRow, int rowCount_, int firstLevel,
                                     int levelCount_, int onionBefore,
                                     int onionAfter) const {
-    ViewGeometry g = geometry();
+    ViewGeometry g = viewGeometry();
     g.firstRow = std::max(0, firstRow);
     g.rowCount = std::max(0, rowCount_);
     g.firstLevel = std::max(0, firstLevel);
@@ -243,7 +243,7 @@ QVariantMap SheetController::hitTest(int x, int y) const {
     QVariantMap map;
     int row = 0;
     int level = 0;
-    const ViewGeometry g = geometry();
+    const ViewGeometry g = viewGeometry();
     // The view passes coordinates relative to the cell area; the header lives
     // left of it, so shift x by the header width before testing.
     const bool valid = koma::anim::hitTest(m_engine.scene(), g, x + g.headerWidth, y, row, level);
@@ -328,7 +328,8 @@ bool SheetController::commit(const ChangeSet& changes, const QString& label) {
         reportError(label + QStringLiteral(": operation had no effect"));
         return false;
     }
-    const RowSpanView span = changedRows(changes, geometry().firstRow, geometry().rowCount);
+    const ViewGeometry g = viewGeometry();
+    const RowSpanView span = changedRows(changes, g.firstRow, g.rowCount);
     emit changed(QVariantMap{{QStringLiteral("firstRow"), span.firstRow},
                              {QStringLiteral("lastRow"), span.lastRow},
                              {QStringLiteral("needsFullReload"), span.needsFullReload}});
