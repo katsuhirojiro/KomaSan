@@ -1,10 +1,16 @@
 # Testing and Qualification (Charter H.2, H.3)
 
-## Current status: nothing has been executed
+## Current status: one suite executed, everything else unqualified
 
-There is no application code in this repository. No test has been written,
-run or passed. This file describes the required testing architecture and the
-qualification gates, and it will record results only when results exist.
+The repository now contains the Qt-free X-sheet core
+(`src/core/animation/xsheet/`) and one executable unit suite
+(`tests/unit/xsheet_engine_test.cpp`). It was built and run on the development
+host on 2026-12-08: **13 713 assertions, 0 failures**, also clean under
+ASan+UBSan. Details: [`architecture/16`](./architecture/16-verification.md) §10.
+
+Everything else is still unqualified: no application code, no Qt, no Android
+build, no benchmark harness, no serialiser round-trip, no parity run. The gates
+below remain **not started**.
 
 Any claim of Android drawing quality, latency or stability remains
 **unqualified** until the device gates below are executed and recorded with
@@ -44,6 +50,9 @@ round-trip; recovery after interruption; migration fixtures.
 drawings without duplication (assert drawing count and stroke bytes do not
 grow when a hold is extended); frame holds; onion skin selection; playback
 accuracy against `visibleAt()`; hidden levels; out-of-range frames.
+*Executed so far (core only):* hold/blank/identity, insert/remove/clear,
+reverse/swing/step/each/roll/reframe/stretch/autoexpose, clipboard, undo
+fuzz, bounds, 10k × 96 smoke, `visibleAt()` and onion-frame exclusion.
 
 **Performance** — stroke latency; memory ceilings under scripted long
 sessions; large documents; page navigation; animation playback under onion
@@ -58,8 +67,8 @@ skin.
 | G2 | Rendering budgets met on the reference tablet | bench report (median/p95, RSS, fps) | **not started** |
 | G3 | Signed AAB installs from internal testing; 16 KB page compliance; size budget | Play console + `apkanalyzer` output | **not started** |
 | G4 | Save/recovery survives process death and power loss | fault-injection report | **not started** |
-| G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **not started** |
-| G6 | Ported X-sheet ops verified against a real OpenToonz build | signed S8 checklist (`architecture/12` §5) | **not started** — parity is derived from source reading only |
+| G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **not started** (no serialiser yet; see `architecture/16` §10) |
+| G6 | Ported X-sheet ops verified against a real OpenToonz build | signed S8 checklist (`architecture/12` §5) | **not started** — parity is derived from source reading only; engine fixtures pass but they are derived, not observed |
 
 **Reference device:** Redmi Pad SE, 6 GB RAM (Charter G.4). Additional
 devices: one active-stylus tablet, one passive-stylus/plain-touch tablet.

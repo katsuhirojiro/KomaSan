@@ -36,7 +36,9 @@ architecture definition before implementation.
 **Parallel, before the X-sheet UI:** port the OpenToonz exposure algorithms
 (plan [`architecture/12`](./architecture/12-opentoonz-integration-plan.md),
 steps S1–S6 are pure-core and UI-independent), then complete the human parity
-verification (S8) against a real OpenToonz build.
+verification (S8) against a real OpenToonz build. Progress: S1–S6 core is
+implemented and tested (docs `13`–`16`); `tools/bench`, the serialiser and the
+QML presentation layer are the next core-side gaps.
 
 Spikes are throwaway by design and are not promoted into production code
 without the ADR process — Charter H.1 forbids experimental code quietly
@@ -48,7 +50,7 @@ becoming production.
 |---|---|---|
 | M1 Draw | project/page model, 10 brushes, stabilisation, layers, undo, save/recover, tablet shell | artist can sketch and reopen reliably |
 | M2 Storyboard | page manager, template import/repeat, reorder/duplicate/rename/delete, thumbnails | multipage workflow end-to-end (Charter C.1) |
-| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done |
+| M3 Animate | levels, drawings, X-sheet (including ported OpenToonz exposure ops), holds/blanks/substitution, onion skin, playback | traditional animation workflow end-to-end (Charter C.3); reverted parity claim if S8 not done. *Core engine started:* Qt-free sheet model, ops, undo and tests exist (`src/core/animation/xsheet/`, 13 713 assertions passing); serialiser round-trip and QML view still missing |
 | M4 Integrate & qualify | one product, device qualification, performance report (Charter J.6) | G1–G5 green on reference hardware |
 | M5 Desktop (later) | platform adapters + desktop shell | same core, no rewrite (see `10`) |
 

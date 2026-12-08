@@ -23,7 +23,9 @@
 | [0006](./adr/0006-qt-free-core.md) | The creative engine has no Qt dependency | accepted |
 | [0007](./adr/0007-document-container.md) | `.koma` container format | accepted (freeze at G5) |
 | [0008](./adr/0008-input-source-abstraction.md) | Input source abstraction (Qt first, native fallback) | accepted (gate G1) |
-| [0009](./adr/0009-opentoonz-xsheet-reuse.md) | Reuse of OpenToonz X-sheet logic (port-with-provenance) | accepted; implementation not started |
+| [0009](./adr/0009-opentoonz-xsheet-reuse.md) | Reuse of OpenToonz X-sheet logic (port-with-provenance) | accepted; first port landed (see attribution register) |
+| [0010](./adr/0010-extensible-level-reference.md) | Extensible level-reference abstraction (not drawing-only) | accepted |
+| [0011](./adr/0011-xsheet-engine-boundary.md) | X-sheet engine boundary (Qt-free core, QML presentation) | accepted |
 
 ## Conventions
 

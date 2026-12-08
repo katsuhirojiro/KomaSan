@@ -23,6 +23,10 @@ be measured.
 | 10 | How the same core reaches Windows/macOS | [`10-desktop-path.md`](./10-desktop-path.md) |
 | 11 | OpenToonz X-sheet investigation (files, deps, licences) | [`11-opentoonz-xsheet-investigation.md`](./11-opentoonz-xsheet-investigation.md) |
 | 12 | OpenToonz X-sheet integration plan | [`12-opentoonz-integration-plan.md`](./12-opentoonz-integration-plan.md) |
+| 13 | X-sheet capability matrix (Koma-San vs OpenToonz) | [`13-xsheet-fidelity-matrix.md`](./13-xsheet-fidelity-matrix.md) |
+| 14 | X-sheet optimisation: storage, caches, benchmarks, budgets | [`14-xsheet-optimisation.md`](./14-xsheet-optimisation.md) |
+| 15 | X-sheet data model (extensible level references) | [`15-xsheet-data-model.md`](./15-xsheet-data-model.md) |
+| 16 | X-sheet verification strategy | [`16-verification.md`](./16-verification.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in

@@ -9,10 +9,12 @@
 Tahoma2D upstream; not currently applicable to X-sheet code, retained for
 completeness).
 
-**Status: no OpenToonz code has been copied into Koma-San yet.** This
-register fixes the obligations before the first line is ported. Rows marked
-`planned` become `ported` when the corresponding Koma-San file exists and
-carries its provenance header.
+**Status: code has been adapted.** The first port landed in
+`src/core/animation/xsheet/` (rows 1–6, 8–10, 12 below). Every ported file
+carries a provenance header naming the upstream path(s), the pinned commit and
+the modifications; the table records the real target file, not the planned one.
+Rows are `adapted` (logic taken, rewritten around Koma-San types), `reference`
+(studied, no code taken) or `planned`.
 
 ---
 
@@ -37,19 +39,19 @@ than copied. This is the mechanism that satisfies obligation 1 in practice.
 
 | # | Upstream path | Lines | What is taken | Koma-San target | Status |
 |---|---|---:|---|---|---|
-| 1 | `toonz/sources/include/cellposition.h` | 57 | `CellPosition`, `CellRange` value types (Qt-free) | `src/core/animation/xsheet/cell_position.h`, `cell_range.h` | planned |
-| 2 | `toonz/sources/toonzlib/txsheet.cpp` | 1 860 | cell ops: set/setCells/insert/remove/clear/getCellRange/getMaxFrame | `cell_ops.cpp` | planned |
-| 3 | same | — | `reverseCells`, `swingCells` | `ops_patterns.cpp` | planned |
-| 4 | same | — | `stepCells`, `eachCells`, `resetStepCells`, `rollupCells`, `rolldownCells`, `duplicateCells` | `ops_patterns.cpp`, `ops_timing.cpp` | planned |
-| 5 | same | — | `reframeCells`, `timeStretch` | `ops_timing.cpp` | planned |
-| 6 | same | — | `exposeLevel` (3 overloads), `incrementCells` | `ops_expose.cpp` | planned |
+| 1 | `toonz/sources/include/cellposition.h` | 57 | `CellPosition`, `CellRange` value types (Qt-free) | `src/core/animation/xsheet/cell_range.h` | adapted |
+| 2 | `toonz/sources/toonzlib/txsheet.cpp` | 1 860 | cell ops: set/setCells/insert/remove/clear/getCellRange/getMaxFrame | `src/core/animation/xsheet/ops.cpp` (`setCell`, `insertFrames`, `removeFrames`, `clearFrames`) | adapted |
+| 3 | same | — | `reverseCells`, `swingCells` | `ops.cpp` (`reverse`, `swing`) | adapted |
+| 4 | same | — | `stepCells`, `eachCells`, `resetStepCells`, `rollupCells`, `rolldownCells`, `duplicateCells` | `ops.cpp` (`step`, `each`, `resetStep`, `rollUp`, `rollDown`, `duplicateTo`) | adapted |
+| 5 | same | — | `reframeCells`, `timeStretch` | `ops.cpp` (`reframe`, `timeStretch`, `increaseStep`, `decreaseStep`, `extendHold`) | adapted |
+| 6 | same | — | `incrementCells` (autoexpose) | `ops.cpp` (`autoExpose`, `exposeDrawings`) | adapted; `exposeLevel` overloads not ported |
 | 7 | `toonz/sources/include/toonz/txsheet.h` | 606 | API shape / documented semantics of the above | reference only (no code) | — |
-| 8 | `toonz/sources/toonz/celldata.cpp/.h` | 226 + 66 | clipboard rules: insert vs overwrite, numbers-only paste, type compatibility | `clipboard.cpp` | planned |
-| 9 | `toonz/sources/toonz/cellselection.h` | 138 | operation set and selection-range semantics | reference + `cell_range.h` | planned |
-| 10 | `toonz/sources/toonz/cellselection.cpp` | 4 006 | undo *strategies* per operation (what must be recorded to reverse it) | `koma::history` transactions | planned |
-| 11 | `toonz/sources/toonzlib/onionskinmask.cpp`, `include/toonz/onionskinmask.h` | 332 + 192 | fade curve constants (0.35–0.95 by thickness 0–100), offset semantics | `onion_skin.cpp` | planned |
-| 12 | `toonz/sources/include/tfilepath.h` (`TFrameId`) | 340 | drawing-number concept (number + optional letter), comparison/ordering | `drawing_number.h` (std types only) | planned |
-| 13 | `toonz/sources/toonzlib/txshlevelcolumn.cpp` | 375 | column cell access patterns (`setCell`, `insertCell`, `removeCell`, `searchCell`) | `cell_ops.cpp` | planned |
+| 8 | `toonz/sources/toonz/celldata.cpp/.h` | 226 + 66 | clipboard rules: insert vs overwrite, numbers-only paste | `src/core/animation/xsheet/clipboard.{h,cpp}` | adapted; Qt mime data replaced by a value type |
+| 9 | `toonz/sources/toonz/cellselection.h` | 138 | operation set and selection-range semantics | `cell_range.h`, `selection.h` (`SelectionState`) | adapted (semantics only) |
+| 10 | `toonz/sources/toonz/cellselection.cpp` | 4 006 | undo *strategies* per operation (what must be recorded to reverse it) | `src/core/animation/xsheet/history.{h,cpp}` (`hist::Txn`, `UndoStack`) | adapted (strategies, not code) |
+| 11 | `toonz/sources/toonzlib/onionskinmask.cpp`, `include/toonz/onionskinmask.h` | 332 + 192 | fade curve constants (0.35–0.95 by thickness 0–100), offset semantics | `src/core/animation/xsheet/onion_skin.{h,cpp}` | offset semantics ported; fade curve **not yet implemented** |
+| 12 | `toonz/sources/include/tfilepath.h` (`TFrameId`) | 340 | drawing-number concept (number + optional letter), comparison/ordering | `types.h` (`DrawingNumber`, `std::string` suffix) | adapted |
+| 13 | `toonz/sources/toonzlib/txshlevelcolumn.cpp` | 375 | column cell access patterns (`setCell`, `insertCell`, `removeCell`, `searchCell`) | `model.h` (`Level` sheet + `drawingIndex`) | reference only |
 
 **Not used, for the record:** `xsheetviewer.*`, `xshcellviewer.*`,
 `xshcolumnviewer.*`, `xshrowviewer.*`, `xshnoteviewer.*`, `xsheetdragtool.*`,
@@ -71,7 +73,16 @@ Stated in each file's header and summarised here:
   `new[]`/`delete[]` (behaviour identical, allocation bug class removed).
 - Locked-column enforcement moved from the command layer to the model layer.
 - No sub-x-sheet or cross-level cell references (see
-  `docs/architecture/11` §5).
+  `docs/architecture/11` §5); `LevelRef` keeps the door open (ADR-0010).
+- `timeStretch` clamps the resampled index to the source span; upstream reads
+  one element past a `new TXshCell[oldNr]` array for growth ratios where
+  `round(i*old/new) == old` (e.g. 3→6). Behavioural difference recorded in
+  `docs/architecture/13` §7.
+- `CellRange::none()` added because a normalising range cannot express the
+  "invalid position" upstream uses for an empty intersection.
+- `autoExpose` rebuilt as a single span replacement with the same alignment
+  rule as `incrementCells`; unordered columns are a no-op, as upstream's
+  boolean failure is.
 - Formatting per Koma-San `clang-format`; names in `koma::anim` namespace.
 
 ## 4. Where the notice appears in a Koma-San distribution
@@ -88,6 +99,7 @@ Stated in each file's header and summarised here:
 | Date | Change | Reviewer |
 |---|---|---|
 | 2026-12-08 | Register created; upstream commit pinned; licence files copied verbatim; no code ported | architecture |
+| 2026-12-08 | First port landed in `src/core/animation/xsheet/` (cell coords, ops, clipboard, history, onion offsets, drawing numbers); statuses updated to `adapted`; divergences recorded | implementation |
 
 Any future change to the pinned commit, or any new upstream file considered,
 must add a row here.

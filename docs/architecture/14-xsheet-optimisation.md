@@ -1,0 +1,208 @@
+# 14 — X-Sheet Storage, Performance and Optimisation Plan
+
+**Position:** the X-sheet engine is written for measured performance on modest
+Android hardware, but **no device benchmark exists yet**. Everything numeric
+below is either a *memory calculation* (arithmetic, verifiable now) or a
+*budget* (a pass/fail target for later measurement). Nothing is a measured
+result.
+
+---
+
+## 1. Storage layout
+
+### 1.1 One exposure is 8 bytes
+
+```cpp
+struct Exposure {              // 8 bytes, trivially copyable
+    std::uint32_t drawing;     // DrawingId within the level
+    std::uint16_t level;       // LevelRef index
+    std::uint8_t  levelKind;   // LevelKind (Drawing in v1)
+    std::uint8_t  flags;       // Empty | Referenced (+ reserved bits)
+};
+static_assert(sizeof(Exposure) == 8);
+```
+
+Compare with OpenToonz's `TXshCell`: a reference-counted level pointer
+(16 bytes on 64-bit before the frame id) plus `TFrameId`, which holds a
+`QString` — so many cells carry a heap allocation. Koma-San cells are value
+types: no allocation, no refcounting, no destructor work per cell, safe to
+`memcpy`, trivially serialisable.
+
+### 1.2 One level is one contiguous exposure vector
+
+```
+Scene
+└── Level (column) × N        { id, name, kind, visible, locked, opacity,
+    ├── std::vector<Exposure> sheet   ← row-indexed, contiguous
+    └── drawings registry             ← DrawingId → Drawing{number, name}
+```
+
+Consequences:
+
+- Row lookup is `sheet[row]` — O(1), one cache line, no pointer chasing.
+- A hold costs **8 bytes per frame** regardless of drawing complexity.
+- Structural edits are `std::vector` insert/erase: a single memmove of 8-byte
+  cells, which is close to the theoretical minimum for a dense column.
+- Levels may have different lengths (OpenToonz allows this); scene length is
+  `max(sheet.size())`, so an empty column costs nothing.
+
+### 1.3 Why dense vectors, not sparse maps or run-length encoding
+
+- Conversations with the model: the X-sheet is row-indexed and most operations
+  are range-based (select, reverse, reframe, insert). Dense vectors make all of
+  them linear scans with no indirection.
+- Run-length encoding would halve memory for hold-heavy sheets but make
+  insert/remove at arbitrary rows O(rle) and complicate the "every cell is
+  addressable" contract the UI and hit-testing need.
+- Sparse maps lose locality and add per-entry overhead that exceeds the 8-byte
+  cell for anything denser than ~1/3 occupancy.
+- **Measured before changing:** if a real document class shows memory pressure,
+  RLE is revisited *with* invalidation tests. Not before.
+
+### 1.4 Memory arithmetic (verifiable now)
+
+| Document | Cells | Exposure bytes | Notes |
+|---|---:|---:|---|
+| 300 rows × 24 levels | 7 200 | 0.06 MB | typical board |
+| 1 200 rows × 48 levels | 57 600 | 0.46 MB | long scene |
+| 10 000 rows × 96 levels | 960 000 | **7.7 MB** | stress document |
+
+Undo is the other consumer. Primitives store only the affected span (see §4),
+so a 100-step history of typical edits stays in single-digit MB; the stack is
+capped (default 64 MB of recorded cells) and drops oldest commands first.
+
+## 2. Lookup and cached facts
+
+| Fact | How | Invalidation |
+|---|---|---|
+| Row count per level | `sheet.size()` (no cache needed) | — |
+| Scene length | cached `maxRows`, recomputed on structural change | any length-changing op |
+| Last non-empty row per level | cached, used by `getCellRange`/`maxFrame` | writes at/after that row, or removals |
+| Drawing lookup by id | `unordered_map<DrawingId, index>` per level | drawing create/remove |
+| Drawing lookup by number | sorted vector per level (for autoexpose) | drawing create/rename |
+
+Rules:
+
+1. Every cache has a single owner (the level or the scene) and a documented
+   invalidation trigger.
+2. **A cache is only allowed if a test proves cached == recomputed** after
+   random operation sequences (§5, `cache_consistency` property test).
+3. No global caches, no static state, no lazy graphs of caches. Two caches
+   exist in v1 (`maxRows`, `lastNonEmptyRow`); anything further needs an
+   entry here and a test.
+
+## 3. Incremental editing and the change stream
+
+Every operation returns a `ChangeSet` — a small (inline-capacity 8) list of
+`Change{ levelIndex, rowBegin, rowEnd, kind }`:
+
+- `kind`: `CellsChanged`, `RowsInserted`, `RowsRemoved`, `LevelsChanged`,
+  `LengthChanged`.
+- The QML model forwards these to the view as `dataChanged`/`rowsInserted`
+  ranges, so a 10 000-row sheet never repaints because one cell changed.
+- **No operation rebuilds the sheet.** The ops are in-place vector edits; the
+  only full scans are the ones the operation is *about* (e.g. `reverse` touches
+  its range).
+
+## 4. Undo without snapshots
+
+Command = ordered list of primitives, each O(edited span):
+
+| Primitive | Forward | Backward | Memory |
+|---|---|---|---|
+| `Insert{level,row,cells}` | insert cells at row | erase `cells.size()` | cells inserted |
+| `Remove{level,row,cells}` | erase `cells.size()` | insert `cells` | cells removed |
+| `Rewrite{level,row,before,after}` | assign `after` | assign `before` | edited range |
+| `DrawingsAdded{level,ids}` | — | remove drawings (after exposures re-pointed) | ids only |
+| `LevelsInserted/Removed` | insert/remove level | inverse | level metadata + sheet |
+
+A 1 000-frame reframe records ~1 000 cells (8 KB), not the sheet. Undo replays
+primitives in reverse order; redo replays forward.
+
+**Integrity rule:** the undo stack is only mutated through the engine, and
+after every undo/redo the engine re-validates structural invariants in debug
+builds.
+
+## 5. Correctness tests that protect the optimisations
+
+| Test | Protects |
+|---|---|
+| `insert_remove_inverse` | vector splice symmetry |
+| `cache_consistency` (random 10 000-op sequence, seeded) | `maxRows`/`lastNonEmptyRow` vs recomputation |
+| `no_drawing_duplication` (drawing count before/after) | hold semantics |
+| `undo_redo_fuzz` (random ops + undo all + compare) | primitive bookkeeping |
+| `large_sheet_ops` (10 000 rows) | bounds and overflow |
+| `change_set_ranges` | view invalidation correctness |
+
+## 6. Virtualised QML presentation
+
+- `XSheetModel : QAbstractItemModel` exposes `(row, level)` on demand; **no
+  per-cell QObject and no `QVariant` churn for off-screen rows**.
+- The QML view is a virtualised list/grid: only visible rows plus a small
+  overscan are realised; row height is uniform by default with sparse
+  per-row overrides.
+- Scrolling paints only the visible window; cell painting uses a cached
+  drawing-name string per drawing id (one allocation per drawing, not per
+  cell).
+- Hit testing is arithmetic on `(row, level)` from the pointer position — no
+  per-cell hit objects, no scene-graph nodes per cell.
+- Selection is a value in the core; the view draws one rectangle overlay.
+- **The interface owns no authoritative data.** If QML is reloaded, nothing is
+  lost; the model is rebuilt from the core.
+
+## 7. Concurrency
+
+| Thread | Allowed | Not allowed |
+|---|---|---|
+| GUI/core | all sheet mutations, selection, undo | — (single writer by construction) |
+| Render | read an immutable snapshot produced per frame | touching the sheet |
+| Workers | serialise a snapshot, render thumbnails, rasterise tiles | mutating the sheet or undo |
+
+No document locks exist. The render thread receives a snapshot (level count,
+per-level row counts, and a copy-on-write view of the visible window) so a
+stroke or an X-sheet edit can never tear a frame.
+
+## 8. Benchmark plan (harness first, numbers later)
+
+`tools/bench/xsheet_bench` — deterministic, seeded, runs on host and device:
+
+| Benchmark | Workload | Reports |
+|---|---|---|
+| `insert_middle` | insert 1 frame at row 500 of 10 000, 48 levels | µs/op, bytes moved |
+| `remove_middle` | as above | µs/op |
+| `reverse_1000` | reverse 1 000 rows × 8 levels | µs/op |
+| `reframe_1000` | reframe 1 000 rows at step 2 | µs/op, cells written |
+| `step_each_1000` | step/each over 1 000 rows | µs/op |
+| `select_scan` | full-range selection + hit tests at 1 Hz for 10 s | µs/hit |
+| `scroll_window` | 60 viewport updates/s over 10 000 rows | frame time |
+| `undo_stack_100` | 100 edits, undo all, redo all | µs/op, peak bytes |
+| `save_load` | serialise/deserialise stress document | ms, bytes |
+
+## 9. Budgets (pass/fail, to be measured — **not** claimed)
+
+Reference device: Redmi Pad SE, 6 GB (Charter G.4). "Small" = 300×24,
+"large" = 10 000×96.
+
+| Metric | Budget |
+|---|---|
+| Insert/remove frame, large sheet, middle | ≤ 0.5 ms |
+| Reverse / reframe, 1 000 rows × 8 levels | ≤ 4 ms |
+| Step / each over 1 000 rows | ≤ 6 ms |
+| Selection change + hit test | ≤ 0.2 ms |
+| X-sheet scroll, large sheet, 60 Hz | ≥ 58 fps, no main-thread hitch > 8 ms |
+| Cell edit round-trip (input → repaint) | ≤ 16 ms |
+| Undo of a 1 000-cell edit | ≤ 4 ms |
+| Peak RSS, large sheet + 100-step history | ≤ 120 MB above baseline |
+| Save/load, large sheet | ≤ 250 ms / ≤ 400 ms |
+
+A miss produces a written decision (optimise, change representation, or accept
+with justification) — never a silent acceptance.
+
+## 10. What we explicitly will not do
+
+- No RLE/interval trees/rope structures before measurements demand them.
+- No multi-level caches without invalidation tests.
+- No asynchronous mutation of the sheet "for smoothness" — edits are
+  synchronous and fast; rendering is decoupled instead.
+- No per-cell QML items or per-cell `QObject`s.
+- No premature SIMD/BMI tricks; the data layout already does the work.
