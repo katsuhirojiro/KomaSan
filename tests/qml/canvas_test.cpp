@@ -321,10 +321,19 @@ void CanvasTest::hiddenLayerDisappearsFromTheCanvas() {
     pump(150);
 
     const QRect area = canvasRect(view);
+    const std::uint64_t before = activeHash(controller);
+    qInfo("hidden: item %dx%d, page box %d,%d %dx%d, press maps to canvas %.1f,%.1f",
+          area.width(), area.height(), pageRect(view).x(), pageRect(view).y(),
+          pageRect(view).width(), pageRect(view).height(),
+          controller.mapItemToCanvas(QPointF(area.center())).x(),
+          controller.mapItemToCanvas(QPointF(area.center())).y());
     drag(view, area.center() - QPoint(50, 0), area.center() + QPoint(50, 0));
+    QVERIFY2(activeHash(controller) != before, "the drag did not reach the document");
     const QImage inked = grab(view);
     QVERIFY2(!inked.isNull(), "the window produced no frame");
     const int visibleInk = inkPixels(inked, pageRect(view));
+    qInfo("hidden: ink on paper %d, painted %d tiles in %.2f ms", visibleInk,
+          canvasItem(view)->tilesDrawn(), canvasItem(view)->lastPaintMs());
     QVERIFY(visibleInk > 10);
 
     QVERIFY(controller.setLayerVisible(0, false));

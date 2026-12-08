@@ -538,6 +538,7 @@ bool CanvasController::renamePage(const QString& name) {
 qreal CanvasController::zoom() const { return m_camera.zoom; }
 
 void CanvasController::setZoom(qreal zoom) {
+    m_viewAdjusted = true;
     m_camera.setZoom(static_cast<float>(zoom));
     emit cameraChanged();
     // The whole item repaints on a camera change; the tiles themselves are
@@ -554,24 +555,28 @@ void CanvasController::setRotation(qreal degrees) {
 }
 
 void CanvasController::zoomAt(qreal x, qreal y, qreal zoom) {
+    m_viewAdjusted = true;
     m_camera.zoomAt({static_cast<float>(x), static_cast<float>(y)}, static_cast<float>(zoom));
     emit cameraChanged();
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::panBy(qreal dx, qreal dy) {
+    m_viewAdjusted = true;
     m_camera.panByScreen(static_cast<float>(dx), static_cast<float>(dy));
     emit cameraChanged();
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::rotateBy(qreal degrees) {
+    m_viewAdjusted = true;
     m_camera.rotateBy(static_cast<float>(degrees));
     emit cameraChanged();
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
 void CanvasController::zoomToFit() {
+    m_viewAdjusted = false;
     fitCamera();
     emit cameraChanged();
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
@@ -579,9 +584,11 @@ void CanvasController::zoomToFit() {
 
 void CanvasController::setViewport(int width, int height) {
     if (width == m_camera.viewportWidth && height == m_camera.viewportHeight) return;
-    const bool wasFitted = m_camera.zoom <= 1.0f;
     m_camera.setViewport(width, height);
-    if (wasFitted) fitCamera();
+    // A window resize keeps the page fitted until the person zooms or pans. The
+    // previous rule guessed from the zoom value, which stops holding as soon as a
+    // fitted page happens to be larger than 1:1.
+    if (!m_viewAdjusted) fitCamera();
     emit cameraChanged();
     emit canvasDirty(QRect(0, 0, width, height));
 }

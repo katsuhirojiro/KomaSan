@@ -213,6 +213,8 @@ private:
     koma::doc::Document m_document;
     koma::doc::History m_history;
     koma::canvas::Camera m_camera;
+    //! True once the person has zoomed or panned: then a resize must not refit.
+    bool m_viewAdjusted = false;
     koma::canvas::TileCache m_cache;
     koma::canvas::Renderer m_renderer;
     std::unique_ptr<koma::paint::LiveStroke> m_stroke;
