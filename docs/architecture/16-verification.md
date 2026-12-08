@@ -91,8 +91,16 @@ Seeded, reproducible (seed printed on failure):
 
 ## 6. OpenToonz parity: fixtures, then human verification
 
-**Fixtures** (in `tests/data/parity/`), derived by reading upstream at the
-pinned commit — *not* by running OpenToonz:
+**Fixtures** live as data in `tests/data/parity/*.parity` (not only as assertions
+inside test bodies) and are executed by `testParityFixtures`, which builds the
+input column, applies the operation and compares drawing numbers. Every file
+carries `derived: true`, meaning it was produced by reading upstream at the
+pinned commit — *not* by running OpenToonz. When a real build is used the
+observed output is recorded and `derived: false` replaces it.
+
+Twelve fixtures exist: `reverse_6`, `swing_4`, `step_3`, `each_2`, `rollup_4`,
+`rolldown_4`, `resetstep`, `reframe_hold_step2`, `reframe_hold_blank`,
+`timestretch_grow`, `increase_step`, `decrease_step`.
 
 | Fixture | Initial | Operation | Expected |
 |---|---|---|---|
@@ -149,7 +157,7 @@ runs are recorded as host numbers and never presented as device results.
 | Check | Result |
 |---|---|
 | `ctest --test-dir build` | 1/1 test passed (`xsheet_engine_test`) |
-| Assertions executed | **13 851**, **0 failures** |
+| Assertions executed | **15 474**, **0 failures** |
 | ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same checks, 0 failures |
 | Compiler warnings from the core | none (`-Wall -Wextra -Wpedantic`) |
 
@@ -170,6 +178,8 @@ runs are recorded as host numbers and never presented as device results.
 | Boundaries | `testBounds` (OOB level, negative row, past end, locked level), `testEmpty` |
 | Large sheets | `testLargeSheet` (96 levels, ≥10 000 rows, mid-sheet insert/remove inverse) |
 | Levels | `testLevels` (insert/remove/move with undoable move) |
+| Drag-move / interface queries | `testMoveCellsSameLevel`, `testMoveCellsCrossLevel`, `testViewWindow` |
+| Adversarial sequences | `testAdversarialSequence` (1 500 random ops, invariants + save/reopen every 150), `testLongUndoChain` (250 edits vs 200-command limit) |
 | Save & reopen | `testSerialisation` (byte-identical re-serialisation, truncation/version/magic rejection), `testRoundtripAfterEdits` (edit → save → reopen → edit → undo) |
 | Selection & navigation | `testSelection`, `testPlayback`, onion-frame exclusion of the current frame |
 
@@ -185,11 +195,10 @@ runs are recorded as host numbers and never presented as device results.
    run on the development host; results are recorded in doc 14 §8a as **host**
    numbers. The device budgets in doc 14 §9 remain unmeasured. `testLargeSheet`
    is a correctness smoke test, not a benchmark.
-4. Parity fixtures: the fixture files listed in §6 are encoded directly in the
-   test bodies (`reverse_6`, `swing_4`, `step_3`, `each_2`, `reframe_hold_step2`,
-   `reframe_hold_blank`, `rollup`/`rolldown`, `timeStretch_grow`, `resetStep`),
-   each marked `derived` in a comment. No fixture was produced by executing
-   OpenToonz.
-5. Gate **G6** (human verification against a real OpenToonz build) has not
+4. Parity fixtures are data files now (`tests/data/parity/`), all `derived:
+   true`; none has been reproduced against a real OpenToonz build.
+5. Qt Quick interface: not built (no Qt toolchain in this environment — see
+   docs 17 §7). The view contract and its tests exist; the QML layer does not.
+6. Gate **G6** (human verification against a real OpenToonz build) has not
    started; no parity claim is made.
 

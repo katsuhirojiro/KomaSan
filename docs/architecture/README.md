@@ -27,6 +27,7 @@ be measured.
 | 14 | X-sheet optimisation: storage, caches, benchmarks, budgets | [`14-xsheet-optimisation.md`](./14-xsheet-optimisation.md) |
 | 15 | X-sheet data model (extensible level references) | [`15-xsheet-data-model.md`](./15-xsheet-data-model.md) |
 | 16 | X-sheet verification strategy | [`16-verification.md`](./16-verification.md) |
+| 17 | X-sheet interface: virtualised Qt Quick layer and core contract | [`17-xsheet-interface.md`](./17-xsheet-interface.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in

@@ -72,6 +72,18 @@ ChangeSet increaseStep(Scene& scene, hist::Txn& txn, CellRange range);
 //! `decreaseStepCells` pattern).
 ChangeSet decreaseStep(Scene& scene, hist::Txn& txn, CellRange range);
 
+//! Drag-move a rectangular block of `rows` cells from (fromLevel, fromRow) to
+//! (toLevel, toRow) — the projection of the X-sheet drag tool.
+//!
+//! Same level: with `insert` the block is lifted and re-inserted (rows below
+//! shift), otherwise it is copied over the destination and the source is
+//! cleared (holes stay, as in OpenToonz's overwrite drag). Across levels: the
+//! exposures are re-pointed at the target column and the artwork is copied
+//! once per distinct drawing, then the source cells are cleared in place
+//! (documented divergence: OpenToonz cells carry their own level).
+ChangeSet moveCells(Scene& scene, hist::Txn& txn, int fromLevel, int fromRow,
+                    int rows, int toLevel, int toRow, bool insert);
+
 // --------------------------------------------------------------- hold edits
 
 //! Grow or shrink a hold by dragging its last frame. Growing repeats the last

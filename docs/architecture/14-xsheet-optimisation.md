@@ -178,40 +178,97 @@ stroke or an X-sheet edit can never tear a frame.
 | `undo_stack_100` | 100 edits, undo all, redo all | µs/op, peak bytes |
 | `save_load` | serialise/deserialise stress document | ms, bytes |
 
-## 8a. First host measurements (recorded, **not** device budgets)
+## 8a. Host measurements (recorded, **not** device budgets)
 
-Harness: `tools/bench/xsheet_bench.cpp` (built with the tests, `-O2`).
-Environment: x86_64 Linux container, g++ 12.2.0, debug-info build; medians
-reported. Document shapes: small 300×24, large 10 000×96 with a drawing every
-2 frames. **These are host numbers. They say nothing about the reference
-tablet and must never be quoted as budget passes.**
+Harness: `tools/bench/xsheet_bench.cpp` and `tools/bench/registry_probe.cpp`,
+both built with the library at `RelWithDebInfo` (`-O2` + debug info) on an
+x86_64 Linux container, g++ 12.2.0. Medians. Document shapes: small 300×24,
+large 96 columns × 10 000 rows with a drawing every 2 frames (480 000 drawings).
+
+**Build-type warning, learned the hard way:** the first version of this table
+was measured against a Debug library and was 3–6× pessimistic. It has been
+replaced by the numbers below; any future measurement must state the build type.
 
 | Workload | Host result |
 |---|---|
-| build large document (96 × 10 000 cells + ~480 k drawings) | 349 ms (one-off) |
-| insert / remove 1 frame at row 5 000 | ≈ 1.7–1.9 µs |
-| reverse 1 000 × 8 levels | 543 µs (≈ 68 µs/level) |
-| step 1 000 rows, 1 level | 166 µs |
-| each 1 000 rows, n=2 | 61 µs |
-| reframe 1 000 rows, step 2 | 168 µs |
-| resetStep 1 000 rows | 162 µs |
-| 200 selection extends over 10 000 rows | 0.4 µs |
-| `visibleAt` × 96 frames | 500 µs (≈ 5 µs/frame) |
-| onion skin, 3 ghosts | 33 µs |
-| engine insert + undo, 96 levels | 2.5 µs |
-| undo 100 edits / redo 100 edits | 289 µs / 66 µs |
-| serialise 10 000 × 96 sheet section | 191 ms → 13.3 MB |
-| deserialise the same section | 523 ms (see finding 4) |
+| build large document (96 × 10 000 cells + 480 000 drawings) | 28.6 ms (one-off) |
+| build small document (24 × 300) | 0.2 ms |
+| insert / remove 1 frame at row 5 000 | ≈ 0.5 µs |
+| reverse 1 000 × 8 columns | 67 µs |
+| step 1 000 rows, one column | 26 µs |
+| each 1 000 rows, n=2 | 11 µs |
+| reframe 1 000 rows, step 2 | 10 µs |
+| resetStep 1 000 rows | 11 µs |
+| 200 selection extends over 10 000 rows | 0.5 µs |
+| `visibleAt` × 96 frames | 38 µs (≈ 0.4 µs/frame) |
+| onion skin, 3 ghosts | 2.7 µs |
+| engine insert + undo, 96 columns | 0.3 µs |
+| undo 100 edits / redo 100 edits | 115 µs / 55 µs |
+| **viewport 40 × 10 = 400 cells** (`visibleCells`) | **17.9 µs** |
+| row headers, 40 rows | 0.4 µs |
+| hit test | 0.1 µs |
+| drag-move 8 rows + undo | 1.0 µs |
+| sheet section serialise / deserialise (13.3 MB) | 21 ms / 50 ms |
+| RSS, large document | 54.5 MB (was 91 MB before Phase 3) |
+
+The interface numbers are the ones that matter for Phase 1: a 400-cell viewport
+costs 17.9 µs, ~0.1 % of a 16.7 ms frame, so the frame budget belongs to
+rendering, not to asking the core what to draw.
+
+### Drawing-registry optimisation (Phase 3)
+
+Measured with `tools/bench/registry_probe.cpp` on the benchmark document
+(96 columns × 10 000 rows, one drawing every two frames = 480 000 drawings).
+Both columns built with `-O2`; the first attempt at this comparison used a Debug
+library and was 4× wrong, which is why the CMake default is now
+`RelWithDebInfo`.
+
+| Metric | Before (hash index + name per drawing) | After (sorted registry, sparse names) |
+|---|---|---|
+| `sizeof(Drawing)` | 80 B | **48 B** |
+| RSS for the document | 65.2 MB | **34.3 MB** (−47 %) |
+| of which cells | 7.5 MB | 7.5 MB |
+| `findDrawing` (random hit) | 49 ns | 154 ns |
+| `validate()` | 21 ms | 13 ms |
+| deserialise 13.3 MB | 71 ms | **49 ms** |
+| serialise | 21 ms | 20 ms |
+
+What changed:
+
+1. `Drawing` no longer owns a `std::string name`. The display name is derived
+   from the drawing number (`displayName`); explicit renames live in a sparse
+   `Level::drawingNames` map. Unit-file bytes do not change — the name field is
+   still written, empty for unnamed drawings, so format version 1 is untouched.
+2. `std::unordered_map<DrawingId, uint32_t> drawingIndex` is gone. The registry
+   is kept **sorted by id** with a parallel `std::vector<DrawingId>` for the
+   binary search, which keeps the search inside ~20 KB per column instead of
+   touching 48-byte structs per step. `validate()` rejects a file whose registry
+   is unsorted or whose parallel array disagrees, so the invariant is checked,
+   not assumed.
+3. Renames became undoable (`DrawingRenamed` primitive) instead of silently
+   escaping the undo stack.
+
+Accepted trade-off, stated plainly: random lookups are **~3× slower**
+(49 → 154 ns) in exchange for **half the memory** and a faster load. An edit
+performs one lookup (≈ 0.14 µs) against a 16 ms interaction budget, so the
+trade is right for a tablet with 6 GB of RAM; a project that renames every
+drawing pays back the saved memory in the side map (measured: +33.8 MB for
+480 000 renames) and that cost is documented rather than hidden.
+
+Considered and **not** taken: packing the drawing-number suffix into an inline
+fixed buffer. It would save a further ~15 MB but caps suffix length at the
+buffer size, which is a document restriction we have no evidence artists want.
+Decision recorded here so it is not re-litigated without measurements.
 
 ### What the measurement already changed
 
 1. **Tail copying removed.** Operations originally snapshotted from the
    selection to the end of the sheet purely to record undo. `commitSpan` now
-   replaces exactly the edited span, and each operation snapshots only that
-   span. Effect on this host: step 1 122 → 166 µs, each 1 329 → 61 µs,
-   reframe 1 182 → 168 µs, resetStep 897 → 162 µs (6.8× on the worst case).
-   This is the intended use of the benchmark harness: measure, then fix the
-   thing the measurement names.
+   replaces the edited span only, and the operations snapshot just that span.
+   Measured like-for-like at `-O2` against commit `adcf298` (1 000 rows in a
+   10 000-row column): step 200 → 22 µs, each 173 → 11 µs, reframe 58 → 6 µs.
+   This is the intended use of the harness: measure, then fix what the
+   measurement names.
 2. **Memory is dominated by the drawing registry, not the cells.** 10 000 × 96
    cells are 7.3 MB of `Exposure`; the process uses ≈ 91 MB for the same sheet
    because it holds ~480 k `Drawing` objects, each carrying an `id`, a

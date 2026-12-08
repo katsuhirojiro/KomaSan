@@ -92,6 +92,14 @@ ChangeSet SheetEngine::removeFrames(int level, int row, int count) {
     });
 }
 
+ChangeSet SheetEngine::moveCells(int fromLevel, int fromRow, int rows,
+                                int toLevel, int toRow, bool insert) {
+    return edit("Move Cells", [&](Scene& scene, hist::Txn& txn) {
+        return koma::anim::moveCells(scene, txn, fromLevel, fromRow, rows,
+                                     toLevel, toRow, insert);
+    });
+}
+
 ChangeSet SheetEngine::copySelection() {
     m_clipboard = koma::anim::copy(m_scene, m_selection.range());
     return ChangeSet{};

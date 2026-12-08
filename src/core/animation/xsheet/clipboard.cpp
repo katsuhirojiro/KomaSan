@@ -117,7 +117,6 @@ ChangeSet paste(Scene& scene, hist::Txn& txn, int level, int row,
                 Drawing drawing;
                 drawing.id = scene.allocateDrawingId();
                 drawing.number.value = ++nextNumber;
-                drawing.name = "Drawing " + drawing.number.str();
                 id = drawing.id;
                 copies.emplace(cell.exposure.drawing, id);
                 created.push_back(std::move(drawing));
@@ -163,7 +162,23 @@ ChangeSet paste(Scene& scene, hist::Txn& txn, int level, int row,
     }
 
     // Overwrite / NumbersOnly: replace in place, growing the column if needed.
-    const int existing = std::min(clipboard.rows, std::max(0, rows - at));
+    // A paste past the end pads the column with blanks first, so the recorded
+    // undo primitive always refers to rows that exist (ASan found this: the
+    // append used an index beyond the sheet).
+    if (at > rows) {
+        const int pad = at - rows;
+        target->sheet.insert(target->sheet.end(), static_cast<std::size_t>(pad),
+                             Exposure::blank());
+        txn.noteInsert(static_cast<std::uint16_t>(level),
+                       static_cast<std::uint32_t>(rows),
+                       static_cast<std::uint32_t>(pad));
+        changes.addInsert(static_cast<std::uint16_t>(level),
+                          static_cast<std::uint32_t>(rows),
+                          static_cast<std::uint32_t>(at - 1));
+        changes.addLength();
+    }
+    const int paddedRows = target->rowCount();
+    const int existing = std::min(clipboard.rows, std::max(0, paddedRows - at));
     if (existing > 0) {
         std::vector<Exposure> before(target->sheet.begin() + at,
                                      target->sheet.begin() + at + existing);

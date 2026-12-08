@@ -11,7 +11,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    set(CMAKE_BUILD_TYPE Debug)
+    # Optimised with debug info: measurements taken on a Debug build are not
+    # measurements (first registry benchmark was 4x off until this changed).
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
 option(KOMA_BUILD_TESTS "Build the Qt-free unit tests" ON)
@@ -23,6 +25,7 @@ add_library(koma_anim_xsheet STATIC
     src/core/animation/xsheet/clipboard.cpp
     src/core/animation/xsheet/playback.cpp
     src/core/animation/xsheet/onion_skin.cpp
+    src/core/animation/xsheet/view.cpp
     src/core/animation/xsheet/sheet_engine.cpp
     src/core/animation/xsheet/serialise.cpp
 )

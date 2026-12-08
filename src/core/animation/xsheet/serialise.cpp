@@ -158,7 +158,7 @@ std::vector<std::uint8_t> serialiseScene(const Scene& scene) {
             w.i32(drawing.number.value);
             w.u8(static_cast<std::uint8_t>(drawing.number.suffix.size()));
             w.bytes(drawing.number.suffix.data(), drawing.number.suffix.size());
-            w.string(drawing.name);
+            w.string(level.drawingName(drawing.id));
         }
     }
     return w.take();
@@ -243,23 +243,19 @@ DeserialiseResult deserialiseScene(const std::uint8_t* data, std::size_t size) {
                 result.error = {r.error(), r.offset()};
                 return result;
             }
-            if (!r.string(drawing.name, kMaxStringLength)) {
+            std::string name;
+            if (!r.string(name, kMaxStringLength)) {
                 result.error = {r.error(), r.offset()};
                 return result;
             }
-            level.drawings.push_back(std::move(drawing));
+            if (!name.empty()) level.setDrawingName(drawing.id, std::move(name));
+            level.addDrawing(std::move(drawing));
         }
         scene.levels.push_back(std::move(level));
     }
 
-    // Rebuild the derived index and refuse to load an inconsistent document.
-    for (Level& level : scene.levels) {
-        level.drawingIndex.clear();
-        level.drawingIndex.reserve(level.drawings.size() * 2);
-        for (std::uint32_t i = 0; i < level.drawings.size(); ++i)
-            level.drawingIndex.emplace(level.drawings[i].id, i);
-    }
-
+    // The registry is kept sorted by `addDrawing`, so there is no index to
+    // rebuild; an inconsistent document is still refused by `validate()`.
     const ValidationResult validation = validate(scene);
     if (!validation.ok) {
         std::string message = "invalid document:";

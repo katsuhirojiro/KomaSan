@@ -13,6 +13,7 @@
 #include "playback.h"
 #include "selection.h"
 #include "serialise.h"
+#include "view.h"
 #include "sheet_engine.h"
 
 #include <algorithm>
@@ -237,6 +238,36 @@ int main() {
     const std::size_t cells = 96u * 10000u;
     report("sheet_bytes_10kx96",
            static_cast<double>(cells * sizeof(Exposure)) / (1024.0 * 1024.0), "MB");
+
+    // --- interface-facing costs (docs 17: what the QML layer calls) -------
+    std::printf("== interface queries\n");
+    ViewGeometry geometry;   // a 1080p-ish viewport on the reference tablet
+    geometry.headerWidth = 56;
+    geometry.levelWidth = 88;
+    geometry.rowHeight = 24;
+    geometry.rowCount = 40;
+    geometry.levelCount = 10;
+    geometry.firstRow = 5000;
+
+    report("visible_cells_40x10", medianUs(200, [&] {
+               sink = sink + static_cast<int>(visibleCells(scene, geometry, 5010, 2, 1).size());
+           }), "us/window (400 cells)");
+
+    report("visible_rows_40", medianUs(200, [&] {
+               sink = sink + static_cast<int>(visibleRows(scene, geometry, 5010, 2, 1).size());
+           }), "us/window");
+
+    report("hit_test", medianUs(500, [&] {
+               int row = 0;
+               int level = 0;
+               if (hitTest(scene, geometry, 120 + (sink & 0x3f), 300, row, level))
+                   sink = sink + row + level;
+           }), "us/hit");
+
+    report("drag_move_8_rows", medianUs(50, [&] {
+               engine.moveCells(0, 1000, 8, 1, 2000, true);
+               engine.undo();
+           }) / 2.0, "us/op");
 
     // --- save / load (sheet section only; container not implemented) ----
     std::printf("== sheet section save/load (10k x 96)\n");

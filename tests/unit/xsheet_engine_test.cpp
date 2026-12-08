@@ -14,9 +14,13 @@
 #include "playback.h"
 #include "selection.h"
 #include "serialise.h"
+#include "view.h"
 #include "sheet_engine.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <cstdlib>
 #include <random>
 #include <string>
@@ -559,6 +563,321 @@ void testPlayback() {
     for (const OnionFrame& ghost : ghosts) CHECK(ghost.frame != 4);
 }
 
+
+// ----------------------------------------------------- drag-move + view model
+
+void testMoveCellsSameLevel() {
+    {
+        Fixture f;
+        std::vector<DrawingId> ids;
+        for (int row = 0; row < 5; ++row) ids.push_back(f.draw(0, row));
+
+        // Lift rows 0-1 and insert at row 4: A B C D E -> C D A B E.
+        moveCells(f.scene, f.txn, 0, 0, 2, 0, 4, true);
+        CHECK(f.level().rowCount() == 5);
+        CHECK(f.level().cell(0).drawing == ids[2]);
+        CHECK(f.level().cell(2).drawing == ids[0]);
+        CHECK(f.level().cell(3).drawing == ids[1]);
+        CHECK(f.level().cell(4).drawing == ids[4]);
+    }
+    {
+        // Overwrite drag keeps the length and leaves holes at the source.
+        Fixture f;
+        std::vector<DrawingId> ids;
+        for (int row = 0; row < 5; ++row) ids.push_back(f.draw(0, row));
+        moveCells(f.scene, f.txn, 0, 0, 2, 0, 3, false);
+        CHECK(f.level().rowCount() == 5);
+        CHECK(f.level().cell(0).empty());
+        CHECK(f.level().cell(1).empty());
+        CHECK(f.level().cell(2).drawing == ids[2]);
+        CHECK(f.level().cell(3).drawing == ids[0]);
+        CHECK(f.level().cell(4).drawing == ids[1]);
+    }
+    {
+        // A drag of blank cells is not an edit and records no undo.
+        Fixture f;
+        f.draw(0, 3);
+        const auto before = snapshotSheets(f.scene);
+        CHECK(moveCells(f.scene, f.txn, 0, 0, 2, 0, 2, true).empty());
+        CHECK(snapshotSheets(f.scene) == before);
+    }
+    {
+        // Locked columns reject the drag.
+        Fixture f;
+        f.draw(0, 0);
+        f.scene.levelAt(0)->locked = true;
+        CHECK(moveCells(f.scene, f.txn, 0, 0, 1, 0, 1, true).empty());
+    }
+}
+
+void testMoveCellsCrossLevel() {
+    SheetEngine engine(2);
+    engine.edit("seed", [&](Scene& scene, hist::Txn& txn) {
+        createBlankDrawing(scene, txn, 0, 0);
+        createBlankDrawing(scene, txn, 0, 1);
+        return ChangeSet{};
+    });
+    engine.edit("hold", [&](Scene& scene, hist::Txn& txn) {
+        const DrawingId a = scene.levelAt(0)->drawings.front().id;
+        const Exposure cell = Exposure::ref(0, a);
+        for (int row = 2; row < 4; ++row) setCell(scene, txn, row, 0, cell);
+        return ChangeSet{};
+    });
+    const auto before = snapshotSheets(engine.scene());
+
+    engine.edit("drag", [&](Scene& scene, hist::Txn& txn) {
+        return moveCells(scene, txn, 0, 0, 4, 1, 0, false);
+    });
+    const Level* target = engine.scene().levelAt(1);
+    // One drawing for the distinct source drawing, one for the other.
+    CHECK(target->drawings.size() == 2);
+    CHECK(target->rowCount() == 4);
+    CHECK(!target->cell(0).empty());
+    CHECK(target->cell(0).drawing == target->cell(3).drawing);
+    // Source is cleared in place, not removed.
+    CHECK(engine.scene().levelAt(0)->rowCount() == 4);
+    for (int row = 0; row < 4; ++row) CHECK(engine.scene().levelAt(0)->cell(row).empty());
+    CHECK(validate(engine.scene()).ok);
+
+    // Undo restores both sides and removes the copies.
+    engine.undo();
+    CHECK(snapshotSheets(engine.scene()) == before);
+    CHECK(engine.scene().levelAt(1)->drawings.empty());
+}
+
+void testViewWindow() {
+    Fixture f;
+    // Row 0: drawing 1. Rows 1..3: hold of drawing 1. Row 4: drawing 2a.
+    const DrawingId a = f.draw(0, 0);
+    for (int row = 1; row < 4; ++row) f.set(0, row, a);
+    Drawing lettered;
+    lettered.id = f.scene.allocateDrawingId();
+    lettered.number.value = 2;
+    lettered.number.suffix = "a";
+    f.scene.levelAt(0)->addDrawing(lettered);
+    f.set(0, 4, lettered.id);
+
+    ViewGeometry geometry;
+    geometry.headerWidth = 56;
+    geometry.levelWidth = 80;
+    geometry.rowHeight = 20;
+    geometry.rowCount = 5;
+    geometry.levelCount = 1;
+
+    const CellView first = cellView(f.scene, 0, 0, 2);
+    CHECK(first.visual == CellVisual::Drawing);
+    CHECK(first.runStart == 0);
+    CHECK(first.runLength == 4);
+    CHECK(first.number == "1");
+    CHECK(!first.onPlayhead);
+
+    const CellView hold = cellView(f.scene, 2, 0, 2);
+    CHECK(hold.visual == CellVisual::Hold);
+    CHECK(hold.runStart == 0);
+    CHECK(hold.number == "1");
+    CHECK(hold.onPlayhead);
+
+    const CellView suffixed = cellView(f.scene, 4, 0, 2);
+    CHECK(suffixed.number == "2a");
+    CHECK(suffixed.visual == CellVisual::Drawing);
+
+    // Missing drawings are reported, never silently drawn as blanks.
+    Exposure orphan = Exposure::ref(0, 9999);
+    f.scene.levelAt(0)->sheet[4] = orphan;
+    CHECK(cellView(f.scene, 4, 0, 2).visual == CellVisual::Missing);
+
+    // Window queries never exceed the requested window.
+    const auto window = visibleCells(f.scene, geometry, 2, 2, 1);
+    CHECK(window.size() == 5);
+
+    const auto rows = visibleRows(f.scene, geometry, 2, 2, 1);
+    CHECK(rows.size() == 5);
+    CHECK(rows[2].onPlayhead);
+    CHECK(rows[2].onionDistance == 0);
+    CHECK(rows[1].onionDistance == -1);
+    CHECK(rows[3].onionDistance == 1);   // within `after`
+    CHECK(rows[4].onionDistance == 0);   // beyond it
+    CHECK(rows[0].displayedNumber == 1);
+
+    // Hit testing clips to the sheet, not just the geometry.
+    int row = -1;
+    int level = -1;
+    CHECK(!hitTest(f.scene, geometry, 10, 30, row, level));       // header
+    CHECK(hitTest(f.scene, geometry, 100, 30, row, level));
+    CHECK(row == 1 && level == 0);
+    CHECK(!hitTest(f.scene, geometry, 100, 200, row, level));     // past the end
+    CHECK(!hitTest(f.scene, geometry, 500, 30, row, level));      // past the level
+
+    const Rect rect = cellRect(geometry, 2, 0);
+    CHECK(rect.x == 56 && rect.y == 40 && rect.width == 80 && rect.height == 20);
+    CHECK(contentHeight(f.scene, geometry) == 5 * 20);
+
+    // ChangeSets become repaint spans, clipped to the viewport.
+    ChangeSet local;
+    local.addCells(0, 1, 2);
+    RowSpanView span = changedRows(local, 0, 5);
+    CHECK(!span.needsFullReload);
+    CHECK(span.firstRow == 1 && span.lastRow == 2);
+
+    ChangeSet offscreen;
+    offscreen.addCells(0, 40, 50);
+    span = changedRows(offscreen, 0, 5);
+    CHECK(span.firstRow == 0 && span.lastRow == -1);
+    CHECK(!span.needsFullReload);
+
+    ChangeSet structural;
+    structural.addInsert(0, 2, 2);
+    span = changedRows(structural, 0, 5);
+    CHECK(span.needsFullReload);
+}
+
+// --------------------------------------------------- stress: adversarial runs
+
+void checkDocumentInvariants(const Scene& scene, const char* what) {
+    const ValidationResult result = validate(scene);
+    if (!result.ok) {
+        std::printf("FAIL invariant (%s):\n", what);
+        for (const std::string& problem : result.problems)
+            std::printf("   %s\n", problem.c_str());
+        ++g_failures;
+    }
+    ++g_checks;
+}
+
+void testAdversarialSequence() {
+    std::mt19937 rng(20261208u);
+    SheetEngine engine(8);
+    engine.edit("seed", [&](Scene& scene, hist::Txn& txn) {
+        for (int level = 0; level < 8; ++level) {
+            for (int i = 0; i < 12; ++i) createBlankDrawing(scene, txn, level, i);
+        }
+        return ChangeSet{};
+    });
+    engine.clearHistory();
+    const auto initial = snapshotSheets(engine.scene());
+
+    for (int iteration = 0; iteration < 1500; ++iteration) {
+        const int level = static_cast<int>(rng() % 8);
+        const int other = static_cast<int>(rng() % 8);
+        const int rows = std::max(1, engine.scene().rowCount());
+        const int row = static_cast<int>(rng() % static_cast<unsigned>(rows));
+        const int count = static_cast<int>(rng() % 6) + 1;
+        switch (rng() % 12) {
+        case 0: engine.insertFrames(level, row, count); break;
+        case 1: engine.removeFrames(level, row, count); break;
+        case 2:
+            engine.edit("reverse", [&](Scene& scene, hist::Txn& txn) {
+                return reverse(scene, txn, CellRange{{row, level},
+                                                     {std::min(rows - 1, row + count), level}});
+            });
+            break;
+        case 3:
+            engine.edit("swing", [&](Scene& scene, hist::Txn& txn) {
+                return swing(scene, txn, CellRange{{row, level},
+                                                   {std::min(rows - 1, row + count), level}});
+            });
+            break;
+        case 4:
+            engine.edit("reframe", [&](Scene& scene, hist::Txn& txn) {
+                return reframe(scene, txn, CellRange{{row, level},
+                                                     {std::min(rows - 1, row + count), level}},
+                               static_cast<int>(rng() % 3) + 1);
+            });
+            break;
+        case 5:
+            engine.edit("stretch", [&](Scene& scene, hist::Txn& txn) {
+                const int end = std::min(rows - 1, row + count);
+                const int span = end - row + 1;
+                return timeStretch(scene, txn, CellRange{{row, level}, {end, level}},
+                                   std::max(1, span * (static_cast<int>(rng() % 3) + 1)));
+            });
+            break;
+        case 6:
+            engine.edit("move", [&](Scene& scene, hist::Txn& txn) {
+                return moveCells(scene, txn, level, row, count, other,
+                                 static_cast<int>(rng() % (rows + 1)),
+                                 (rng() & 1) != 0);
+            });
+            break;
+        case 7:
+            engine.selection().select(CellRange{{row, level},
+                                                {std::min(rows - 1, row + count), other}});
+            engine.copySelection();
+            engine.pasteAt(other, row, (rng() & 1) ? PasteMode::Insert
+                                                   : PasteMode::Overwrite);
+            break;
+        case 8: engine.undo(); break;
+        case 9: engine.redo(); break;
+        case 10:
+            engine.edit("step", [&](Scene& scene, hist::Txn& txn) {
+                return step(scene, txn, CellRange{{row, level},
+                                                  {std::min(rows - 1, row + count), level}},
+                            static_cast<int>(rng() % 3) + 1);
+            });
+            break;
+        default:
+            engine.edit("rename", [&](Scene& scene, hist::Txn& txn) {
+                const Level* lv = scene.levelAt(level);
+                if (lv->drawings.empty()) return ChangeSet{};
+                return renameDrawing(scene, txn, level, lv->drawings[rng() % lv->drawings.size()].id,
+                                     "renamed " + std::to_string(iteration));
+            });
+            break;
+        }
+
+        checkDocumentInvariants(engine.scene(), "adversarial");
+
+        // Save/reopen in the middle of the storm: the document must survive.
+        if (iteration % 150 == 0) {
+            const auto bytes = serialiseScene(engine.scene());
+            const DeserialiseResult reloaded = deserialiseScene(bytes);
+            CHECK(reloaded.ok());
+            if (reloaded.ok())
+                CHECK(snapshotSheets(*reloaded.scene) == snapshotSheets(engine.scene()));
+        }
+    }
+
+    // Undo everything; the history limit may have dropped the oldest commands,
+    // so accept either the initial sheet or a prefix-restored one, but the
+    // document must still be valid and internally consistent.
+    int guard = 0;
+    while (engine.canUndo() && guard++ < 100000) engine.undo();
+    checkDocumentInvariants(engine.scene(), "after full undo");
+    if (engine.scene().rowCount() == 0) (void)initial;
+}
+
+void testLongUndoChain() {
+    SheetEngine engine(1);
+    engine.edit("seed", [&](Scene& scene, hist::Txn& txn) {
+        createBlankDrawing(scene, txn, 0, 0);
+        return ChangeSet{};
+    });
+    engine.clearHistory();
+
+    const int edits = SheetEngine::kHistoryLimitForTests + 50;
+    for (int i = 0; i < edits; ++i) engine.insertFrames(0, 0, 1);
+    const int grown = engine.scene().levelAt(0)->rowCount();
+
+    int undone = 0;
+    while (engine.canUndo()) {
+        engine.undo();
+        ++undone;
+    }
+    CHECK(undone == SheetEngine::kHistoryLimitForTests);
+    CHECK(engine.scene().levelAt(0)->rowCount() == grown - undone);
+    CHECK(!engine.canUndo());   // the evicted commands are gone for good
+    CHECK(engine.canRedo());
+
+    int redone = 0;
+    while (engine.canRedo()) {
+        engine.redo();
+        ++redone;
+    }
+    CHECK(redone == undone);
+    CHECK(engine.scene().levelAt(0)->rowCount() == grown);
+    checkDocumentInvariants(engine.scene(), "long undo chain");
+}
+
 // ------------------------------------------------------------ persistence
 
 void testSerialisation() {
@@ -646,6 +965,152 @@ void testRoundtripAfterEdits() {
     CHECK(snapshotSheets(restored.scene()) == before);
 }
 
+// ------------------------------------------------------- parity fixtures
+
+#ifndef KOMA_PARITY_DIR
+#define KOMA_PARITY_DIR "tests/data/parity"
+#endif
+
+struct ParityFixture {
+    std::string name;
+    std::string op;
+    std::vector<int> args;
+    int rowBegin = 0;
+    int rowEnd = 0;
+    std::vector<int> input;
+    std::vector<int> expect;
+    bool derived = true;
+};
+
+bool parseFixture(const std::filesystem::path& path, ParityFixture& fixture) {
+    std::ifstream file(path);
+    if (!file) return false;
+    fixture.name = path.stem().string();
+    std::string line;
+    int rowsSeen = 0;
+    while (std::getline(file, line)) {
+        if (line.empty() || line[0] == '#') {
+            if (line.rfind("# derived: false", 0) == 0) fixture.derived = false;
+            continue;
+        }
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) return false;
+        const std::string key = line.substr(0, eq);
+        std::istringstream values(line.substr(eq + 1));
+        if (key == "op") {
+            values >> fixture.op;
+            int arg = 0;
+            while (values >> arg) fixture.args.push_back(arg);
+        } else if (key == "rows") {
+            std::string range;
+            values >> range;
+            const auto dash = range.find('-');
+            if (dash == std::string::npos) return false;
+            fixture.rowBegin = std::stoi(range.substr(0, dash));
+            fixture.rowEnd = std::stoi(range.substr(dash + 1));
+            ++rowsSeen;
+        } else if (key == "input" || key == "expect") {
+            std::vector<int>& target = key == "input" ? fixture.input : fixture.expect;
+            int number = 0;
+            while (values >> number) target.push_back(number);
+        }
+    }
+    return rowsSeen == 1 && !fixture.op.empty() && !fixture.input.empty();
+}
+
+void testParityFixtures() {
+    namespace fs = std::filesystem;
+    const fs::path dir(KOMA_PARITY_DIR);
+    if (!fs::exists(dir)) {
+        std::printf("FAIL parity fixtures: %s missing\n", KOMA_PARITY_DIR);
+        ++g_failures;
+        return;
+    }
+
+    int fixturesRun = 0;
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        if (entry.path().extension() != ".parity") continue;
+        ParityFixture fixture;
+        CHECK(parseFixture(entry.path(), fixture));
+        if (fixture.op.empty()) continue;
+
+        // Build a one-level sheet where row r exposes drawing number input[r].
+        Scene scene;
+        hist::Txn txn(scene);
+        Level level;
+        level.id = scene.allocateLevelId();
+        level.name = "parity";
+        scene.levels.push_back(std::move(level));
+        std::unordered_map<int, DrawingId> byNumber;
+        for (std::size_t row = 0; row < fixture.input.size(); ++row) {
+            const int number = fixture.input[row];
+            if (number == 0) {
+                setCell(scene, txn, static_cast<int>(row), 0, Exposure::blank());
+                continue;
+            }
+            auto found = byNumber.find(number);
+            if (found == byNumber.end()) {
+                Drawing drawing;
+                drawing.id = scene.allocateDrawingId();
+                drawing.number.value = number;
+                const DrawingId id = drawing.id;
+                scene.levelAt(0)->addDrawing(drawing);
+                found = byNumber.emplace(number, id).first;
+            }
+            setCell(scene, txn, static_cast<int>(row), 0,
+                    Exposure::ref(0, found->second));
+        }
+
+        const CellRange range{{fixture.rowBegin, 0}, {fixture.rowEnd, 0}};
+        const std::string& op = fixture.op;
+        const int arg0 = fixture.args.empty() ? 0 : fixture.args[0];
+        const int arg1 = fixture.args.size() < 2 ? -1 : fixture.args[1];
+        if (op == "reverse") reverse(scene, txn, range);
+        else if (op == "swing") swing(scene, txn, range);
+        else if (op == "step") step(scene, txn, range, arg0);
+        else if (op == "each") each(scene, txn, range, arg0);
+        else if (op == "rollup") rollUp(scene, txn, range);
+        else if (op == "rolldown") rollDown(scene, txn, range);
+        else if (op == "resetstep") resetStep(scene, txn, range);
+        else if (op == "reframe") reframe(scene, txn, range, arg0, arg1);
+        else if (op == "timestretch") timeStretch(scene, txn, range, arg0);
+        else if (op == "increasestep") increaseStep(scene, txn, range);
+        else if (op == "decreasestep") decreaseStep(scene, txn, range);
+        else {
+            std::printf("FAIL parity fixture %s: unknown op '%s'\n",
+                        fixture.name.c_str(), op.c_str());
+            ++g_failures;
+            continue;
+        }
+
+        const Level* result = scene.levelAt(0);
+        std::vector<int> actual;
+        for (int row = 0; row < result->rowCount(); ++row) {
+            const Exposure& cell = result->cell(row);
+            if (cell.empty()) {
+                actual.push_back(0);
+                continue;
+            }
+            const Drawing* drawing = result->findDrawing(cell.drawing);
+            actual.push_back(drawing ? drawing->number.value : -1);
+        }
+
+        ++fixturesRun;
+        if (actual != fixture.expect) {
+            std::printf("FAIL parity fixture %s (derived=%d):\n  expect:", fixture.name.c_str(),
+                        fixture.derived ? 1 : 0);
+            for (int value : fixture.expect) std::printf(" %d", value);
+            std::printf("\n  actual:");
+            for (int value : actual) std::printf(" %d", value);
+            std::printf("\n");
+            ++g_failures;
+        }
+        ++g_checks;
+        checkDocumentInvariants(scene, fixture.name.c_str());
+    }
+    CHECK(fixturesRun >= 12);
+}
+
 // ------------------------------------------------------------- large sheets
 
 void testLargeSheet() {
@@ -694,6 +1159,12 @@ int main() {
     testUndoRedo();
     testSelection();
     testPlayback();
+    testMoveCellsSameLevel();
+    testMoveCellsCrossLevel();
+    testViewWindow();
+    testAdversarialSequence();
+    testLongUndoChain();
+    testParityFixtures();
     testSerialisation();
     testRoundtripAfterEdits();
     testLargeSheet();

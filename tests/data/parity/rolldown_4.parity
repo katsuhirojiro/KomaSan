@@ -1,0 +1,12 @@
+# Koma-San X-sheet parity fixture: rolldown_4
+#
+# derived: true   -> produced by reading OpenToonz at commit 9392ed5b
+#                    (txsheet.cpp), NOT by running OpenToonz.
+# reproduce:       -> once a real build is available, run the same input there
+#                    and record the observed output; then set derived: false.
+# format:          op=<name> [args] | rows=<r0>-<r1> (single level) |
+#                  input / expect: space-separated drawing numbers, 0 = blank
+op=rolldown
+rows=0-3
+input=1 2 3 4
+expect=4 1 2 3

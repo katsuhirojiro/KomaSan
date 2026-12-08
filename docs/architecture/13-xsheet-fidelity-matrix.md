@@ -142,6 +142,30 @@ These are what "a serious X-sheet" means, and all of them are tested:
 | **`autoExpose` implemented as a rebuild, not in-place insert/remove** | Same alignment rule for ordered columns (run of N lasts until M starts), but one contiguous span replacement instead of O(runs) splices; a non-ordered column is a documented no-op, as upstream's boolean failure is. |
 | **Cross-level paste creates one drawing per distinct source drawing** | Upstream cells carry their own level so a paste can keep pointers; Koma-San pastes *into a column*, so it copies artwork — once per distinct drawing, never once per cell. |
 
+## 7a. Implementation status (measured, 2026-12-08)
+
+The matrix above is the *plan*; this table is what is actually in the tree. A row
+is "ported" when the Koma-San function exists **and** a test covers it.
+
+| Matrix rows | Koma-San implementation | Test |
+|---|---|---|
+| 1–5 | `Exposure`, `Drawing`, `Level` (registry sorted by id) | `testLayout`, `testSingleCell`, `testLongHold`, `testRepeatedReferences` |
+| 8–11 | `CellRange`, `SelectionState` | `testSelection`, `testViewWindow` |
+| 16–19 | `ops::setCell/insertFrames/removeFrames/clearFrames` | `testClearVersusRemove`, `testInsertRemoveInverse`, `testBounds` |
+| 20–23 | `copy`, `paste(Insert/Overwrite/NumbersOnly)` | `testClipboard`, adversarial paste storms |
+| 25 | reverse | `testReverse` |
+| 26 | swing | `testSwing` |
+| 27–30 | step, each, rollup, rolldown | `testStepAndEach`, `testRoll` |
+| 31–33 | reframe, timeStretch, resetStep | `testReframe`, `testTimeStretch`, `testResetStep` |
+| 34–35 | increase/decrease step | `increase_step.parity`, `decrease_step.parity`, `testParityFixtures` |
+| 36–37 | extendHold, autoexpose | `testExtendHold`, `testAutoExpose` |
+| 38–40 | drag-move (new `ops::moveCells`), duplicate, copy/paste across levels | `testMoveCellsSameLevel`, `testMoveCellsCrossLevel` |
+| 41–44 | level insert/remove/move, rename (now undoable) | `testLevels`, rename case in `testAdversarialSequence` |
+| — | view contract (`view.h`): cell classification, windows, hit test, change→span | `testViewWindow` |
+
+Still open from the plan: frame tags (14), the keyboard controller (12, needs the
+UI), sound/FX/mesh/palette columns (7, out of scope) and everything gated by G6.
+
 ## 8. What "fidelity" will be claimed, and when
 
 - Until the human verification pass (gate **G6**, [`16`](./16-verification.md)

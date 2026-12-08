@@ -10,6 +10,7 @@
 #include "model.h"
 #include "types.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -26,7 +27,8 @@ struct Primitive {
         DrawingsRemoved,
         LevelInserted,  //!< `levelCopy` present after, absent before
         LevelRemoved,
-        LevelMoved
+        LevelMoved,
+        DrawingRenamed
     };
 
     Kind kind = Kind::Rewrite;
@@ -41,6 +43,11 @@ struct Primitive {
     // Level primitives
     Level levelCopy;
     std::uint16_t toIndex = 0;
+
+    // Drawing rename primitive
+    DrawingId drawingId = 0;
+    std::string nameBefore;
+    std::string nameAfter;
 };
 
 struct Command {
@@ -71,6 +78,12 @@ public:
                      std::vector<Exposure> before) {
         const Level* lv = m_scene.levelAt(level);
         if (!lv) return;
+        // Defensive: a primitive that points outside the sheet would make undo
+        // corrupt memory. Call sites are expected to be correct; this keeps a
+        // mistake from becoming UB (found by the ASan adversarial run).
+        if (row > lv->sheet.size()) return;
+        if (before.size() > lv->sheet.size() - row)
+            before.resize(lv->sheet.size() - row);
         Primitive p;
         p.kind = Primitive::Kind::Rewrite;
         p.level = level;
@@ -97,6 +110,9 @@ public:
     void noteInsert(std::uint16_t level, std::uint32_t row, std::uint32_t count) {
         const Level* lv = m_scene.levelAt(level);
         if (!lv || count == 0) return;
+        if (row >= lv->sheet.size()) return;
+        count = std::min<std::uint32_t>(
+            count, static_cast<std::uint32_t>(lv->sheet.size() - row));
         Primitive p;
         p.kind = Primitive::Kind::Insert;
         p.level = level;
@@ -109,6 +125,9 @@ public:
     void noteRemove(std::uint16_t level, std::uint32_t row, std::uint32_t count) {
         const Level* lv = m_scene.levelAt(level);
         if (!lv || count == 0) return;
+        if (row >= lv->sheet.size()) return;
+        count = std::min<std::uint32_t>(
+            count, static_cast<std::uint32_t>(lv->sheet.size() - row));
         Primitive p;
         p.kind = Primitive::Kind::Remove;
         p.level = level;
@@ -133,6 +152,17 @@ public:
         p.kind = Primitive::Kind::DrawingsRemoved;
         p.level = level;
         p.drawings = std::move(drawings);
+        m_primitives.push_back(std::move(p));
+    }
+
+    void noteDrawingRenamed(std::uint16_t level, DrawingId drawing,
+                            std::string before, std::string after) {
+        Primitive p;
+        p.kind = Primitive::Kind::DrawingRenamed;
+        p.level = level;
+        p.drawingId = drawing;
+        p.nameBefore = std::move(before);
+        p.nameAfter = std::move(after);
         m_primitives.push_back(std::move(p));
     }
 

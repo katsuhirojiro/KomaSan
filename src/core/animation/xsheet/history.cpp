@@ -97,6 +97,12 @@ void UndoStack::applyForward(Scene& scene, const Command& command) {
         case Primitive::Kind::LevelMoved:
             scene.moveLevel(p.level, p.toIndex);
             break;
+        case Primitive::Kind::DrawingRenamed: {
+            Level* level = scene.levelAt(p.level);
+            if (!level) break;
+            level->setDrawingName(p.drawingId, p.nameAfter);
+            break;
+        }
         }
     }
 }
@@ -162,6 +168,12 @@ void UndoStack::applyBackward(Scene& scene, const Command& command) {
         case Primitive::Kind::LevelMoved:
             scene.moveLevel(p.toIndex, p.level);
             break;
+        case Primitive::Kind::DrawingRenamed: {
+            Level* level = scene.levelAt(p.level);
+            if (!level) break;
+            level->setDrawingName(p.drawingId, p.nameBefore);
+            break;
+        }
         }
     }
 }

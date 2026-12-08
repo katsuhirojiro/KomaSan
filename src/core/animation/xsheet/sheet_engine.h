@@ -22,6 +22,10 @@ namespace koma::anim {
 
 class SheetEngine {
 public:
+    //! Undo depth (edits older than this are dropped). Exposed so tests can
+    //! assert eviction behaviour without duplicating the constant.
+    static constexpr std::size_t kHistoryLimitForTests =
+        hist::UndoStack::kDefaultLimit;
     SheetEngine() = default;
     explicit SheetEngine(int levelCount);
 
@@ -59,6 +63,8 @@ public:
     ChangeSet setCell(int level, int row, Exposure exposure);
     ChangeSet insertFrames(int level, int row, int count);
     ChangeSet removeFrames(int level, int row, int count);
+    ChangeSet moveCells(int fromLevel, int fromRow, int rows, int toLevel,
+                        int toRow, bool insert);
     ChangeSet copySelection();
     ChangeSet pasteAt(int level, int row, PasteMode mode);
     ChangeSet undoableClearSelection();

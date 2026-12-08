@@ -18,10 +18,46 @@ int Level::lastDrawnRow() const {
     return -1;
 }
 
+std::string displayName(const Drawing& drawing, const std::string& override_) {
+    return override_.empty() ? drawing.number.str() : override_;
+}
+
+std::size_t Level::drawingIndex(DrawingId id) const {
+    const auto it = std::lower_bound(drawingIds.begin(), drawingIds.end(), id);
+    if (it == drawingIds.end() || *it != id) return drawings.size();
+    return static_cast<std::size_t>(it - drawingIds.begin());
+}
+
 const Drawing* Level::findDrawing(DrawingId id) const {
-    auto it = drawingIndex.find(id);
-    if (it == drawingIndex.end()) return nullptr;
-    return &drawings[it->second];
+    const std::size_t index = drawingIndex(id);
+    return index == drawings.size() ? nullptr : &drawings[index];
+}
+
+const Drawing* Level::findDrawingNear(DrawingId id, std::size_t& hint) const {
+    if (drawings.empty()) return nullptr;
+    if (hint >= drawings.size()) hint = 0;
+
+    if (drawingIds[hint] == id) return &drawings[hint];
+
+    std::size_t lo = 0;
+    std::size_t hi = drawingIds.size();
+    if (drawingIds[hint] < id) {
+        // Gallop forward, then binary search the bracket.
+        std::size_t step = 1;
+        std::size_t start = hint;
+        while (start + step < drawingIds.size() && drawingIds[start + step] < id)
+            step <<= 1;
+        lo = start;
+        hi = std::min(drawingIds.size(), start + step + 1);
+    } else {
+        hi = hint + 1;
+    }
+
+    const auto it = std::lower_bound(drawingIds.begin() + static_cast<std::ptrdiff_t>(lo),
+                                     drawingIds.begin() + static_cast<std::ptrdiff_t>(hi), id);
+    if (it == drawingIds.end() || *it != id) return nullptr;
+    hint = static_cast<std::size_t>(it - drawingIds.begin());
+    return &drawings[hint];
 }
 
 const Drawing* Level::findDrawingByNumber(const DrawingNumber& number) const {
@@ -31,19 +67,36 @@ const Drawing* Level::findDrawingByNumber(const DrawingNumber& number) const {
 }
 
 void Level::addDrawing(Drawing drawing) {
-    drawingIndex.emplace(drawing.id, static_cast<std::uint32_t>(drawings.size()));
-    drawings.push_back(std::move(drawing));
+    const auto at = std::upper_bound(drawingIds.begin(), drawingIds.end(), drawing.id);
+    const auto offset = at - drawingIds.begin();
+    drawingIds.insert(at, drawing.id);
+    drawings.insert(drawings.begin() + offset, std::move(drawing));
+}
+
+void Level::setDrawingName(DrawingId id, std::string name) {
+    if (name.empty())
+        drawingNames.erase(id);
+    else
+        drawingNames[id] = std::move(name);
+}
+
+std::string Level::drawingName(DrawingId id) const {
+    const auto it = drawingNames.find(id);
+    return it == drawingNames.end() ? std::string{} : it->second;
+}
+
+std::string Level::displayNameOf(DrawingId id) const {
+    if (const Drawing* drawing = findDrawing(id)) return displayName(*drawing, drawingName(id));
+    return {};
 }
 
 bool Level::removeDrawing(DrawingId id) {
-    auto it = drawingIndex.find(id);
-    if (it == drawingIndex.end()) return false;
-    std::uint32_t index = it->second;
-    drawings.erase(drawings.begin() + index);
-    drawingIndex.erase(it);
-    // Reindex the tail. Drawing counts are small compared to cell counts.
-    for (std::uint32_t i = index; i < drawings.size(); ++i)
-        drawingIndex[drawings[i].id] = i;
+    const auto it = std::lower_bound(drawingIds.begin(), drawingIds.end(), id);
+    if (it == drawingIds.end() || *it != id) return false;
+    const auto offset = it - drawingIds.begin();
+    drawingIds.erase(it);
+    drawings.erase(drawings.begin() + offset);
+    drawingNames.erase(id);
     return true;
 }
 
@@ -126,6 +179,7 @@ ValidationResult validate(const Scene& scene) {
                         "' is reserved and not implemented in v1");
         }
 
+        std::size_t hint = 0;
         for (std::size_t row = 0; row < level.sheet.size(); ++row) {
             const Exposure& cell = level.sheet[row];
             if (!cell.valid()) {
@@ -145,11 +199,26 @@ ValidationResult validate(const Scene& scene) {
                 result.fail("level " + std::to_string(index) + " row " +
                             std::to_string(row) + ": reserved level kind");
             }
-            if (level.findDrawing(cell.drawing) == nullptr) {
+            if (level.findDrawingNear(cell.drawing, hint) == nullptr) {
                 result.fail("level " + std::to_string(index) + " row " +
                             std::to_string(row) +
                             ": exposure references missing drawing " +
                             std::to_string(cell.drawing));
+            }
+        }
+
+        // The registry is sorted by id, ids are unique and the parallel id
+        // array agrees (findDrawing relies on all three).
+        if (level.drawingIds.size() != level.drawings.size()) {
+            result.fail("level " + std::to_string(index) +
+                        ": drawing id index is out of step with the registry");
+        }
+        for (std::size_t i = 1; i < level.drawings.size(); ++i) {
+            if (level.drawings[i - 1].id >= level.drawings[i].id) {
+                result.fail("level " + std::to_string(index) +
+                            ": drawing registry is not sorted by id at " +
+                            std::to_string(i));
+                break;
             }
         }
 

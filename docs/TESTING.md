@@ -5,12 +5,17 @@
 The repository now contains the Qt-free X-sheet core
 (`src/core/animation/xsheet/`) and one executable unit suite
 (`tests/unit/xsheet_engine_test.cpp`). It was built and run on the development
-host on 2026-12-08: **13 851 assertions, 0 failures**, also clean under
-ASan+UBSan. Details: [`architecture/16`](./architecture/16-verification.md) §10.
+host on 2026-12-08: **15 437 assertions, 0 failures**, also clean under
+ASan+UBSan (including a 1 500-operation adversarial sequence with save/reopen
+checkpoints). Details: [`architecture/16`](./architecture/16-verification.md) §10.
 
-Everything else is still unqualified: no application code, no Qt, no Android
-build, no benchmark harness, no serialiser round-trip, no parity run. The gates
-below remain **not started**.
+The Qt Quick interface is **not built**: this environment has no Qt development
+installation (no headers, no CMake packages, no `moc`; the PySide6 wheel ships
+runtime libraries only). The view contract it will consume, the drag-move
+operation and the headless interaction tests exist — see
+[`architecture/17`](./architecture/17-xsheet-interface.md) §7. Still unqualified:
+no Qt or Android build, no device run, no `.koma` container, no parity run. The
+gates below remain **not started**.
 
 Any claim of Android drawing quality, latency or stability remains
 **unqualified** until the device gates below are executed and recorded with
@@ -22,7 +27,7 @@ evidence (device, build id, date, logs).
 
 | Layer | Framework | Runs on | Covers |
 |---|---|---|---|
-| Core unit | Catch2 (no Qt linked) | host | model invariants, stroke reconstruction, stabilisation, spacing, exposure semantics, undo/redo, format round-trip, migration |
+| Core unit | in-house assertions (no Qt linked) | host | model invariants, stroke reconstruction, stabilisation, spacing, exposure semantics, undo/redo, format round-trip, migration |
 | Render golden-image | in-house harness, headless QRhi | host CI | tile indexing, dirty regions, blending, eraser, onion-skin tints, determinism between CPU raster and GPU preview |
 | Integration | Qt Test + QML harness | host headless | new project → pages → draw → save → reopen → recover; page manager operations; X-sheet edits; playback evaluation through controllers |
 | Performance | `tools/bench` stroke replay | reference device + host sanity | G2 budgets (latency, frame rate, uploads, memory, page switch, playback) |

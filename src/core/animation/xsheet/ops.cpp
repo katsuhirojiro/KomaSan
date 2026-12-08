@@ -490,6 +490,170 @@ ChangeSet decreaseStep(Scene& scene, hist::Txn& txn, CellRange range) {
     return changes;
 }
 
+ChangeSet moveCells(Scene& scene, hist::Txn& txn, int fromLevel, int fromRow,
+                    int rows, int toLevel, int toRow, bool insert) {
+    ChangeSet changes;
+    if (rows <= 0) return changes;
+    if (fromLevel < 0 || toLevel < 0) return changes;
+    if (fromLevel >= levelCount(scene) || toLevel >= levelCount(scene)) return changes;
+    if (isLocked(scene, fromLevel) || isLocked(scene, toLevel)) return changes;
+    if (fromRow < 0 || toRow < 0) return changes;
+
+    const int sourceRows = rowsOf(scene, fromLevel);
+    const int begin = clampInt(fromRow, 0, sourceRows);
+    const int count = std::min(rows, sourceRows - begin);
+    if (count <= 0) return changes;
+
+    Level* source = scene.levelAt(fromLevel);
+    RowSpan block = snapshot(*source, begin, count);
+    if (std::all_of(block.begin(), block.end(),
+                    [](const Exposure& cell) { return cell.empty(); }))
+        return changes;  // dragging blanks is a no-op, not an edit
+
+    if (fromLevel == toLevel) {
+        // One span replacement covers lift, shift, insert and overwrite, so a
+        // single undo primitive reverses the whole drag.
+        Level* level = source;
+        const int total = level->rowCount();
+        const bool insertMove = insert && (toRow < begin || toRow > begin);
+        int destination = clampInt(toRow, 0, total);
+
+        RowSpan moved;
+        int spanBegin = std::min(begin, destination);
+        int spanEnd = std::max(begin + count, destination + count);
+        if (insertMove) spanEnd = std::max(begin + count, destination + count);
+        spanEnd = std::min(spanEnd, total);
+
+        RowSpan before(level->sheet.begin() + spanBegin,
+                       level->sheet.begin() + spanEnd);
+        RowSpan region = before;
+
+        if (insertMove) {
+            // Lift the block, then re-insert it at the destination.
+            region.erase(region.begin() + (begin - spanBegin),
+                         region.begin() + (begin - spanBegin) + count);
+            int insertAt = destination - spanBegin;
+            if (destination > begin) insertAt -= count;
+            insertAt = clampInt(insertAt, 0, static_cast<int>(region.size()));
+            region.insert(region.begin() + insertAt, block.begin(), block.end());
+        } else {
+            // Overwrite: the sheet keeps its length; the destination receives
+            // the block and the source is blanked except where they overlap.
+            const int destOffset = destination - spanBegin;
+            for (int i = 0; i < count; ++i) {
+                const int target = destOffset + i;
+                if (target >= 0 && target < static_cast<int>(region.size()))
+                    region[static_cast<std::size_t>(target)] =
+                        block[static_cast<std::size_t>(i)];
+            }
+            const int sourceOffset = begin - spanBegin;
+            for (int i = 0; i < count; ++i) {
+                const int index = sourceOffset + i;
+                if (index < 0 || index >= static_cast<int>(region.size())) continue;
+                if (index >= destOffset && index < destOffset + count) continue;
+                region[static_cast<std::size_t>(index)] = Exposure::blank();
+            }
+        }
+
+        if (region == before) return changes;
+        commitSpan(scene, txn, fromLevel, spanBegin, std::move(before),
+                   std::move(region));
+        changes.addCells(static_cast<std::uint16_t>(fromLevel),
+                         static_cast<std::uint32_t>(spanBegin),
+                         static_cast<std::uint32_t>(spanEnd - 1));
+        return changes;
+    }
+
+    // Cross-level move: re-point every exposure at the target column, creating
+    // one drawing per distinct source drawing (never one per cell).
+    Level* target = scene.levelAt(toLevel);
+    if (target->kind != LevelKind::Drawing || source->kind != LevelKind::Drawing)
+        return changes;
+
+    const int targetRows = target->rowCount();
+    const int at = clampInt(toRow, 0, targetRows);
+
+    std::unordered_map<DrawingId, DrawingId> copies;
+    std::vector<Drawing> created;
+    RowSpan moved;
+    moved.reserve(static_cast<std::size_t>(count));
+    int nextNumber = target->maxDrawingNumber();
+    for (const Exposure& cell : block) {
+        if (cell.empty()) {
+            moved.push_back(Exposure::blank());
+            continue;
+        }
+        auto found = copies.find(cell.drawing);
+        DrawingId id = 0;
+        if (found != copies.end()) {
+            id = found->second;
+        } else {
+            Drawing copy;
+            copy.id = scene.allocateDrawingId();
+            copy.number.value = ++nextNumber;
+            const Drawing* original = source->findDrawing(cell.drawing);
+            if (original) copy.number.suffix = original->number.suffix;
+            id = copy.id;
+            copies.emplace(cell.drawing, id);
+            created.push_back(std::move(copy));
+        }
+        moved.push_back(Exposure::ref(static_cast<std::uint16_t>(toLevel), id));
+    }
+
+    txn.noteDrawingsAdded(static_cast<std::uint16_t>(toLevel), created);
+    for (const Drawing& drawing : created) target->addDrawing(drawing);
+
+    // Target: insert or overwrite.
+    const int existing = std::min(count, std::max(0, targetRows - at));
+    if (insert) {
+        RowSpan before(target->sheet.begin() + at, target->sheet.end());
+        RowSpan after = moved;
+        after.insert(after.end(), before.begin(), before.end());
+        target->sheet.erase(target->sheet.begin() + at, target->sheet.end());
+        target->sheet.insert(target->sheet.end(), after.begin(), after.end());
+        txn.noteReplaceSpan(static_cast<std::uint16_t>(toLevel),
+                            static_cast<std::uint32_t>(at), before, after);
+        changes.addInsert(static_cast<std::uint16_t>(toLevel),
+                          static_cast<std::uint32_t>(at),
+                          static_cast<std::uint32_t>(at + count - 1));
+        changes.addLength();
+    } else {
+        if (existing > 0) {
+            RowSpan before(target->sheet.begin() + at,
+                           target->sheet.begin() + at + existing);
+            RowSpan after(moved.begin(), moved.begin() + existing);
+            std::copy(after.begin(), after.end(), target->sheet.begin() + at);
+            txn.noteRewrite(static_cast<std::uint16_t>(toLevel),
+                            static_cast<std::uint32_t>(at), std::move(before));
+            changes.addCells(static_cast<std::uint16_t>(toLevel),
+                             static_cast<std::uint32_t>(at),
+                             static_cast<std::uint32_t>(at + existing - 1));
+        }
+        if (count > existing) {
+            RowSpan tail(moved.begin() + existing, moved.end());
+            target->sheet.insert(target->sheet.end(), tail.begin(), tail.end());
+            txn.noteInsert(static_cast<std::uint16_t>(toLevel),
+                           static_cast<std::uint32_t>(at + existing),
+                           static_cast<std::uint32_t>(tail.size()));
+            changes.addInsert(static_cast<std::uint16_t>(toLevel),
+                              static_cast<std::uint32_t>(at + existing),
+                              static_cast<std::uint32_t>(at + count - 1));
+            changes.addLength();
+        }
+    }
+
+    // Source: cleared in place (recorded after the target writes, so undo
+    // restores the source cells before touching the target).
+    RowSpan sourceBefore = snapshot(*source, begin, count);
+    RowSpan cleared(static_cast<std::size_t>(count), Exposure::blank());
+    commitSpan(scene, txn, fromLevel, begin, std::move(sourceBefore),
+               std::move(cleared));
+    changes.addCells(static_cast<std::uint16_t>(fromLevel),
+                     static_cast<std::uint32_t>(begin),
+                     static_cast<std::uint32_t>(begin + count - 1));
+    return changes;
+}
+
 // --------------------------------------------------------------- hold edits
 
 ChangeSet extendHold(Scene& scene, hist::Txn& txn, int level, int rowBegin,
@@ -795,7 +959,6 @@ ChangeSet createBlankDrawing(Scene& scene, hist::Txn& txn, int level, int row) {
     Drawing drawing;
     drawing.id = scene.allocateDrawingId();
     drawing.number.value = lv->maxDrawingNumber() + 1;
-    drawing.name = "Drawing " + drawing.number.str();
 
     txn.noteDrawingsAdded(static_cast<std::uint16_t>(level), {drawing});
     lv->addDrawing(drawing);
@@ -808,13 +971,14 @@ ChangeSet createBlankDrawing(Scene& scene, hist::Txn& txn, int level, int row) {
 
 ChangeSet renameDrawing(Scene& scene, hist::Txn& txn, int level,
                         DrawingId drawing, std::string name) {
-    (void)txn;  // metadata rename is not part of exposure undo (documented)
     ChangeSet changes;
     Level* lv = scene.levelAt(level);
-    if (!lv) return changes;
-    auto it = lv->drawingIndex.find(drawing);
-    if (it == lv->drawingIndex.end()) return changes;
-    lv->drawings[it->second].name = std::move(name);
+    if (!lv || lv->locked) return changes;
+    if (!lv->findDrawing(drawing)) return changes;
+    const std::string before = lv->drawingName(drawing);
+    if (before == name) return changes;
+    txn.noteDrawingRenamed(static_cast<std::uint16_t>(level), drawing, before, name);
+    lv->setDrawingName(drawing, std::move(name));
     changes.addMetadata(static_cast<std::uint16_t>(level));
     return changes;
 }

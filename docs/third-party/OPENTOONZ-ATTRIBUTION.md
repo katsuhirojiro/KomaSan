@@ -51,7 +51,8 @@ than copied. This is the mechanism that satisfies obligation 1 in practice.
 | 10 | `toonz/sources/toonz/cellselection.cpp` | 4 006 | undo *strategies* per operation (what must be recorded to reverse it) | `src/core/animation/xsheet/history.{h,cpp}` (`hist::Txn`, `UndoStack`) | adapted (strategies, not code) |
 | 11 | `toonz/sources/toonzlib/onionskinmask.cpp`, `include/toonz/onionskinmask.h` | 332 + 192 | fade curve constants (0.35–0.95 by thickness 0–100), offset semantics | `src/core/animation/xsheet/onion_skin.{h,cpp}` | offset semantics ported; fade curve **not yet implemented** |
 | 12 | `toonz/sources/include/tfilepath.h` (`TFrameId`) | 340 | drawing-number concept (number + optional letter), comparison/ordering | `types.h` (`DrawingNumber`, `std::string` suffix) | adapted |
-| 13 | `toonz/sources/toonzlib/txshlevelcolumn.cpp` | 375 | column cell access patterns (`setCell`, `insertCell`, `removeCell`, `searchCell`) | `model.h` (`Level` sheet + `drawingIndex`) | reference only |
+| 13 | `toonz/sources/toonzlib/txshlevelcolumn.cpp` | 375 | column cell access patterns (`setCell`, `insertCell`, `removeCell`, `searchCell`) | `model.h` (`Level` sheet + sorted registry) | reference only |
+| 14 | `toonz/sources/toonz/xsheetdragtool.cpp` | 2 066 | drag semantics: lift-and-insert vs overwrite, hold extension from the last frame | `ops.cpp` (`moveCells`, `extendHold`) | reference only (semantics studied, no code taken) |
 
 **Not used, for the record:** `xsheetviewer.*`, `xshcellviewer.*`,
 `xshcolumnviewer.*`, `xshrowviewer.*`, `xshnoteviewer.*`, `xsheetdragtool.*`,

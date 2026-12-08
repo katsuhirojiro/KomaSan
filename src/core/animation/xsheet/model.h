@@ -20,11 +20,19 @@ namespace koma::anim {
 
 //! Artwork identity. Artwork itself lives outside the X-sheet engine (koma-doc);
 //! the sheet only needs a stable id and a display number.
+//!
+//! Deliberately has **no name member**: measured on a 480 000-drawing document,
+//! a `std::string` per drawing was 15 MB of the registry for a value that is
+//! almost always derived from the number (docs 14 §8a finding 4). Explicit
+//! renames live in `Level::drawingNames`, which stays empty for normal use.
 struct Drawing {
     DrawingId id = 0;
     DrawingNumber number{};
-    std::string name;
 };
+
+//! Name to show for a drawing: the explicit rename if there is one, otherwise
+//! the drawing number string ("1", "1a", ...).
+std::string displayName(const Drawing& drawing, const std::string& override_ = {});
 
 //! One column of the X-sheet.
 struct Level {
@@ -36,8 +44,16 @@ struct Level {
     float opacity = 1.0f;
 
     std::vector<Exposure> sheet;               //!< row-indexed, 8 bytes per row
-    std::vector<Drawing> drawings;             //!< registry, id-stable
-    std::unordered_map<DrawingId, std::uint32_t> drawingIndex;
+    //! Registry, **sorted by id**, so `findDrawing` is a branch-friendly binary
+    //! search instead of a hash map (measured: the map cost ~40 B per drawing
+    //! and dominated lookup cache misses; docs 14 §8a).
+    std::vector<Drawing> drawings;
+    //! Ids in the same order as `drawings`. Searching 4-byte keys keeps the
+    //! binary search inside ~20 KB per column instead of touching a 48-byte
+    //! `Drawing` per step (measured: 760 ns -> see docs 14 §8a).
+    std::vector<DrawingId> drawingIds;
+    //! Explicit renames only (sparse: usually empty).
+    std::unordered_map<DrawingId, std::string> drawingNames;
 
     int rowCount() const { return static_cast<int>(sheet.size()); }
 
@@ -52,9 +68,21 @@ struct Level {
     const Drawing* findDrawing(DrawingId id) const;
     const Drawing* findDrawingByNumber(const DrawingNumber& number) const;
 
-    //! Register a drawing. The caller owns identity allocation.
+    //! Lookup with a caller-held hint, for scans whose ids are mostly ascending
+    //! (validation, playback of a column). O(1) amortised on that pattern.
+    const Drawing* findDrawingNear(DrawingId id, std::size_t& hint) const;
+    //! Index of `id`, or `drawings.size()` when absent.
+    std::size_t drawingIndex(DrawingId id) const;
+
+    //! Register a drawing, keeping the registry sorted by id. The caller owns
+    //! identity allocation.
     void addDrawing(Drawing drawing);
     bool removeDrawing(DrawingId id);
+
+    //! Explicit name override; an empty string removes it.
+    void setDrawingName(DrawingId id, std::string name);
+    std::string drawingName(DrawingId id) const;
+    std::string displayNameOf(DrawingId id) const;
 
     //! Highest drawing number in use (drives the next blank drawing number).
     int maxDrawingNumber() const;
