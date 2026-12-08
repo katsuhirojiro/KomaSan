@@ -127,9 +127,13 @@ void CanvasItem::paint(QPainter* painter) {
     painter->setPen(QPen(QColor(120, 125, 135), 0.0));  // cosmetic: one screen pixel
     painter->drawRect(page);
 
-    // The clip, expressed in canvas coordinates: a stroke that dirtied four
-    // tiles paints four tiles even if the page holds thousands.
-    const QRectF clip = painter->clipBoundingRect();
+    // What is on screen, in canvas coordinates, from the camera - not from
+    // QPainter::clipBoundingRect(), which reports the clip in device pixels and
+    // so cannot be compared with canvas rectangles (asking it for a clip gave an
+    // empty rectangle and the item silently drew nothing).
+    const koma::doc::Rect visibleBounds = camera.visibleCanvasBounds();
+    const QRectF clip(visibleBounds.x, visibleBounds.y, visibleBounds.width,
+                      visibleBounds.height);
     if (m_trace) {
         qInfo("paint: clip=(%.1f,%.1f %.1fx%.1f) transform zoom=%.3f rot=%.1f centre=(%.1f,%.1f)",
               clip.x(), clip.y(), clip.width(), clip.height(), camera.zoom, camera.rotationDeg,
