@@ -44,6 +44,10 @@ FocusScope {
     //! Pointer-path diagnostics: a drag that never reaches `onReleased` must be
     //! visible in tests instead of looking like a silently ignored gesture.
     property int pressCount: 0
+    property int followCount: 0
+    property int followRowsInView: 0
+    property int followLastFirstRow: -1
+    property int followTargetRow: -1
     property int moveCount: 0
     property int releaseCount: 0
 
@@ -147,7 +151,9 @@ FocusScope {
         // Measure the window from the flickable itself: `visibleRows` is a
         // binding that lags behind the first layout pass, and using a stale
         // value scrolls past the end of the sheet.
+        root.followCount++
         let rowsInView = Math.max(1, Math.ceil(flick.height / root.rowHeight))
+        root.followRowsInView = rowsInView
         if (frame >= root.firstRow && frame < root.firstRow + rowsInView)
             return
         // Centre the frame, but never scroll past the last full window: the
@@ -155,8 +161,10 @@ FocusScope {
         let lastFirstRow = Math.min(
             Math.max(0, root.sheet.rowCount - rowsInView),
             Math.max(0, Math.floor((flick.contentHeight - flick.height) / root.rowHeight)))
+        root.followLastFirstRow = lastFirstRow
         let targetRow = Math.min(Math.max(0, frame - Math.floor(rowsInView / 2)),
                                  lastFirstRow)
+        root.followTargetRow = targetRow
         let target = targetRow * root.rowHeight
         if (Math.abs(target - flick.contentY) < 1)
             root.setFirstRow(targetRow)

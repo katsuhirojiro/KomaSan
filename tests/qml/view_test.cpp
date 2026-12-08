@@ -27,18 +27,6 @@ QPoint cellCentre(int row, int level) {
                   kToolbar + row * kRowHeight + kRowHeight / 2);
 }
 
-//! Inject a real pointer event into the quick window: QTest::mouseMove sends a
-//! button-less move, which the delivery agent treats as hover, so a cell drag
-//! needs an explicit pressed-button move to reach the MouseArea.
-void sendMouse(QQuickView& view, QEvent::Type type, const QPoint& pos,
-               Qt::MouseButton button, Qt::MouseButtons buttons) {
-    QMouseEvent event(type, QPointF(pos), QPointF(pos), QPointF(view.mapToGlobal(pos)),
-                      button, buttons, Qt::NoModifier,
-                      QPointingDevice::primaryPointingDevice());
-    QCoreApplication::sendEvent(&view, &event);
-    QCoreApplication::processEvents();
-}
-
 void pump(QQuickView& view, int ms = 50) {
     QTest::qWait(ms);
     QCoreApplication::processEvents();
@@ -120,7 +108,7 @@ void ViewTest::dragMovesExposure() {
     const QPoint to = cellCentre(4, 0);
     QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, from);
     pump(view, 40);
-    sendMouse(view, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    QTest::mouseMove(&view, to, 60);
     pump(view, 60);
     const QString dragState =
         QStringLiteral("press=%1 move=%2 release=%3 dragActive=%4 selection=%5x%6@%7,%8")
@@ -132,13 +120,11 @@ void ViewTest::dragMovesExposure() {
             .arg(controller.selection().value(QStringLiteral("height")).toInt())
             .arg(controller.selection().value(QStringLiteral("row")).toInt())
             .arg(controller.selection().value(QStringLiteral("level")).toInt());
-    qInfo("drag: %s", qPrintable(dragState));
+    qInfo("drag before release: %s", qPrintable(dragState));
     QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
-    pump(view, 100);
+    pump(view, 120);
 
     // Overwrite drag keeps the row count and clears the source cell.
-    qInfo("drag: selection row %d height %d", controller.selection().value(QStringLiteral("row")).toInt(),
-          controller.selection().value(QStringLiteral("height")).toInt());
     QCOMPARE(controller.rowCount(), 20);
     const QVariantList source = controller.cells(0, 1, 0, 1, 0, 0);
     QVERIFY(!source.isEmpty());
@@ -175,11 +161,16 @@ void ViewTest::playheadScrollsViewport() {
     auto* flick = view.rootObject()->findChild<QObject*>(QStringLiteral("flick"));
     QVERIFY(flick);
     qInfo("playhead follow: document %d rows, window %d rows from %d "
-          "(contentY %.0f contentHeight %.0f height %.0f visibleRows %d)",
+          "(contentY %.0f contentHeight %.0f height %.0f visibleRows %d; "
+          "follows %d rowsInView %d lastFirstRow %d targetRow %d)",
           controller.rowCount(), windowRows, firstRow,
           flick->property("contentY").toDouble(), flick->property("contentHeight").toDouble(),
           flick->property("height").toDouble(),
-          view.rootObject()->property("visibleRows").toInt());
+          view.rootObject()->property("visibleRows").toInt(),
+          view.rootObject()->property("followCount").toInt(),
+          view.rootObject()->property("followRowsInView").toInt(),
+          view.rootObject()->property("followLastFirstRow").toInt(),
+          view.rootObject()->property("followTargetRow").toInt());
     const QString windowState =
         QStringLiteral("firstRow=%1 windowRows=%2 documentRows=%3 contentY=%4")
             .arg(firstRow)
