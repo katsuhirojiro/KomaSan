@@ -200,27 +200,10 @@ jobs:
           rc=${PIPESTATUS[0]}
           echo "::notice::canvas_ui_test exit $rc"
           if [ $rc -ne 0 ]; then
-            grep -nE "FAIL!|Received signal|Loc:|Actual|Expected|PASS|QINFO|Totals|QWARN|QFATAL" /tmp/canvas-ui.log \
-              | tail -30 | cut -c1-240 | sed 's/^/::error::  /'
+            # The tail, verbatim: a QVERIFY2 message is the only place a pixel
+            # count, a page box or a stroke position is ever printed.
+            tail -45 /tmp/canvas-ui.log | cut -c1-300 | sed 's/^/::error::  /'
           fi
-          exit 0
-
-      # A segfault in the render path needs a stack, not a guess.
-      - name: Canvas window test under gdb
-        if: always()
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        continue-on-error: true
-        run: |
-          set +e
-          command -v gdb >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq gdb)
-          timeout 300 gdb -batch -ex run -ex "bt 15" -ex "thread apply all bt 6" \
-            --args ./build/tests/qml/canvas_ui_test dragDrawsIntoTheDocument \
-            > /tmp/gdb.log 2>&1
-          echo "::notice::gdb finished"
-          grep -nE "^#[0-9]+|SIGSEGV|Thread [0-9]+|Program received|QFATAL|QINFO" /tmp/gdb.log \
-            | head -60 | cut -c1-240 | sed 's/^/::error::  /'
           exit 0
 
       - name: Test log
