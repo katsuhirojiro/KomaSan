@@ -150,13 +150,11 @@ jobs:
               section = log.split(f"Test: {name}", 1)
               body = section[1] if len(section) > 1 else log
               # One annotation per failing test: the whole section, trimmed.
-              interesting = [l.strip() for l in body.splitlines()
-                             if re.search(r'FAIL!|Received signal|Totals|QINFO|QDEBUG|QWARN|QFATAL|Loc:|Actual|Expected|SKIP', l)]
-              if not interesting:
-                  # A crash can be silent; then the tail of the section is the
-                  # only evidence there is.
-                  interesting = [l.strip() for l in body.splitlines() if l.strip()][-25:]
-              for line in interesting[:40]:
+              # Verbatim from the start of the section: the first FAIL! line is
+              # the one that names the assertion and its message, and a filtered
+              # list kept losing it.
+              head = [l.strip() for l in body.splitlines() if l.strip()][:26]
+              for line in head:
                   print(f"::error::  {line[:300]}")
           sys.exit(1)
           PYEOF

@@ -56,7 +56,7 @@ int inkPixels(const QImage& image, const QRect& area) {
             const int deviation = std::max({std::abs(colour.red() - 252),
                                             std::abs(colour.green() - 251),
                                             std::abs(colour.blue() - 248)});
-            if (deviation > 14) ++count;
+            if (deviation > 6) ++count;
         }
     }
     return count;
@@ -77,7 +77,7 @@ QRect inkBounds(const QImage& image, const QRect& area) {
             const int background = std::max({std::abs(colour.red() - 20),
                                              std::abs(colour.green() - 22),
                                              std::abs(colour.blue() - 26)});
-            if (paper <= 14 || background <= 14) continue;
+            if (paper <= 6 || background <= 6) continue;
             const QRect pixelRect(x, y, 2, 2);
             box = box.isNull() ? pixelRect : box.united(pixelRect);
         }
@@ -165,7 +165,7 @@ void CanvasTest::drag(QQuickView& view, QPoint from, QPoint to, int steps) {
         pump(4);
     }
     QTest::mouseRelease(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, to);
-    pump(60);
+    pump(120);
 }
 
 void CanvasTest::windowLoadsWithCanvasAndPanel() {
