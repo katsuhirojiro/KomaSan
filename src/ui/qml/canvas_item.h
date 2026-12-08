@@ -63,6 +63,7 @@ private:
 
     CanvasController* m_controller = nullptr;
     int m_tilesDrawn = 0;
+    bool m_trace = false;  //!< KOMA_CANVAS_TRACE=1 prints what each paint draws
     double m_lastPaintMs = 0.0;
 };
 

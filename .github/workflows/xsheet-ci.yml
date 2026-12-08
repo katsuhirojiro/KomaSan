@@ -193,6 +193,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
+          KOMA_CANVAS_TRACE: "1"
         continue-on-error: true
         run: |
           set +e

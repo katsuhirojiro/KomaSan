@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "canvas_controller.h"
 
+#include <QDebug>
+
 #include "doc/koma_file.h"
 #include "doc/layer_ops.h"
 
@@ -726,6 +728,11 @@ bool CanvasController::endStroke() {
     m_stroke.reset();
     m_recorder.reset();
     const QRect repaint = repaintRectFor(dirty);
+    if (qEnvironmentVariableIsSet("KOMA_CANVAS_TRACE")) {
+        qInfo("endStroke: stroke area (%d,%d %dx%d) repaint (%d,%d %dx%d)", dirty.x, dirty.y,
+              dirty.width, dirty.height, repaint.x(), repaint.y(), repaint.width(),
+              repaint.height());
+    }
     lock.unlock();
     if (!repaint.isEmpty()) emit canvasDirty(repaint);
     emit historyChanged();

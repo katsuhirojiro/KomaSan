@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "canvas_item.h"
 
+#include <QDebug>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPainter>
@@ -17,6 +18,7 @@ CanvasItem::CanvasItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
     setOpaquePainting(false);
     setFillColor(Qt::transparent);
     setPerformanceHint(QQuickPaintedItem::FastFBOResizing, false);
+    m_trace = qEnvironmentVariableIsSet("KOMA_CANVAS_TRACE");
 }
 
 CanvasItem::~CanvasItem() = default;
@@ -120,6 +122,11 @@ void CanvasItem::paint(QPainter* painter) {
     // The clip, expressed in canvas coordinates: a stroke that dirtied four
     // tiles paints four tiles even if the page holds thousands.
     const QRectF clip = painter->clipBoundingRect();
+    if (m_trace) {
+        qInfo("paint: clip=(%.1f,%.1f %.1fx%.1f) transform zoom=%.3f rot=%.1f centre=(%.1f,%.1f)",
+              clip.x(), clip.y(), clip.width(), clip.height(), camera.zoom, camera.rotationDeg,
+              camera.centre.x, camera.centre.y);
+    }
 
     // The tiles come from the composited cache; this pass only uploads and draws.
     m_controller->forEachRenderTile(
@@ -135,6 +142,13 @@ void CanvasItem::paint(QPainter* painter) {
             const QImage image(pixels.data(), 64, 64, 64 * 4, QImage::Format_RGBA8888);
             painter->drawImage(tileRect, image);
             ++m_tilesDrawn;
+            if (m_trace) {
+                std::size_t opaque = 0;
+                for (std::size_t i = 3; i < pixels.size(); i += 4) {
+                    if (pixels[i] != 0) ++opaque;
+                }
+                qInfo("paint tile (%d,%d) opaque=%zu", coord.x, coord.y, opaque);
+            }
         });
 
     m_lastPaintMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
