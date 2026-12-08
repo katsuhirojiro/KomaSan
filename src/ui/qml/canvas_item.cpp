@@ -142,9 +142,13 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
                     entry.node = new QSGSimpleTextureNode();
                     root->appendChildNode(entry.node);
                 }
+                // Ownership stays here (setOwnsTexture(false), the default) and
+                // the replaced texture is released with deleteLater(): the frame
+                // that was just submitted may still reference it, and deleting a
+                // QSGTexture out from under the renderer is a crash, not a leak.
                 QSGTexture* previous = entry.node->texture();
                 entry.node->setTexture(texture);
-                if (previous) delete previous;  // the node no longer uses it
+                if (previous && previous != texture) previous->deleteLater();
                 entry.node->setFiltering(QSGTexture::Linear);
                 entry.revision = revision;
             }
@@ -167,7 +171,7 @@ QSGNode* CanvasItem::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it) {
         if (!it.value().seen) {
             root->removeChildNode(it.value().node);
-            if (it.value().node->texture()) delete it.value().node->texture();
+            if (it.value().node->texture()) it.value().node->texture()->deleteLater();
             delete it.value().node;
         }
     }

@@ -186,6 +186,25 @@ jobs:
             | head -8 | cut -c1-180 | sed 's/^/::notice::/'
           exit 0
 
+      # When the canvas window test dies, the last thing it printed is the only
+      # survival record. Run it directly so its output is not buried in ctest's log.
+      - name: Canvas window test (direct, verbose)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 180 ./build/tests/qml/canvas_ui_test -v1 2>&1 | tee /tmp/canvas-ui.log
+          rc=${PIPESTATUS[0]}
+          echo "::notice::canvas_ui_test exit $rc"
+          if [ $rc -ne 0 ]; then
+            grep -nE "FAIL!|Received signal|Loc:|Actual|Expected|PASS|Totals|QWARN|QFATAL" /tmp/canvas-ui.log \
+              | tail -30 | cut -c1-240 | sed 's/^/::error::  /'
+          fi
+          exit 0
+
       - name: Test log
         if: always()
         run: |
