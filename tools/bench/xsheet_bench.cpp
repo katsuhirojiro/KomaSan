@@ -12,6 +12,7 @@
 #include "ops.h"
 #include "playback.h"
 #include "selection.h"
+#include "serialise.h"
 #include "sheet_engine.h"
 
 #include <algorithm>
@@ -236,6 +237,19 @@ int main() {
     const std::size_t cells = 96u * 10000u;
     report("sheet_bytes_10kx96",
            static_cast<double>(cells * sizeof(Exposure)) / (1024.0 * 1024.0), "MB");
+
+    // --- save / load (sheet section only; container not implemented) ----
+    std::printf("== sheet section save/load (10k x 96)\n");
+    const auto startSave = Clock::now();
+    const auto bytes = serialiseScene(scene);
+    report("serialise_10kx96", usSince(startSave) / 1000.0, "ms");
+    report("section_size", static_cast<double>(bytes.size()) / (1024.0 * 1024.0), "MB");
+    const auto startLoad = Clock::now();
+    const DeserialiseResult loaded = deserialiseScene(bytes);
+    report("deserialise_10kx96", usSince(startLoad) / 1000.0, "ms");
+    std::printf("load_ok=%d levels=%d rows=%d\n", loaded.ok() ? 1 : 0,
+                loaded.ok() ? loaded.scene->levelCount() : 0,
+                loaded.ok() ? loaded.scene->rowCount() : 0);
 
     std::printf("\nHost numbers only — not device results, not budgets.\n");
     return 0;

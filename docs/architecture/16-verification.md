@@ -116,11 +116,16 @@ Only then do rows in `13` move from "ported, fixture-derived" to "verified".
 
 ## 7. Persistence tests
 
-- `roundtrip_empty` / `roundtrip_holds` / `roundtrip_stress` (10 000 × 96).
-- Byte-identical re-serialisation of a loaded document (determinism).
-- A loaded document's `validate()` passes.
-- Damaged input (truncated, wrong magic, future version) is rejected with a
-  precise error, never silently accepted.
+Implemented for the sheet section (`src/core/animation/xsheet/serialise.*`):
+
+- Round-trip of an edited document (holds, reverse, swing) with byte-identical
+  re-serialisation — `testRoundtripAfterEdits`, `testSerialisation`.
+- A loaded document's `validate()` passes, and the loaded document accepts
+  further edits and undo — `testRoundtripAfterEdits`.
+- Damaged input is rejected with a message and a byte offset: every truncation
+  point, wrong magic, unknown version — `testSerialisation`.
+- Still missing: `roundtrip_stress` (10 000 × 96 through the container), the
+  `.koma` envelope, compression and migration fixtures (G5).
 
 ## 8. Performance verification
 
@@ -144,8 +149,8 @@ runs are recorded as host numbers and never presented as device results.
 | Check | Result |
 |---|---|
 | `ctest --test-dir build` | 1/1 test passed (`xsheet_engine_test`) |
-| Assertions executed | **13 825**, **0 failures** |
-| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same 13 825 checks, 0 failures |
+| Assertions executed | **13 851**, **0 failures** |
+| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same checks, 0 failures |
 | Compiler warnings from the core | none (`-Wall -Wextra -Wpedantic`) |
 
 **Coverage actually implemented** (test function → requirement in §3):
@@ -165,12 +170,15 @@ runs are recorded as host numbers and never presented as device results.
 | Boundaries | `testBounds` (OOB level, negative row, past end, locked level), `testEmpty` |
 | Large sheets | `testLargeSheet` (96 levels, ≥10 000 rows, mid-sheet insert/remove inverse) |
 | Levels | `testLevels` (insert/remove/move with undoable move) |
+| Save & reopen | `testSerialisation` (byte-identical re-serialisation, truncation/version/magic rejection), `testRoundtripAfterEdits` (edit → save → reopen → edit → undo) |
 | Selection & navigation | `testSelection`, `testPlayback`, onion-frame exclusion of the current frame |
 
 **Not yet implemented — stated, not hidden:**
 
-1. `roundtrip_*` / save-and-reopen: there is no serialiser yet, so no roundtrip
-   test exists. It is required before M3 closes.
+1. `roundtrip_*` / save-and-reopen: implemented for the **sheet section**
+   (`serialise.h/.cpp`, tests `testSerialisation`, `testRoundtripAfterEdits`).
+   The `.koma` container (compression, envelope, migration) is still absent, so
+   gate G5 is not started; only the sheet section round-trips today.
 2. `cache_consistency`: no caches are implemented yet (§5 item 5 is therefore
    not run; it is a condition on *adding* caches, per directive §2).
 3. `tools/bench`: the harness exists (`tools/bench/xsheet_bench.cpp`) and was

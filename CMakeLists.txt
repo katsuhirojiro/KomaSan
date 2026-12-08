@@ -24,6 +24,7 @@ add_library(koma_anim_xsheet STATIC
     src/core/animation/xsheet/playback.cpp
     src/core/animation/xsheet/onion_skin.cpp
     src/core/animation/xsheet/sheet_engine.cpp
+    src/core/animation/xsheet/serialise.cpp
 )
 
 target_include_directories(koma_anim_xsheet PUBLIC src/core/animation/xsheet)

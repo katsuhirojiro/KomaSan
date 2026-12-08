@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "model.h"
 
+#include <algorithm>
+
 namespace koma::anim {
 const Exposure& Level::cell(int row) const {
     static const Exposure blank{};
@@ -151,13 +153,24 @@ ValidationResult validate(const Scene& scene) {
             }
         }
 
-        // Drawing numbers are unique per level.
-        for (std::size_t a = 0; a < level.drawings.size(); ++a)
-            for (std::size_t b = a + 1; b < level.drawings.size(); ++b)
-                if (level.drawings[a].number == level.drawings[b].number)
-                    result.fail("level " + std::to_string(index) +
-                                ": duplicate drawing number " +
-                                level.drawings[a].number.str());
+        // Drawing numbers are unique per level. Sorted-adjacent detection is
+        // O(n log n); the pairwise form was O(n^2) and made validating a
+        // 10 000 x 96 document take seconds (measured, docs 14 §8a).
+        std::vector<const DrawingNumber*> numbers;
+        numbers.reserve(level.drawings.size());
+        for (const Drawing& drawing : level.drawings)
+            numbers.push_back(&drawing.number);
+        std::sort(numbers.begin(), numbers.end(),
+                  [](const DrawingNumber* a, const DrawingNumber* b) {
+                      return *a < *b;
+                  });
+        for (std::size_t i = 1; i < numbers.size(); ++i) {
+            if (*numbers[i - 1] == *numbers[i]) {
+                result.fail("level " + std::to_string(index) +
+                            ": duplicate drawing number " + numbers[i]->str());
+                break;
+            }
+        }
     }
 
     return result;

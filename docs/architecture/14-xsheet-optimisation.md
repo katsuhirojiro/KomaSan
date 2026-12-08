@@ -200,6 +200,8 @@ tablet and must never be quoted as budget passes.**
 | onion skin, 3 ghosts | 33 µs |
 | engine insert + undo, 96 levels | 2.5 µs |
 | undo 100 edits / redo 100 edits | 289 µs / 66 µs |
+| serialise 10 000 × 96 sheet section | 191 ms → 13.3 MB |
+| deserialise the same section | 523 ms (see finding 4) |
 
 ### What the measurement already changed
 
@@ -219,7 +221,19 @@ tablet and must never be quoted as budget passes.**
    Candidate (not yet decided, needs its own measurement): derive names from
    numbers on demand, intern suffix strings, or store numbers as
    `int + char` with a side table for multi-character suffixes.
-3. **No cache was added.** Nothing above required one, which is the point of
+3. **`validate()` was O(drawings²) per level.** The duplicate-drawing-number
+   check compared every pair, so validating a large document took **8.9 s**
+   inside `deserialiseScene`. Replaced by a sorted adjacent-scan: load dropped
+   to 552 ms. (Validation still runs on load — it is the check that catches a
+   corrupted document, not an optional extra.)
+4. **Cell I/O is bulk, and that was measurable.** Writing cells byte-by-byte
+   cost 312 ms and reading cost most of a second; both now `memcpy` the
+   8-byte cell array (serialise 312 → 175 ms). After that the remaining load
+   cost tracks the drawing registry — 480 k drawings, each with two
+   `std::string`s and a hash-index insert — not the 7.3 MB of cells. The
+   registry is therefore the next thing to fix, and not by guesswork: it is
+   the same object that dominates RSS.
+5. **No cache was added.** Nothing above required one, which is the point of
    the directive's "no complex caches without invalidation rules" rule.
 
 ## 9. Budgets (pass/fail, to be measured — **not** claimed)

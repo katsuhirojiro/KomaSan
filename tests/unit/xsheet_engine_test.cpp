@@ -13,6 +13,7 @@
 #include "ops.h"
 #include "playback.h"
 #include "selection.h"
+#include "serialise.h"
 #include "sheet_engine.h"
 
 #include <cstdio>
@@ -558,6 +559,93 @@ void testPlayback() {
     for (const OnionFrame& ghost : ghosts) CHECK(ghost.frame != 4);
 }
 
+// ------------------------------------------------------------ persistence
+
+void testSerialisation() {
+    Fixture f(2);
+    const DrawingId a = f.draw(0, 0);
+    f.set(0, 1, a);
+    f.set(0, 2, a);
+    f.scene.levelAt(1)->locked = true;
+    f.scene.levelAt(1)->name = "locked level";
+
+    const auto bytes = serialiseScene(f.scene);
+    CHECK(bytes.size() > 8);
+    const DeserialiseResult read = deserialiseScene(bytes);
+    CHECK(read.ok());
+    if (read.ok()) {
+        CHECK(snapshotSheets(*read.scene) == snapshotSheets(f.scene));
+        CHECK(drawingSignature(*read.scene) == drawingSignature(f.scene));
+        CHECK(read.scene->levelAt(0)->findDrawing(a) != nullptr);
+        CHECK(read.scene->levelAt(1)->locked);
+        CHECK(read.scene->fps == f.scene.fps);
+        // Re-serialising a loaded document is byte-identical (determinism).
+        CHECK(serialiseScene(*read.scene) == bytes);
+        CHECK(validate(*read.scene).ok);
+    }
+
+    // Truncated input is rejected, never half-loaded.
+    for (std::size_t cut = 0; cut < bytes.size(); cut += 17) {
+        const std::vector<std::uint8_t> truncated(bytes.begin(),
+                                                  bytes.begin() + static_cast<std::ptrdiff_t>(cut));
+        CHECK(!deserialiseScene(truncated).ok());
+    }
+
+    // Wrong magic and unknown version are rejected with an error message.
+    std::vector<std::uint8_t> bad = bytes;
+    bad[0] = 'X';
+    CHECK(!deserialiseScene(bad).ok());
+    std::vector<std::uint8_t> future = bytes;
+    future[4] = 2;  // version 2
+    const DeserialiseResult rejected = deserialiseScene(future);
+    CHECK(!rejected.ok());
+    CHECK(!rejected.error.message.empty());
+}
+
+void testRoundtripAfterEdits() {
+    SheetEngine engine(2);
+    engine.edit("seed", [&](Scene& scene, hist::Txn& txn) {
+        createBlankDrawing(scene, txn, 0, 0);
+        createBlankDrawing(scene, txn, 1, 0);
+        return ChangeSet{};
+    });
+    // A realistic sequence of edits, then save/reopen.
+    engine.insertFrames(0, 0, 3);
+    engine.edit("hold", [&](Scene& scene, hist::Txn& txn) {
+        const Level* lv = scene.levelAt(0);
+        const DrawingId id = lv->drawings.front().id;
+        const Exposure cell = Exposure::ref(0, id);
+        for (int row = 0; row < 4; ++row) setCell(scene, txn, row, 0, cell);
+        return ChangeSet{};
+    });
+    engine.edit("reverse", [&](Scene& scene, hist::Txn& txn) {
+        return reverse(scene, txn, CellRange{{0, 0}, {4, 0}});
+    });
+    engine.edit("swing", [&](Scene& scene, hist::Txn& txn) {
+        return swing(scene, txn, CellRange{{0, 0}, {4, 0}});
+    });
+
+    const auto before = snapshotSheets(engine.scene());
+    const auto bytes = serialiseScene(engine.scene());
+    const DeserialiseResult reopened = deserialiseScene(bytes);
+    CHECK(reopened.ok());
+    if (!reopened.ok()) return;
+    CHECK(snapshotSheets(*reopened.scene) == before);
+    CHECK(validate(*reopened.scene).ok);
+
+    // A loaded document keeps working through the engine (identity preserved).
+    SheetEngine restored;
+    restored.reset(*reopened.scene);
+    const Level* lv = restored.scene().levelAt(0);
+    CHECK(lv->findDrawing(lv->cell(0).drawing) != nullptr);
+    restored.edit("undo-after-load", [&](Scene& scene, hist::Txn& txn) {
+        return insertFrames(scene, txn, 1, 0, 2);
+    });
+    CHECK(restored.canUndo());
+    restored.undo();
+    CHECK(snapshotSheets(restored.scene()) == before);
+}
+
 // ------------------------------------------------------------- large sheets
 
 void testLargeSheet() {
@@ -606,6 +694,8 @@ int main() {
     testUndoRedo();
     testSelection();
     testPlayback();
+    testSerialisation();
+    testRoundtripAfterEdits();
     testLargeSheet();
     for (std::uint32_t seed = 1; seed <= 200; ++seed) testUndoFuzz(seed, 40);
 

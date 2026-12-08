@@ -5,7 +5,7 @@
 The repository now contains the Qt-free X-sheet core
 (`src/core/animation/xsheet/`) and one executable unit suite
 (`tests/unit/xsheet_engine_test.cpp`). It was built and run on the development
-host on 2026-12-08: **13 713 assertions, 0 failures**, also clean under
+host on 2026-12-08: **13 851 assertions, 0 failures**, also clean under
 ASan+UBSan. Details: [`architecture/16`](./architecture/16-verification.md) §10.
 
 Everything else is still unqualified: no application code, no Qt, no Android
@@ -67,7 +67,7 @@ skin.
 | G2 | Rendering budgets met on the reference tablet | bench report (median/p95, RSS, fps) | **not started** |
 | G3 | Signed AAB installs from internal testing; 16 KB page compliance; size budget | Play console + `apkanalyzer` output | **not started** |
 | G4 | Save/recovery survives process death and power loss | fault-injection report | **not started** |
-| G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **not started** (no serialiser yet; see `architecture/16` §10) |
+| G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **not started** (the sheet *section* round-trips; the `.koma` container does not exist yet — see `architecture/16` §7) |
 | G6 | Ported X-sheet ops verified against a real OpenToonz build | signed S8 checklist (`architecture/12` §5) | **not started** — parity is derived from source reading only; engine fixtures pass but they are derived, not observed |
 
 **Reference device:** Redmi Pad SE, 6 GB RAM (Charter G.4). Additional

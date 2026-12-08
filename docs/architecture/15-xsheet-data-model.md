@@ -157,3 +157,15 @@ Operations that create drawings are named as such
 logic in `setCell`, `insertFrames`, `reverse`, … **cannot** create a drawing,
 which is how invariant "two exposures never become two drawings" is guaranteed
 structurally rather than by review.
+
+## 8. Serialisation of this model (implemented)
+
+`src/core/animation/xsheet/serialise.{h,cpp}` writes the sheet section of a
+document: magic `KXSH`, version 1, the `Scene` frame rate and id counters, then
+per level its metadata, its `Exposure` array (bulk 8-byte cells) and its
+drawing registry (id, number, suffix, name). It rebuilds `drawingIndex` on load
+and refuses any document that fails `validate()`. The on-disk cell layout is
+therefore the 8-byte commitment of §2 — changing `Exposure` needs a version
+bump and a migration, which is exactly what the reserved `LevelKind` values were
+for. The `.koma` container (compression, envelope) wraps this section later;
+nothing here assumes a file name, a compression codec or a checkpoint policy.
