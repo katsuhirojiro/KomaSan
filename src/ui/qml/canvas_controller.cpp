@@ -61,9 +61,13 @@ QVariant LayerListModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> LayerListModel::roleNames() const {
-    return {{NameRole, "name"},       {KindRole, "kind"},   {VisibleRole, "visible"},
-            {LockedRole, "locked"},   {OpacityRole, "opacity"},
-            {ActiveRole, "active"},   {LayerIdRole, "layerId"}};
+    // Prefixed on purpose: a delegate that declares `required property bool
+    // visible` or `real opacity` shadows QQuickItem's FINAL properties and QML
+    // refuses to load the file at all.
+    return {{NameRole, "layerName"},       {KindRole, "layerKind"},
+            {VisibleRole, "layerVisible"}, {LockedRole, "layerLocked"},
+            {OpacityRole, "layerOpacity"}, {ActiveRole, "layerActive"},
+            {LayerIdRole, "layerId"}};
 }
 
 void LayerListModel::refresh() {

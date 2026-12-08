@@ -48,22 +48,23 @@ Rectangle {
             delegate: Rectangle {
                 id: row
                 required property int index
-                required property string name
-                required property bool visible
-                required property bool locked
-                required property real opacity
-                required property bool active
-                required property int kind
+                required property string layerName
+                required property bool layerVisible
+                required property bool layerLocked
+                required property real layerOpacity
+                required property bool layerActive
+                required property int layerKind
 
-                readonly property bool isVector: kind === 1
-                readonly property bool isTemplate: kind === 2
+                // 0 raster, 1 vector, 2 template — doc::LayerKind.
+                readonly property bool isVector: layerKind === 1
+                readonly property bool isTemplate: layerKind === 2
 
                 width: layerList.width
                 height: 64
                 radius: 4
-                color: active ? "#31394a" : "#262a33"
-                border.width: active ? 2 : 1
-                border.color: active ? "#5b8ee0" : "#333844"
+                color: layerActive ? "#31394a" : "#262a33"
+                border.width: layerActive ? 2 : 1
+                border.color: layerActive ? "#5b8ee0" : "#333844"
 
                 MouseArea {
                     anchors.fill: parent
@@ -83,7 +84,7 @@ Rectangle {
                             id: nameField
                             objectName: "layerNameField"
                             Layout.fillWidth: true
-                            text: row.name
+                            text: row.layerName
                             color: "#e6e6e6"
                             background: Rectangle { color: "transparent" }
                             onEditingFinished: controller.renameLayerRow(row.index, text)
@@ -93,16 +94,16 @@ Rectangle {
                             objectName: "visibleToggle"
                             width: 26
                             height: 26
-                            text: row.visible ? "V" : "-"
-                            onClicked: controller.setLayerVisible(row.index, !row.visible)
+                            text: row.layerVisible ? "V" : "-"
+                            onClicked: controller.setLayerVisible(row.index, !row.layerVisible)
                         }
                         ToolButton {
                             objectName: "lockToggle"
                             width: 26
                             height: 26
-                            text: row.locked ? "L" : "U"
+                            text: row.layerLocked ? "L" : "U"
                             enabled: !row.isTemplate
-                            onClicked: controller.setLayerLocked(row.index, !row.locked)
+                            onClicked: controller.setLayerLocked(row.index, !row.layerLocked)
                         }
                     }
 
@@ -120,7 +121,7 @@ Rectangle {
                             Layout.fillWidth: true
                             from: 0
                             to: 1
-                            value: row.opacity
+                            value: row.layerOpacity
                             onMoved: controller.setLayerOpacity(row.index, value)
                         }
                     }
