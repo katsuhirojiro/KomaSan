@@ -30,7 +30,8 @@ jobs:
           python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
           AVAIL=$(aqt list-qt linux desktop || true)
           echo "::notice::aqt knows these Qt versions: $(echo "$AVAIL" | tail -3 | tr '\n' ' ')"
-          V=$(echo "$AVAIL" | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          # aqt prints several versions per line, space separated.
+          V=$(echo "$AVAIL" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           if [ -z "$V" ]; then
             echo "::error::aqt returned no Qt 6 desktop versions"
             exit 1
