@@ -7,3 +7,8 @@ if(NOT MSVC)
 endif()
 
 add_test(NAME xsheet_engine_test COMMAND xsheet_engine_test)
+
+# Benchmark harness (not a test: it prints host numbers, it does not assert).
+add_executable(xsheet_bench ../../tools/bench/xsheet_bench.cpp)
+target_link_libraries(xsheet_bench PRIVATE koma_anim_xsheet)
+target_compile_options(xsheet_bench PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>)

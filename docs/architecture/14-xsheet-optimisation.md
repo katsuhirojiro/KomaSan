@@ -178,6 +178,50 @@ stroke or an X-sheet edit can never tear a frame.
 | `undo_stack_100` | 100 edits, undo all, redo all | µs/op, peak bytes |
 | `save_load` | serialise/deserialise stress document | ms, bytes |
 
+## 8a. First host measurements (recorded, **not** device budgets)
+
+Harness: `tools/bench/xsheet_bench.cpp` (built with the tests, `-O2`).
+Environment: x86_64 Linux container, g++ 12.2.0, debug-info build; medians
+reported. Document shapes: small 300×24, large 10 000×96 with a drawing every
+2 frames. **These are host numbers. They say nothing about the reference
+tablet and must never be quoted as budget passes.**
+
+| Workload | Host result |
+|---|---|
+| build large document (96 × 10 000 cells + ~480 k drawings) | 349 ms (one-off) |
+| insert / remove 1 frame at row 5 000 | ≈ 1.7–1.9 µs |
+| reverse 1 000 × 8 levels | 543 µs (≈ 68 µs/level) |
+| step 1 000 rows, 1 level | 166 µs |
+| each 1 000 rows, n=2 | 61 µs |
+| reframe 1 000 rows, step 2 | 168 µs |
+| resetStep 1 000 rows | 162 µs |
+| 200 selection extends over 10 000 rows | 0.4 µs |
+| `visibleAt` × 96 frames | 500 µs (≈ 5 µs/frame) |
+| onion skin, 3 ghosts | 33 µs |
+| engine insert + undo, 96 levels | 2.5 µs |
+| undo 100 edits / redo 100 edits | 289 µs / 66 µs |
+
+### What the measurement already changed
+
+1. **Tail copying removed.** Operations originally snapshotted from the
+   selection to the end of the sheet purely to record undo. `commitSpan` now
+   replaces exactly the edited span, and each operation snapshots only that
+   span. Effect on this host: step 1 122 → 166 µs, each 1 329 → 61 µs,
+   reframe 1 182 → 168 µs, resetStep 897 → 162 µs (6.8× on the worst case).
+   This is the intended use of the benchmark harness: measure, then fix the
+   thing the measurement names.
+2. **Memory is dominated by the drawing registry, not the cells.** 10 000 × 96
+   cells are 7.3 MB of `Exposure`; the process uses ≈ 91 MB for the same sheet
+   because it holds ~480 k `Drawing` objects, each carrying an `id`, a
+   `DrawingNumber` (with a `std::string` suffix) and a `std::string` name.
+   Consequence: the doc 14 §9 memory budget is close on the *host* before any
+   Android overhead, so the registry needs attention **before** M3 closes.
+   Candidate (not yet decided, needs its own measurement): derive names from
+   numbers on demand, intern suffix strings, or store numbers as
+   `int + char` with a side table for multi-character suffixes.
+3. **No cache was added.** Nothing above required one, which is the point of
+   the directive's "no complex caches without invalidation rules" rule.
+
 ## 9. Budgets (pass/fail, to be measured — **not** claimed)
 
 Reference device: Redmi Pad SE, 6 GB (Charter G.4). "Small" = 300×24,

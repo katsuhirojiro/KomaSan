@@ -144,8 +144,8 @@ runs are recorded as host numbers and never presented as device results.
 | Check | Result |
 |---|---|
 | `ctest --test-dir build` | 1/1 test passed (`xsheet_engine_test`) |
-| Assertions executed | **13 713**, **0 failures** |
-| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same 13 713 checks, 0 failures |
+| Assertions executed | **13 825**, **0 failures** |
+| ASan + UBSan rebuild (`-fsanitize=address,undefined`) | clean, same 13 825 checks, 0 failures |
 | Compiler warnings from the core | none (`-Wall -Wextra -Wpedantic`) |
 
 **Coverage actually implemented** (test function → requirement in §3):
@@ -173,9 +173,10 @@ runs are recorded as host numbers and never presented as device results.
    test exists. It is required before M3 closes.
 2. `cache_consistency`: no caches are implemented yet (§5 item 5 is therefore
    not run; it is a condition on *adding* caches, per directive §2).
-3. `tools/bench`: no benchmark harness yet. `testLargeSheet` is a correctness
-   smoke test and its wall-clock time is **not** a benchmark result. The
-   budgets in doc 14 §9 remain unmeasured.
+3. `tools/bench`: the harness exists (`tools/bench/xsheet_bench.cpp`) and was
+   run on the development host; results are recorded in doc 14 §8a as **host**
+   numbers. The device budgets in doc 14 §9 remain unmeasured. `testLargeSheet`
+   is a correctness smoke test, not a benchmark.
 4. Parity fixtures: the fixture files listed in §6 are encoded directly in the
    test bodies (`reverse_6`, `swing_4`, `step_3`, `each_2`, `reframe_hold_step2`,
    `reframe_hold_blank`, `rollup`/`rolldown`, `timeStretch_grow`, `resetStep`),

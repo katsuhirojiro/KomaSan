@@ -234,7 +234,7 @@ ChangeSet swing(Scene& scene, hist::Txn& txn, CellRange range) {
         if (span < 2) continue;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
 
         // Ported TXsheet::swingCells: append the mirrored block below the
         // selection (A B C D -> A B C D C B A).
@@ -264,7 +264,7 @@ ChangeSet step(Scene& scene, hist::Txn& txn, CellRange range, int n) {
         const int span = r1 - r0 + 1;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
         RowSpan after;
         after.reserve(before.size() + static_cast<std::size_t>(span) * (n - 1));
 
@@ -274,7 +274,6 @@ ChangeSet step(Scene& scene, hist::Txn& txn, CellRange range, int n) {
             for (int k = 0; k < n; ++k) after.push_back(cell);
         }
         // Tail after the selection shifts down.
-        after.insert(after.end(), before.begin() + (r1 - r0 + 1), before.end());
 
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
         changes.addInsert(static_cast<std::uint16_t>(level),
@@ -299,7 +298,7 @@ ChangeSet each(Scene& scene, hist::Txn& txn, CellRange range, int n) {
         if (span < n) continue;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
 
         // Ported TXsheet::eachCells: keep every n-th row, drop the rest.
         const int newRows = (span % n == 0) ? span / n : span / n + 1;
@@ -307,7 +306,6 @@ ChangeSet each(Scene& scene, hist::Txn& txn, CellRange range, int n) {
         after.reserve(static_cast<std::size_t>(newRows));
         for (int i = 0; i < newRows; ++i)
             after.push_back(before[static_cast<std::size_t>(i * n)]);
-        after.insert(after.end(), before.begin() + span, before.end());
 
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
         changes.addRemove(static_cast<std::uint16_t>(level),
@@ -427,7 +425,7 @@ ChangeSet increaseStep(Scene& scene, hist::Txn& txn, CellRange range) {
         if (span < 1) continue;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
 
         // Ported TXsheet::increaseStepCells: give every non-empty run one more
         // frame, inserted at the start of the run.
@@ -442,7 +440,6 @@ ChangeSet increaseStep(Scene& scene, hist::Txn& txn, CellRange range) {
             for (std::size_t k = 0; k < copies; ++k) after.push_back(cell);
             i = j;
         }
-        after.insert(after.end(), before.begin() + span, before.end());
 
         if (after.size() == before.size()) continue;
         const auto added = static_cast<std::uint32_t>(after.size() - before.size());
@@ -468,7 +465,7 @@ ChangeSet decreaseStep(Scene& scene, hist::Txn& txn, CellRange range) {
         if (span < 1) continue;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
 
         // Ported TXsheet::decreaseStepCells: runs longer than one lose a frame.
         RowSpan after;
@@ -482,7 +479,6 @@ ChangeSet decreaseStep(Scene& scene, hist::Txn& txn, CellRange range) {
             for (std::size_t k = 0; k < copies; ++k) after.push_back(cell);
             i = j;
         }
-        after.insert(after.end(), before.begin() + span, before.end());
 
         if (after.size() == before.size()) continue;
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
@@ -522,11 +518,8 @@ ChangeSet extendHold(Scene& scene, hist::Txn& txn, int level, int rowBegin,
         }
         if (last.empty()) return changes;
 
-        RowSpan before = snapshot(*lv, oldEnd, rows - oldEnd);
-        RowSpan after;
-        after.reserve(before.size() + static_cast<std::size_t>(newEnd - oldEnd));
-        after.insert(after.end(), static_cast<std::size_t>(newEnd - oldEnd), last);
-        after.insert(after.end(), before.begin(), before.end());
+        RowSpan before;  // pure insertion at oldEnd: nothing is replaced
+        RowSpan after(static_cast<std::size_t>(newEnd - oldEnd), last);
 
         commitSpan(scene, txn, level, oldEnd, std::move(before),
                    std::move(after));
@@ -556,12 +549,11 @@ ChangeSet reframe(Scene& scene, hist::Txn& txn, CellRange range, int step,
         const int span = r1 - r0 + 1;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
 
         // Ported TXsheet::reframeCells: collapse repeated cells first, drop
         // blanks from the order when blankStep >= 0, then re-expose.
-        RowSpan cells = distinctRuns(
-            RowSpan(before.begin(), before.begin() + span));
+        RowSpan cells = distinctRuns(before);
         if (blankStep >= 0)
             cells.erase(std::remove_if(cells.begin(), cells.end(),
                                        [](const Exposure& e) { return e.empty(); }),
@@ -572,13 +564,12 @@ ChangeSet reframe(Scene& scene, hist::Txn& txn, CellRange range, int step,
         if (blankStep > 0) nrows += static_cast<int>(cells.size()) * blankStep * step;
 
         RowSpan after;
-        after.reserve(before.size() + static_cast<std::size_t>(std::max(0, nrows - span)));
+        after.reserve(static_cast<std::size_t>(std::max(0, nrows)));
         for (const Exposure& cell : cells) {
             for (int k = 0; k < step; ++k) after.push_back(cell);
             for (int k = 0; k < (blankStep > 0 ? blankStep * step : 0); ++k)
                 after.push_back(Exposure::blank());
         }
-        after.insert(after.end(), before.begin() + span, before.end());
 
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
         if (nrows > span)
@@ -605,12 +596,13 @@ ChangeSet timeStretch(Scene& scene, hist::Txn& txn, CellRange range,
         if (rows == 0) continue;
         const int r0 = clampInt(range.from.row, 0, rows - 1);
         const int r1 = clampInt(range.to.row, r0, rows - 1);
-        const int oldRows = r1 - r0 + 1;
+        const int span = r1 - r0 + 1;
+        const int oldRows = span;
         if (newRowCount == oldRows) continue;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
-        const RowSpan source(before.begin(), before.begin() + oldRows);
+        RowSpan before = snapshot(*lv, r0, span);
+        const RowSpan& source = before;
 
         // Ported TXsheet::timeStretch: nearest-frame resampling with rounding.
         RowSpan stretched(static_cast<std::size_t>(newRowCount));
@@ -631,7 +623,6 @@ ChangeSet timeStretch(Scene& scene, hist::Txn& txn, CellRange range,
         }
 
         RowSpan after = stretched;
-        after.insert(after.end(), before.begin() + oldRows, before.end());
 
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
         if (newRowCount > oldRows)
@@ -660,12 +651,11 @@ ChangeSet resetStep(Scene& scene, hist::Txn& txn, CellRange range) {
         const int span = r1 - r0 + 1;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
         // Ported TXsheet::resetStepCells: collapse each run to one frame.
         RowSpan runs = distinctRuns(RowSpan(before.begin(), before.begin() + span));
         if (static_cast<int>(runs.size()) == span) continue;
         RowSpan after = runs;
-        after.insert(after.end(), before.begin() + span, before.end());
 
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
         changes.addRemove(static_cast<std::uint16_t>(level),
@@ -727,10 +717,11 @@ ChangeSet autoExpose(Scene& scene, hist::Txn& txn, CellRange range) {
         if (rows < 2) continue;
         const int r0 = clampInt(range.from.row, 0, rows - 1);
         const int r1 = clampInt(range.to.row, r0, rows - 1);
-        if (r1 - r0 < 1) continue;
+        const int span = r1 - r0 + 1;
+        if (span < 2) continue;
 
         Level* lv = scene.levelAt(level);
-        RowSpan before = snapshot(*lv, r0, rows - r0);
+        RowSpan before = snapshot(*lv, r0, span);
 
         auto numberAt = [&](int row) -> int {
             const Exposure& cell = before[static_cast<std::size_t>(row - r0)];
@@ -784,7 +775,6 @@ ChangeSet autoExpose(Scene& scene, hist::Txn& txn, CellRange range) {
             for (int k = 0; k < wanted; ++k) after.push_back(cell);
             row = runEnd + 1;
         }
-        after.insert(after.end(), before.begin() + (r1 - r0 + 1), before.end());
 
         if (after == before) continue;
         commitSpan(scene, txn, level, r0, std::move(before), std::move(after));
