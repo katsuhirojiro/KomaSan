@@ -100,6 +100,10 @@ public:
     std::size_t undoCount() const { return m_undo.size(); }
     std::size_t redoCount() const { return m_redo.size(); }
     std::size_t byteSize() const { return m_bytes; }
+    //! How many steps undo/redo can take. Exposed so tests can assert "exactly
+    //! one entry per operation" directly instead of inferring it from a walk.
+    std::size_t undoDepth() const { return m_undo.size(); }
+    std::size_t redoDepth() const { return m_redo.size(); }
     std::size_t budget() const { return m_budget; }
     void setBudget(std::size_t bytes);
     void clear();

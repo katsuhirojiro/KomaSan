@@ -50,10 +50,12 @@ add_library(koma_core STATIC
     src/core/doc/history.cpp
     src/core/doc/koma_file.cpp
     src/core/doc/layer_ops.cpp
+    src/core/doc/vector_ops.cpp
     src/core/canvas/camera.cpp
     src/core/canvas/tile_cache.cpp
     src/core/canvas/compositor.cpp
     src/core/canvas/renderer.cpp
+    src/core/canvas/vector_render.cpp
     src/core/paint/tools.cpp
     src/core/paint/sampler.cpp
     src/core/paint/stabilise.cpp
@@ -61,6 +63,7 @@ add_library(koma_core STATIC
     src/core/paint/stroke.cpp
     src/core/paint/rasteriser.cpp
     src/core/paint/live_stroke.cpp
+    src/core/paint/shape_tool.cpp
 )
 target_include_directories(koma_core PUBLIC src/core)
 target_compile_features(koma_core PUBLIC cxx_std_20)

@@ -14,8 +14,11 @@
 #include "doc/document.h"
 #include "doc/history.h"
 #include "doc/koma_file.h"
+#include "canvas/vector_render.h"
 #include "doc/layer_ops.h"
+#include "doc/vector_ops.h"
 #include "paint/live_stroke.h"
+#include "paint/shape_tool.h"
 #include "paint/tools.h"
 
 #include <cmath>
@@ -909,6 +912,355 @@ void testUndoSequences() {
     CHECK(cancelDoc.validate(nullptr));
 }
 
+
+//! Ink geometry for tool comparisons: coverage-weighted width and length.
+struct InkStats {
+    int pixels = 0;
+    int minX = 1 << 30;
+    int maxX = -1;
+    int minY = 1 << 30;
+    int maxY = -1;
+};
+
+InkStats inkStats(const koma::doc::RasterImage& image, const koma::doc::Rect& area) {
+    InkStats stats;
+    for (int y = area.y; y < area.bottom(); ++y) {
+        for (int x = area.x; x < area.right(); ++x) {
+            if (image.pixel(x, y).a == 0) continue;
+            ++stats.pixels;
+            stats.minX = std::min(stats.minX, x);
+            stats.maxX = std::max(stats.maxX, x);
+            stats.minY = std::min(stats.minY, y);
+            stats.maxY = std::max(stats.maxY, y);
+        }
+    }
+    return stats;
+}
+
+void testShapeTools() {
+    using koma::paint::ShapeKind;
+    using koma::paint::ShapeTool;
+    const koma::paint::BrushSpec spec = koma::paint::brushSpec(koma::paint::BrushId::InkPen);
+
+    // A line: ink along the segment, nothing beyond it, exactly one undo entry.
+    {
+        koma::doc::Document document;
+        document.addPage(400, 300, "line");
+        koma::doc::Page* page = document.pageAt(0);
+        koma::doc::RasterImage& raster = page->layers.front().raster;
+        raster.resize(400, 300);
+        const std::uint64_t before = raster.contentHash();
+        koma::doc::History history;
+        koma::doc::TileRecorder recorder(raster);
+        ShapeTool tool;
+        CHECK(tool.begin(raster, spec, ink(), ShapeKind::Line, 40.0f, 60.0f, &recorder));
+        CHECK(tool.update(120.0f, 60.0f).dirty.empty() == false);
+        const koma::doc::Rect dirty = tool.update(360.0f, 240.0f).dirty;
+        CHECK(!dirty.empty());
+        const koma::paint::ShapeUpdate finished = tool.finish();
+        CHECK(finished.committed);
+        CHECK(raster.contentHash() != before);
+
+        // On the line's midpoint there is ink; well off it there is not.
+        CHECK(raster.pixel(200, 150).a > 0);
+        CHECK(raster.pixel(200, 60).a == 0);
+        CHECK(raster.pixel(60, 240).a == 0);
+        // The whole shape is inside the reported dirty area.
+        const InkStats stats = inkStats(raster, {0, 0, 400, 300});
+        CHECK(stats.minX >= dirty.x && stats.maxX < dirty.right());
+        CHECK(stats.minY >= dirty.y && stats.maxY < dirty.bottom());
+
+        // One entry, and undo removes every pixel of the shape.
+        koma::doc::Edit edit = recorder.finish(raster, page->id, page->layers.front().id, "Line");
+        CHECK(!edit.tiles.empty());
+        history.push(std::move(edit));
+        CHECK(history.undo(document));
+        CHECK(raster.contentHash() == before);
+        CHECK(history.redo(document));
+        CHECK(raster.pixel(200, 150).a > 0);
+    }
+
+    // Moving the pointer before release must leave *only* the final shape: the
+    // preview inks are reverted, not accumulated.
+    {
+        koma::doc::RasterImage raster;
+        raster.resize(400, 300);
+        const std::uint64_t before = raster.contentHash();
+        koma::doc::TileRecorder recorder(raster);
+        ShapeTool tool;
+        CHECK(tool.begin(raster, spec, ink(), ShapeKind::Line, 50.0f, 50.0f, &recorder));
+        tool.update(200.0f, 50.0f);   // preview along y = 50
+        tool.update(200.0f, 200.0f);  // preview along the diagonal
+        tool.finish();
+        CHECK(raster.pixel(200, 50).a == 0);    // the earlier preview is gone
+        CHECK(raster.pixel(125, 125).a > 0);    // the committed line is there
+        const std::uint64_t drawn = raster.contentHash();
+        CHECK(drawn != before);
+        // Cancelling after a preview restores the page exactly.
+        koma::doc::RasterImage second;
+        second.resize(400, 300);
+        const std::uint64_t pristine = second.contentHash();
+        koma::doc::TileRecorder secondRecorder(second);
+        ShapeTool cancelled;
+        CHECK(cancelled.begin(second, spec, ink(), ShapeKind::Line, 20.0f, 20.0f, &secondRecorder));
+        cancelled.update(300.0f, 100.0f);
+        CHECK(second.contentHash() != pristine);
+        cancelled.cancel();
+        CHECK(second.contentHash() == pristine);
+    }
+
+    // A curve bends: with the same endpoints and a control point well off the
+    // chord, the ink is not a straight line.
+    {
+        koma::doc::RasterImage line;
+        line.resize(400, 300);
+        koma::doc::TileRecorder lineRecorder(line);
+        ShapeTool straight;
+        straight.begin(line, spec, ink(), ShapeKind::Line, 50.0f, 250.0f, &lineRecorder);
+        straight.update(350.0f, 250.0f);
+        straight.finish();
+
+        koma::doc::RasterImage curve;
+        curve.resize(400, 300);
+        koma::doc::TileRecorder curveRecorder(curve);
+        ShapeTool bent;
+        bent.begin(curve, spec, ink(), ShapeKind::Curve, 50.0f, 250.0f, &curveRecorder);
+        bent.update(200.0f, 150.0f);   // off the chord: the curve must pass here
+        bent.update(350.0f, 250.0f);   // back on the chord, at the other end
+        bent.finish();
+
+        // The curve rises away from the chord; the line does not.
+        CHECK(line.pixel(200, 250).a > 0);
+        CHECK(line.pixel(200, 200).a == 0);
+        CHECK(curve.pixel(200, 150).a > 0);
+        CHECK(curve.pixel(200, 250).a == 0);
+
+        // The shape refuses to start without a recorder: a preview that cannot be
+        // reverted would leave ink behind on every mouse move.
+        koma::doc::RasterImage noRecorder;
+        noRecorder.resize(100, 100);
+        ShapeTool guarded;
+        CHECK(!guarded.begin(noRecorder, spec, ink(), ShapeKind::Line, 10.0f, 10.0f, nullptr));
+    }
+}
+
+void testVectorLayers() {
+    using koma::doc::VectorPoint;
+    using koma::doc::VectorStroke;
+
+    koma::doc::Document document;
+    document.addPage(256, 256, "vector");
+    koma::doc::Page* page = document.pageAt(0);
+    const std::uint32_t pageId = page->id;
+    koma::doc::History history;
+    koma::doc::ops::addLayer(document, history, pageId, koma::doc::LayerKind::Vector, "Ink", nullptr);
+    koma::doc::Layer* layer = &page->layers.back();
+    const std::uint32_t layerId = layer->id;
+    CHECK(layer->isVector());
+
+    // A horizontal stroke across the middle, as editable points with pressure.
+    VectorStroke stroke;
+    stroke.tool = static_cast<std::uint16_t>(koma::paint::BrushId::VectorPen);
+    for (int i = 0; i <= 20; ++i) {
+        VectorPoint point;
+        point.x = 40.0f + static_cast<float>(i) * 8.0f;
+        point.y = 120.0f;
+        point.radius = 1.5f + static_cast<float>(i % 5) * 0.4f;
+        point.alpha = 1.0f;
+        point.pressure = 0.5f + static_cast<float>(i % 5) * 0.1f;
+        stroke.points.push_back(point);
+    }
+    const std::size_t depthAfterLayer = history.undoDepth();
+    std::uint32_t strokeId = 0;
+    CHECK(koma::doc::ops::addVectorStroke(document, history, pageId, layerId, stroke, &strokeId));
+    CHECK(history.undoDepth() == depthAfterLayer + 1);
+    CHECK(strokeId != 0);
+    CHECK(page->layers.back().strokes.size() == 1);
+
+    // The vector layer is *displayed* through the same composite path: a tile on
+    // the stroke has ink, a tile away from it does not.
+    koma::canvas::CompositeTile onStroke =
+        koma::canvas::Compositor::tile(document, *page, {1, 1});
+    bool anyInk = false;
+    for (std::size_t i = 3; i < onStroke.pixels.size(); i += 4) {
+        if (onStroke.pixels[i] != 0) {
+            anyInk = true;
+            break;
+        }
+    }
+    CHECK(anyInk);
+
+    std::vector<std::uint8_t> tileBuffer(64 * 64 * 4, 0);
+    CHECK(koma::canvas::rasteriseVectorTile(page->layers.back(), {1, 1}, tileBuffer));
+    CHECK(!koma::canvas::rasteriseVectorTile(page->layers.back(), {3, 3}, tileBuffer));
+    CHECK(koma::canvas::strokesOverTile(page->layers.back(), {1, 1}) == 1);
+    CHECK(koma::canvas::strokesOverTile(page->layers.back(), {3, 3}) == 0);
+
+    // Selection: a hit on the stroke, a miss away from it.
+    const VectorStroke& stored = page->layers.back().strokes.front();
+    CHECK(koma::doc::strokeHitTest(stored, 120.0f, 120.0f, 3.0f));
+    CHECK(!koma::doc::strokeHitTest(stored, 120.0f, 60.0f, 3.0f));
+
+    // Transform as one undoable edit; undo restores the points exactly.
+    const koma::doc::Rect boundsBefore = koma::doc::strokeBounds(stored);
+    const std::vector<VectorPoint> pointsBefore = stored.points;
+    CHECK(koma::doc::ops::editVectorStroke(document, history, pageId, layerId, strokeId,
+                                          [](VectorStroke& s) {
+                                              koma::doc::translateStroke(s, 30.0f, 20.0f);
+                                              return true;
+                                          },
+                                          "Move stroke"));
+    CHECK(history.undoDepth() == depthAfterLayer + 2);
+    const koma::doc::Rect moved = koma::doc::strokeBounds(page->layers.back().strokes.front());
+    CHECK(moved.x == boundsBefore.x + 30);
+    CHECK(moved.y == boundsBefore.y + 20);
+    CHECK(history.undo(document));
+    CHECK(page->layers.back().strokes.front().points.front().x == pointsBefore.front().x);
+    CHECK(history.redo(document));
+    CHECK(page->layers.back().strokes.front().points.front().x == pointsBefore.front().x + 30.0f);
+
+    // Scale + rotate are non-destructive point edits.
+    CHECK(koma::doc::ops::editVectorStroke(document, history, pageId, layerId, strokeId,
+                                          [](VectorStroke& s) {
+                                              const koma::doc::Rect b = koma::doc::strokeBounds(s);
+                                              koma::doc::scaleStroke(s, static_cast<float>(b.x + b.width / 2),
+                                                                     static_cast<float>(b.y + b.height / 2), 2.0f);
+                                              koma::doc::rotateStroke(s, static_cast<float>(b.x + b.width / 2),
+                                                                      static_cast<float>(b.y + b.height / 2), 90.0f);
+                                              return true;
+                                          },
+                                          "Transform stroke"));
+    CHECK(history.undoDepth() == depthAfterLayer + 3);
+    const VectorStroke& transformed = page->layers.back().strokes.front();
+    const koma::doc::Rect rotated = koma::doc::strokeBounds(transformed);
+    // A horizontal stroke rotated by 90 degrees is taller than it is wide.
+    CHECK(rotated.height > rotated.width);
+
+    // Deleting the stroke removes it from the display and from the history trail.
+    CHECK(koma::doc::ops::removeVectorStroke(document, history, pageId, layerId, strokeId));
+    CHECK(history.undoDepth() == depthAfterLayer + 4);
+    CHECK(page->layers.back().strokes.empty());
+    koma::canvas::CompositeTile empty =
+        koma::canvas::Compositor::tile(document, *page, {1, 1});
+    bool stillInk = false;
+    for (std::size_t i = 3; i < empty.pixels.size(); i += 4) {
+        if (empty.pixels[i] != 0) {
+            stillInk = true;
+            break;
+        }
+    }
+    CHECK(!stillInk);
+    CHECK(history.undo(document));
+    CHECK(page->layers.back().strokes.size() == 1);
+
+    // Every vector operation pushed exactly one entry: count them by undoing to
+    // the start and back.
+    // The delete was undone just above, so it sits on the redo stack: four steps
+    // are undoable and one is redoable, and the walk must restore both directions.
+    // The delete was undone just above, so it is on the redo stack rather than the
+    // undo stack: four steps are undoable and one is redoable.
+    CHECK(history.undoDepth() == depthAfterLayer + 3);
+    CHECK(history.redoDepth() == 1);
+    int steps = 0;
+    while (history.canUndo()) {
+        CHECK(history.undo(document));
+        ++steps;
+    }
+    CHECK(steps == static_cast<int>(depthAfterLayer) + 3);
+    int redone = 0;
+    while (history.canRedo()) {
+        CHECK(history.redo(document));
+        ++redone;
+    }
+    // Undoing *applied* edits pushes nothing back, so the redo walk replays what
+    // the undo walk consumed: four steps, ending at the document as it was.
+    // Walking back consumes exactly the undoable steps; walking forward replays
+    // those plus the delete that was already on the redo stack.
+    CHECK(steps == static_cast<int>(depthAfterLayer) + 3);
+    CHECK(redone == steps + 1);
+    CHECK(history.undoDepth() == depthAfterLayer + 4);
+    CHECK(history.redoDepth() == 0);
+    CHECK(page->layers.back().strokes.empty());
+    CHECK(document.validate(nullptr));
+}
+
+void testToolCharacter() {
+    using koma::paint::BrushId;
+    // Every tool in the UI list has a spec, a name, and a distinct identity.
+    CHECK(koma::paint::brushCount() == 8);
+    for (int i = 0; i < koma::paint::brushCount(); ++i) {
+        const BrushId id = koma::paint::brushAt(i);
+        CHECK(koma::paint::brushIndexOf(id) == i);
+        const koma::paint::BrushSpec spec = koma::paint::brushSpec(id);
+        CHECK(spec.name != nullptr && spec.name[0] != '\0');
+        CHECK(spec.id == id);
+    }
+
+    // The two new tools behave like the tools they claim to be.
+    const koma::paint::BrushSpec technical =
+        koma::paint::brushSpec(BrushId::TechnicalPen);
+    const koma::paint::BrushSpec shading = koma::paint::brushSpec(BrushId::Shading);
+    const koma::paint::BrushSpec inkSpec = koma::paint::brushSpec(BrushId::InkPen);
+
+    // Technical pen: pressure barely changes the width, and there is no taper.
+    const float technicalWide = koma::paint::radiusForPressure(technical, 1.0f);
+    const float technicalThin = koma::paint::radiusForPressure(technical, 0.0f);
+    CHECK(technicalWide / technicalThin < 1.10f);
+    CHECK(technical.taperEndsPx == 0.0f);
+    CHECK(technical.hardness >= 0.99f);
+    // Ink pen varies more with pressure and tapers.
+    const float inkWide = koma::paint::radiusForPressure(inkSpec, 1.0f);
+    const float inkThin = koma::paint::radiusForPressure(inkSpec, 0.0f);
+    CHECK(inkWide / inkThin > technicalWide / technicalThin);
+    CHECK(inkSpec.taperEndsPx > 0.0f);
+    // Shading: broad, very translucent, multiply, soft.
+    CHECK(shading.radiusPx > inkSpec.radiusPx * 2.0f);
+    CHECK(shading.alpha < inkSpec.alpha * 0.5f);
+    CHECK(shading.blend == koma::doc::BlendMode::Multiply);
+    CHECK(shading.hardness < 0.5f);
+
+    // And the rendered result differs too: ten passes of shading over one spot do
+    // not reach the density of one ink dab, while still darkening the paper.
+    {
+        koma::doc::RasterImage shaded;
+        shaded.resize(64, 64);
+        koma::doc::TileRecorder recorder(shaded);
+        koma::paint::InputSample sample;
+        sample.x = 32.0f;
+        sample.y = 32.0f;
+        sample.pressure = 1.0f;
+        koma::paint::Dab dab;
+        dab.x = 32.0f;
+        dab.y = 32.0f;
+        dab.radius = shading.radiusPx;
+        dab.alpha = koma::paint::alphaForPressure(shading, 1.0f);
+        for (int i = 0; i < 10; ++i) {
+            koma::paint::rasteriseDab(shaded, dab, shading, ink(), &recorder);
+        }
+        const int shadedAlpha = shaded.pixel(32, 32).a;
+
+        koma::doc::RasterImage inked;
+        inked.resize(64, 64);
+        koma::doc::TileRecorder inkRecorder(inked);
+        koma::paint::Dab inkDab;
+        inkDab.x = 32.0f;
+        inkDab.y = 32.0f;
+        inkDab.radius = inkSpec.radiusPx;
+        inkDab.alpha = koma::paint::alphaForPressure(inkSpec, 1.0f);
+        koma::paint::rasteriseDab(inked, inkDab, inkSpec, ink(), &inkRecorder);
+        const int inkAlpha = inked.pixel(32, 32).a;
+        CHECK(shadedAlpha > 0);
+        CHECK(shadedAlpha < inkAlpha);
+        // Ten passes must still be visibly darker than one.
+        koma::doc::RasterImage once;
+        once.resize(64, 64);
+        koma::doc::TileRecorder onceRecorder(once);
+        koma::paint::rasteriseDab(once, dab, shading, ink(), &onceRecorder);
+        CHECK(shadedAlpha > once.pixel(32, 32).a * 3);
+        (void)sample;
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -924,6 +1276,12 @@ int main() {
     testLayerOperations();
     std::printf("== undo sequences\n");
     testUndoSequences();
+    std::printf("== shape tools\n");
+    testShapeTools();
+    std::printf("== vector layers\n");
+    testVectorLayers();
+    std::printf("== tool character\n");
+    testToolCharacter();
 
     std::printf("\n  %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

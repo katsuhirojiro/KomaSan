@@ -9,6 +9,7 @@
 // drawn.
 #pragma once
 
+#include "doc/image.h"
 #include "geom/curve.h"
 
 #include <cstdint>
@@ -51,5 +52,21 @@ bool removePoint(VectorStroke& stroke, std::size_t index);
 
 //! Length along the stroke, in document pixels.
 float strokeLength(const VectorStroke& stroke);
+
+//! Bounding box of the stroke including its radius, as a pixel rectangle.
+Rect strokeBounds(const VectorStroke& stroke);
+
+// --- editing ---------------------------------------------------------------
+// Transformations keep every point editable: they move the points, they do not
+// flatten anything. A selection that is scaled and then scaled back is the same
+// stroke, which is what makes vector work non-destructive.
+
+void translateStroke(VectorStroke& stroke, float dx, float dy);
+//! Scales positions and radii about (`cx`, `cy`).
+void scaleStroke(VectorStroke& stroke, float cx, float cy, float factor);
+//! Rotates positions about (`cx`, `cy`) by `degrees`.
+void rotateStroke(VectorStroke& stroke, float cx, float cy, float degrees);
+//! Moves one point (point-level editing).
+bool movePoint(VectorStroke& stroke, std::size_t index, float x, float y);
 
 }  // namespace koma::doc

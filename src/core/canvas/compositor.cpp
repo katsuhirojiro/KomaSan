@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "canvas/compositor.h"
 
+#include "canvas/vector_render.h"
+
 #include <algorithm>
 
 namespace koma::canvas {
@@ -67,6 +69,16 @@ CompositeTile Compositor::tile(const doc::Document& document, const doc::Page& p
         const std::uint8_t alphaScale = static_cast<std::uint8_t>(
             std::clamp(layer.opacity, 0.0f, 1.0f) * 255.0f + 0.5f);
         if (alphaScale == 0) continue;
+        // Vector layers are flattened into the tile on demand: the display path
+        // stays one path, and a stroke is re-rendered at the zoom in use instead
+        // of being a bitmap fixed at the zoom it was drawn at.
+        if (layer.isVector()) {
+            std::vector<std::uint8_t> flattened(kTileBytes, 0);
+            if (rasteriseVectorTile(layer, coord, flattened)) {
+                blend(result.pixels, flattened, alphaScale, layer.blend);
+            }
+            continue;
+        }
         // Template layers show their shared asset; everything else shows its own
         // content. This is the only place the difference is resolved.
         const doc::RasterImage* image = &layer.raster;

@@ -86,4 +86,60 @@ bool removePoint(VectorStroke& stroke, std::size_t index) {
     return true;
 }
 
+Rect strokeBounds(const VectorStroke& stroke) {
+    if (stroke.points.empty()) return {};
+    float minX = stroke.points.front().x;
+    float maxX = minX;
+    float minY = stroke.points.front().y;
+    float maxY = minY;
+    float maxRadius = stroke.points.front().radius;
+    for (const VectorPoint& point : stroke.points) {
+        minX = std::min(minX, point.x);
+        maxX = std::max(maxX, point.x);
+        minY = std::min(minY, point.y);
+        maxY = std::max(maxY, point.y);
+        maxRadius = std::max(maxRadius, point.radius);
+    }
+    const int x0 = static_cast<int>(std::floor(minX - maxRadius));
+    const int y0 = static_cast<int>(std::floor(minY - maxRadius));
+    const int x1 = static_cast<int>(std::ceil(maxX + maxRadius));
+    const int y1 = static_cast<int>(std::ceil(maxY + maxRadius));
+    return Rect{x0, y0, x1 - x0, y1 - y0};
+}
+
+void translateStroke(VectorStroke& stroke, float dx, float dy) {
+    for (VectorPoint& point : stroke.points) {
+        point.x += dx;
+        point.y += dy;
+    }
+}
+
+void scaleStroke(VectorStroke& stroke, float cx, float cy, float factor) {
+    if (factor <= 0.0f) return;
+    for (VectorPoint& point : stroke.points) {
+        point.x = cx + (point.x - cx) * factor;
+        point.y = cy + (point.y - cy) * factor;
+        point.radius = std::max(0.1f, point.radius * factor);
+    }
+}
+
+void rotateStroke(VectorStroke& stroke, float cx, float cy, float degrees) {
+    const float radians = degrees * 3.14159265358979323846f / 180.0f;
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    for (VectorPoint& point : stroke.points) {
+        const float dx = point.x - cx;
+        const float dy = point.y - cy;
+        point.x = cx + dx * c - dy * s;
+        point.y = cy + dx * s + dy * c;
+    }
+}
+
+bool movePoint(VectorStroke& stroke, std::size_t index, float x, float y) {
+    if (index >= stroke.points.size()) return false;
+    stroke.points[index].x = x;
+    stroke.points[index].y = y;
+    return true;
+}
+
 }  // namespace koma::doc

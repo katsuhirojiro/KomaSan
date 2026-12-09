@@ -16,12 +16,14 @@
 namespace koma::paint {
 
 enum class BrushId : std::uint16_t {
-    Pencil = 1,
-    SketchPencil = 2,
-    InkPen = 3,
-    Marker = 4,
+    Pencil = 1,       //!< graphite: grainy, pressure darkens more than it widens
+    SketchPencil = 2, //!< soft and wide: construction drawing
+    InkPen = 3,       //!< hard, near-opaque, tapered ends, speed-thinned
+    Marker = 4,       //!< broad, translucent, multiply
     Eraser = 5,
-    VectorPen = 6,
+    VectorPen = 6,    //!< editable stroke, re-flattened at display zoom
+    TechnicalPen = 7, //!< constant width, uniform density: ruling pen
+    Shading = 8,      //!< broad, very low density, builds up slowly
 };
 
 struct BrushSpec {
@@ -49,6 +51,13 @@ struct BrushSpec {
 //! The preset table. Values are deliberately distinct per tool and are covered
 //! by behavioural tests (see tests/unit/paint_test.cpp).
 BrushSpec brushSpec(BrushId id);
+
+//! The tools in the order the UI shows them (tints, pencils, pens, then the
+//! eraser, then vectors), and their indices. One list, so a menu, a shortcut and
+//! a test cannot disagree about what tool 3 is.
+int brushCount();
+BrushId brushAt(int index);
+int brushIndexOf(BrushId id);
 
 const char* brushName(BrushId id);
 
