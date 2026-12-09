@@ -30,8 +30,20 @@ public:
     explicit SheetEngine(int levelCount);
 
     // --- document -----------------------------------------------------
-    const Scene& scene() const { return m_scene; }
+    const Scene& scene() const { return *m_scene; }
     void reset(Scene scene);
+
+    //! Point the engine at a scene owned elsewhere — the document's page — so
+    //! there is one authoritative sheet, not a copy synced by hand. Passing
+    //! nullptr returns the engine to the scene it owns.
+    void bindScene(Scene* scene);
+    bool bound() const { return m_scene != &m_owned; }
+
+    //! When false, edits mutate the scene but are not pushed onto the engine's
+    //! own undo stack. The document's history records them instead, so a user
+    //! sees one undo stack rather than one per workspace.
+    void setUndoTracking(bool on) { m_undoTracking = on; }
+    bool undoTracking() const { return m_undoTracking; }
 
     // --- editing ------------------------------------------------------
     //! Run one edit. `fn` mutates the scene through a transaction; the result
@@ -72,7 +84,9 @@ public:
     ChangeSet undoableClearSelection();
 
 private:
-    Scene m_scene;
+    Scene m_owned;
+    Scene* m_scene = &m_owned;
+    bool m_undoTracking = true;
     hist::UndoStack m_undo;
     SelectionState m_selection;
     PlaybackState m_playback;

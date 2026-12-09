@@ -57,8 +57,13 @@ int main(int argc, char** argv) {
             qWarning("could not create the sample page");
             return 1;
         }
+        // One document, two views of it: the sheet controller follows whichever
+        // page the canvas is on, and holds no document of its own (docs 21).
+        controller.follow(&canvasController);
         view.setInitialProperties({{QStringLiteral("controller"),
-                                    QVariant::fromValue<QObject*>(&canvasController)}});
+                                    QVariant::fromValue<QObject*>(&canvasController)},
+                                   {QStringLiteral("sheet"),
+                                    QVariant::fromValue<QObject*>(&controller)}});
         view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
     } else {
         view.setInitialProperties({{QStringLiteral("sheet"),

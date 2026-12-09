@@ -9,10 +9,13 @@
 // one document to save.
 #pragma once
 
+#include "animation/xsheet/model.h"
 #include "doc/layer.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace koma::doc {
@@ -23,16 +26,37 @@ enum class DocumentKind : std::uint8_t {
     Animation = 2,
 };
 
+//! Which page holds the artwork of an X-sheet drawing.
+//!
+//! The sheet owns drawing *identity* (`anim::DrawingId`, what an exposure
+//! references); the document owns the artwork, which lives in one page. A hold
+//! repeats the drawing id, so ten held frames cost one exposure each and one
+//! drawing — never ten copies of the pixels.
+struct AnimationLink {
+    anim::DrawingId drawing = 0;      //!< what the X-sheet references
+    std::uint32_t artworkPageId = 0;  //!< page with the artwork; 0 = not drawn yet
+
+    friend bool operator==(const AnimationLink&, const AnimationLink&) = default;
+};
+
 struct Page {
     std::uint32_t id = 0;
     std::string name;
     int width = 0;   //!< document pixels
     int height = 0;
     std::vector<Layer> layers;
-    //! X-sheet section for this page (empty for pure illustration pages).
-    //! This is the byte stream from `koma::anim::serialiseScene`, so the
-    //! exposure model is the X-sheet's own, not a copy.
-    std::vector<std::uint8_t> sheet;
+    //! The page's X-sheet, live and typed — the same `anim::Scene` the engine
+    //! edits, not a serialised copy. Absent on pages that carry no animation
+    //! data, so an ordinary illustration page pays nothing for this feature.
+    std::optional<anim::Scene> scene;
+    //! Drawing id → artwork page, for the drawings this sheet can show.
+    std::vector<AnimationLink> drawingLinks;
+
+    bool hasAnimation() const { return scene.has_value(); }
+    const AnimationLink* linkForDrawing(anim::DrawingId drawing) const;
+    //! Artwork page for a sheet drawing, or 0 when the drawing has no artwork
+    //! yet (the third state: blank cell, missing artwork, drawn).
+    std::uint32_t artworkPageFor(anim::DrawingId drawing) const;
 
     Layer* layerAt(int index);
     const Layer* layerAt(int index) const;
@@ -102,6 +126,29 @@ public:
     bool movePage(int from, int to);
     bool renamePage(int index, const std::string& name);
 
+    // --- animation (the X-sheet as part of the document) -----------------
+    //! Gives the page an X-sheet: one drawing level, no rows, no drawings.
+    //! Idempotent: a page that already has one is left untouched (false).
+    bool enableAnimation(int pageIndex, const std::string& levelName = {});
+    //! Drops the page's X-sheet and its drawing links. Purely presentational
+    //! for a page that also holds artwork, so it is allowed at any time.
+    bool disableAnimation(int pageIndex);
+
+    //! Creates a drawing page (fresh page and layer ids, one raster layer) and
+    //! registers `drawing` in one of the sheet's levels (column `levelIndex`),
+    //! linked to it. The drawing number continues that column's numbering.
+    //! Returns the new drawing id, or 0 when the page has no X-sheet or the
+    //! level index is out of range.
+    anim::DrawingId addAnimationDrawing(int pageIndex, int width, int height,
+                                        const std::string& name = {},
+                                        int levelIndex = 0);
+
+    //! Links (or, with 0, unlinks) the artwork page of `drawing`.
+    bool linkAnimationDrawing(int pageIndex, anim::DrawingId drawing,
+                              std::uint32_t artworkPageId);
+    //! The first page whose sheet exposes `drawing`, or nullptr.
+    const Page* sheetPageForDrawing(anim::DrawingId drawing) const;
+
     // --- layers ---------------------------------------------------------
     Layer& addLayer(int pageIndex, LayerKind kind, const std::string& name = {});
     bool removeLayer(int pageIndex, int layerIndex);
@@ -122,7 +169,8 @@ public:
     std::uint32_t nextAssetId() const { return m_nextAssetId; }
 
     //! Structural check used by tests and by the loader: page sizes sane, ids
-    //! unique, template layers locked, layer payload matching its kind.
+    //! unique, template layers locked, layer payload matching its kind, every
+    //! X-sheet valid, every drawing link resolving to a real page.
     bool validate(std::string* problem = nullptr) const;
 
 private:

@@ -69,3 +69,21 @@ add_canvas_test(vector_ui_test vector_ui_test.cpp)
 # P4/P5: paint cost, partial repaint correctness, sustained drawing, cache memory
 # and latency, measured in the running item.
 add_canvas_test(canvas_perf_test canvas_perf_test.cpp)
+
+# Workspace integration (docs 21): the canvas, the storyboard page manager and
+# the X-sheet in one window, on one document, with one undo stack. This target is
+# the only one that also compiles the sheet controller, because it is the only
+# test where both workspaces run at once.
+qt_add_executable(workspace_test workspace_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp)
+target_include_directories(workspace_test PRIVATE ../../src/ui/qml)
+target_link_libraries(workspace_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(workspace_test "workspace_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME workspace_test COMMAND workspace_test)
+set_tests_properties(workspace_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

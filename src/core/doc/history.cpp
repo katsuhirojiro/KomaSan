@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "doc/history.h"
 
+#include "animation/xsheet/serialise.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -20,8 +22,21 @@ std::size_t layerBytes(const Layer& layer) {
     return total;
 }
 
+std::size_t sceneBytes(const anim::Scene& scene) {
+    std::size_t total = sizeof(anim::Scene) + scene.levels.size() * sizeof(anim::Level);
+    for (const anim::Level& level : scene.levels) {
+        total += level.sheet.size() * sizeof(anim::Exposure);
+        total += level.drawings.size() * sizeof(anim::Drawing);
+        total += level.name.size();
+        for (const auto& entry : level.drawingNames) total += entry.second.size();
+    }
+    return total;
+}
+
 std::size_t pageBytes(const Page& page) {
-    std::size_t total = sizeof(Page) + page.name.size() + page.sheet.size();
+    std::size_t total = sizeof(Page) + page.name.size();
+    if (page.scene) total += sceneBytes(*page.scene);
+    total += page.drawingLinks.size() * sizeof(AnimationLink);
     for (const Layer& layer : page.layers) total += layerBytes(layer);
     return total;
 }
@@ -79,6 +94,8 @@ std::size_t Edit::byteSize() const {
         total += layerBytes(layer);
     }
     if (kind == EditKind::PageInsert || kind == EditKind::PageRemove) total += pageBytes(page);
+    total += cells.size() * sizeof(SheetCellPatch);
+    total += sheetBefore.size() + sheetAfter.size();
     total += nameBefore.size() + nameAfter.size() + label.size() + propsBefore.name.size() +
              propsAfter.name.size();
     return total;
@@ -236,6 +253,61 @@ bool History::apply(Document& document, const Edit& edit, bool forward) {
             return false;
         }
         page->name = forward ? edit.nameAfter : edit.nameBefore;
+        return true;
+    }
+    case EditKind::SheetCells: {
+        Page* page = document.pageById(edit.pageId);
+        if (!page || !page->scene) {
+            m_lastApplyError = "the page this X-sheet edit belongs to no longer has one";
+            return false;
+        }
+        for (const SheetCellPatch& patch : edit.cells) {
+            anim::Level* level = page->scene->levelById(patch.levelId);
+            if (!level) {
+                m_lastApplyError = "the X-sheet level this edit belongs to no longer exists";
+                return false;
+            }
+            if (patch.row < 0) continue;
+            if (static_cast<int>(level->sheet.size()) <= patch.row)
+                level->sheet.resize(static_cast<std::size_t>(patch.row) + 1,
+                                    anim::Exposure::blank());
+            level->sheet[static_cast<std::size_t>(patch.row)] =
+                forward ? patch.after : patch.before;
+        }
+        return true;
+    }
+    case EditKind::SheetScene: {
+        Page* page = document.pageById(edit.pageId);
+        if (!page) {
+            m_lastApplyError = "the page this X-sheet change belongs to no longer exists";
+            return false;
+        }
+        const std::vector<std::uint8_t>& bytes = forward ? edit.sheetAfter : edit.sheetBefore;
+        if (bytes.empty()) {
+            page->scene.reset();
+            page->drawingLinks.clear();
+            return true;
+        }
+        anim::DeserialiseResult loaded = anim::deserialiseScene(bytes);
+        if (!loaded.ok()) {
+            m_lastApplyError = "the stored X-sheet could not be read back: " + loaded.error.message;
+            return false;
+        }
+        page->scene = std::move(*loaded.scene);
+        return true;
+    }
+    case EditKind::SheetLink: {
+        Page* page = document.pageById(edit.pageId);
+        const int pageIndex = document.pageIndexById(edit.pageId);
+        if (!page || !page->scene || pageIndex < 0) {
+            m_lastApplyError = "the page this drawing link belongs to no longer has an X-sheet";
+            return false;
+        }
+        if (!document.linkAnimationDrawing(pageIndex, edit.drawing,
+                                           forward ? edit.linkAfter : edit.linkBefore)) {
+            m_lastApplyError = "the artwork page for this drawing no longer exists";
+            return false;
+        }
         return true;
     }
     }

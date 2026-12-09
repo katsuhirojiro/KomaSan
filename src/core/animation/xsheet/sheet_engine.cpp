@@ -21,14 +21,22 @@ inline ChangeSet opSetCell(Scene& scene, hist::Txn& txn, int row, int level,
 SheetEngine::SheetEngine(int levelCount) {
     for (int i = 0; i < levelCount; ++i) {
         Level level;
-        level.id = m_scene.allocateLevelId();
+        level.id = m_owned.allocateLevelId();
         level.name = "Level " + std::to_string(i + 1);
-        m_scene.levels.push_back(std::move(level));
+        m_owned.levels.push_back(std::move(level));
     }
 }
 
+void SheetEngine::bindScene(Scene* scene) {
+    m_scene = scene ? scene : &m_owned;
+    m_undo.clear();
+    m_selection = SelectionState{};
+    m_playback = PlaybackState{};
+    m_playing = false;
+}
+
 void SheetEngine::reset(Scene scene) {
-    m_scene = std::move(scene);
+    *m_scene = std::move(scene);
     m_undo.clear();
     m_selection = SelectionState{};
     m_playback = PlaybackState{};
@@ -39,17 +47,17 @@ ChangeSet SheetEngine::edit(
     const std::string& label,
     const std::function<ChangeSet(Scene&, hist::Txn&)>& fn) {
     if (!fn) return ChangeSet{};
-    hist::Txn txn(m_scene);
-    const int rowsBefore = m_scene.rowCount();
-    const int levelsBefore = m_scene.levelCount();
-    ChangeSet changes = fn(m_scene, txn);
+    hist::Txn txn(*m_scene);
+    const int rowsBefore = m_scene->rowCount();
+    const int levelsBefore = m_scene->levelCount();
+    ChangeSet changes = fn(*m_scene, txn);
 
     // Operations flag LengthChanged/LevelsChanged conservatively (a cell write
     // may grow the sheet, a filter may add a level). Report those kinds only
     // when the document really changed shape: otherwise every cell edit would
     // force the view to reload the whole sheet (docs 17 §4).
-    const bool lengthChanged = m_scene.rowCount() != rowsBefore;
-    const bool levelsChanged = m_scene.levelCount() != levelsBefore;
+    const bool lengthChanged = m_scene->rowCount() != rowsBefore;
+    const bool levelsChanged = m_scene->levelCount() != levelsBefore;
     ChangeSet reported;
     changes.forEach([&](Change change) {
         if (change.kind == Change::Kind::LengthChanged && !lengthChanged) return;
@@ -58,35 +66,35 @@ ChangeSet SheetEngine::edit(
     });
 
     if (txn.empty()) return reported;  // nothing happened: keep the stack clean
-    m_undo.push(txn.finish(label));
+    if (m_undoTracking) m_undo.push(txn.finish(label));
     return reported;
 }
 
 ChangeSet SheetEngine::undo() {
     ChangeSet changes;
-    if (!m_undo.undo(m_scene)) return changes;
+    if (!m_undo.undo(*m_scene)) return changes;
     changes.addLevels();
     changes.addLength();
     m_playback.frame = std::clamp(m_playback.frame, 0,
-                                  std::max(0, m_scene.rowCount() - 1));
+                                  std::max(0, m_scene->rowCount() - 1));
     return changes;
 }
 
 ChangeSet SheetEngine::redo() {
     ChangeSet changes;
-    if (!m_undo.redo(m_scene)) return changes;
+    if (!m_undo.redo(*m_scene)) return changes;
     changes.addLevels();
     changes.addLength();
     return changes;
 }
 
 void SheetEngine::setFrame(int frame) {
-    m_playback.frame = std::clamp(frame, 0, std::max(0, m_scene.rowCount() - 1));
+    m_playback.frame = std::clamp(frame, 0, std::max(0, m_scene->rowCount() - 1));
     m_selection.active.row = m_playback.frame;
 }
 
 void SheetEngine::stepPlayback() {
-    m_playback.frame = advanceFrame(m_scene, m_playback, m_playback.frame);
+    m_playback.frame = advanceFrame(*m_scene, m_playback, m_playback.frame);
     m_selection.active.row = m_playback.frame;
 }
 
@@ -117,7 +125,7 @@ ChangeSet SheetEngine::moveCells(int fromLevel, int fromRow, int rows,
 }
 
 ChangeSet SheetEngine::copySelection() {
-    m_clipboard = koma::anim::copy(m_scene, m_selection.range());
+    m_clipboard = koma::anim::copy(*m_scene, m_selection.range());
     return ChangeSet{};
 }
 

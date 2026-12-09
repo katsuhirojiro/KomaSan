@@ -10,8 +10,11 @@
 //   META IDST ASST* (PAGE LAYR (RAST|VECT) XSHT)*
 //
 // Version 2 stores template layers as references to shared ASST assets instead
-// of copying the image into every page. Version 1 files are refused with a
-// clear message rather than misparsed; nothing has been released with them.
+// of copying the image into every page; version 3 adds the animation drawing
+// links (ALNK) that tie a sheet drawing to the page holding its artwork. A
+// version-2 file still opens: it simply has no animation links. Version 1 files
+// are refused with a clear message rather than misparsed; nothing has been
+// released with them.
 //
 // Tags are ASCII. Unknown tags are skipped, so a newer file opens in an older
 // build without losing the rest of the document; a corrupt CRC, a truncated
@@ -27,7 +30,9 @@
 
 namespace koma::doc {
 
-inline constexpr std::uint16_t kKomaFormatVersion = 2;
+inline constexpr std::uint16_t kKomaFormatVersion = 3;
+//! Files this build can read: 2 (no animation links) and 3.
+inline constexpr std::uint16_t kMinReadableVersion = 2;
 inline constexpr char kKomaMagic[4] = {'K', 'O', 'M', 'A'};
 
 struct EncodeResult {

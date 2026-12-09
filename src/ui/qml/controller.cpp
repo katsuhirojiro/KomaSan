@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "controller.h"
 
+#include "canvas_controller.h"
 #include "clipboard.h"
 #include "ops.h"
 #include "serialise.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <optional>
 
 namespace koma::ui {
 using namespace koma::anim;
@@ -67,9 +69,108 @@ SheetController::SheetController(QObject* parent) : QObject(parent) {
     connect(&m_playTimer, &QTimer::timeout, this, &SheetController::onPlaybackTick);
 }
 
+// ----------------------------------------------------------- shared document
+
+bool SheetController::attach(koma::doc::Document* document, koma::doc::History* history,
+                             std::uint32_t pageId, bool createIfMissing) {
+    if (!document || !history) {
+        reportError(QStringLiteral("attach: a document and its history are required"));
+        return false;
+    }
+    const int index = document->pageIndexById(pageId);
+    koma::doc::Page* page = index >= 0 ? document->pageAt(index) : nullptr;
+    if (!page) {
+        reportError(QStringLiteral("attach: page %1 is not in this document")
+                        .arg(static_cast<uint>(pageId)));
+        return false;
+    }
+    if (!page->scene) {
+        if (!createIfMissing) {
+            reportError(QStringLiteral("attach: page %1 has no X-sheet")
+                            .arg(static_cast<uint>(pageId)));
+            return false;
+        }
+        if (!document->enableAnimation(index))
+            reportError(QStringLiteral("attach: could not give page %1 an X-sheet")
+                            .arg(static_cast<uint>(pageId)));
+        page = document->pageAt(index);
+        if (!page || !page->scene) return false;
+    }
+
+    m_document = document;
+    m_history = history;
+    m_pageId = pageId;
+    // The engine edits the document's scene; it keeps no undo stack of its own,
+    // because the document's history is the one the artist sees.
+    m_engine.bindScene(&*page->scene);
+    m_engine.setUndoTracking(false);
+    m_clipboard = koma::anim::CellClipboard{};
+    m_playback.frame = 0;
+    m_playback.rangeStart = 0;
+    m_playback.rangeEnd = -1;
+    refreshPlayRange();
+    m_lastError.clear();
+    emit documentChanged();
+    emit frameChanged(m_playback.frame);
+    emit selectionChanged();
+    return true;
+}
+
+void SheetController::detach() {
+    if (!m_document) return;
+    m_document = nullptr;
+    m_history = nullptr;
+    m_pageId = 0;
+    m_engine.setUndoTracking(true);
+    m_engine.bindScene(nullptr);
+    m_clipboard = koma::anim::CellClipboard{};
+    m_lastError.clear();
+    emit documentChanged();
+}
+
+void SheetController::follow(CanvasController* canvas) {
+    if (!canvas) return;
+    const auto bindActivePage = [this, canvas]() {
+        koma::doc::Page* page = canvas->activePage();
+        if (!page) return;
+        if (bound() && boundPageId() == page->id) return;
+        if (page->scene)
+            attach(&canvas->document(), &canvas->history(), page->id, /*createIfMissing=*/false);
+        else
+            detach();
+    };
+    connect(canvas, &CanvasController::documentChanged, this, bindActivePage);
+    bindActivePage();
+}
+
+void SheetController::resync() {
+    if (!m_document) return;
+    const int index = m_document->pageIndexById(m_pageId);
+    koma::doc::Page* page = index >= 0 ? m_document->pageAt(index) : nullptr;
+    if (!page || !page->scene) {
+        // The page or its sheet is gone (an undo of "enable animation", a page
+        // deletion). Editing a freed scene would be the bug this prevents.
+        m_engine.bindScene(nullptr);
+        m_document = nullptr;
+        m_history = nullptr;
+        m_pageId = 0;
+        m_engine.setUndoTracking(true);
+        reportError(QStringLiteral("this page no longer has an X-sheet"));
+        emit documentChanged();
+        return;
+    }
+    m_engine.bindScene(&*page->scene);
+    m_engine.setUndoTracking(false);
+}
+
 // ------------------------------------------------------------------ document
 
 bool SheetController::newDocument(int levels, int drawingsPerLevel, int hold) {
+    if (bound()) {
+        reportError(QStringLiteral("this X-sheet belongs to a document; a second "
+                                   "document here would be a competing one"));
+        return false;
+    }
     if (levels <= 0 || drawingsPerLevel <= 0 || hold <= 0) {
         reportError(QStringLiteral("newDocument: levels, drawings and hold must be positive"));
         return false;
@@ -128,6 +229,11 @@ bool SheetController::saveSheet(const QString& path) {
 }
 
 bool SheetController::loadSheet(const QString& path) {
+    if (bound()) {
+        reportError(QStringLiteral("this X-sheet belongs to a document; open the "
+                                   "document instead of a bare sheet"));
+        return false;
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         reportError(QStringLiteral("cannot read %1: %2").arg(path, file.errorString()));
@@ -174,12 +280,20 @@ void SheetController::setFrame(int frame) {
     emit changed(span);
 }
 
-bool SheetController::canUndo() const { return m_engine.canUndo(); }
+bool SheetController::canUndo() const {
+    if (bound()) return m_history && m_history->canUndo();
+    return m_engine.canUndo();
+}
 
-bool SheetController::canRedo() const { return m_engine.canRedo(); }
+bool SheetController::canRedo() const {
+    if (bound()) return m_history && m_history->canRedo();
+    return m_engine.canRedo();
+}
 
 QString SheetController::undoLabel() const {
-    // Labels come from the engine's own stack: no second history lives here.
+    // Bound: the label comes from the document's one history, so the sheet says
+    // "Ink" when the last action was a stroke and "Set Cell" when it was a cell.
+    if (bound()) return m_history ? QString::fromStdString(m_history->undoLabel()) : QString();
     return QString::fromStdString(m_engine.undoLabel());
 }
 
@@ -363,10 +477,24 @@ bool SheetController::commit(const ChangeSet& changes, const QString& label) {
 bool SheetController::commitEdit(
     const QString& label,
     const std::function<ChangeSet(Scene&, hist::Txn&)>& fn) {
+    // Snapshot before the edit so the document history can record exactly what
+    // changed: cells when values moved, the whole scene when a level appeared.
+    std::optional<koma::doc::SheetEditRecorder> recorder;
+    if (bound()) recorder.emplace(m_engine.scene());
+
     const ChangeSet changes = m_engine.edit(label.toStdString(), fn);
     if (changes.empty()) {
         reportError(label + QStringLiteral(": rejected (locked or out of range)"));
         return false;
+    }
+    if (bound() && m_history && recorder) {
+        koma::doc::Edit edit = recorder->finish(m_engine.scene(), m_pageId, label.toStdString());
+        if (edit.kind == koma::doc::EditKind::SheetCells && edit.cells.empty()) {
+            // The operation ran but changed nothing that is stored: no entry, so
+            // undo cannot become a no-op step the artist has to click through.
+        } else {
+            m_history->push(std::move(edit));
+        }
     }
     return commit(changes, label);
 }
@@ -496,6 +624,23 @@ bool SheetController::applyPattern(const QString& name, int arg, int arg2) {
 }
 
 bool SheetController::undo() {
+    if (bound()) {
+        if (!m_history || !m_document || !m_history->undo(*m_document)) {
+            reportError(m_history ? QString::fromStdString(m_history->lastApplyError())
+                                  : QStringLiteral("undo: nothing to undo"));
+            return false;
+        }
+        resync();
+        m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
+        clampSelection();
+        emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
+                                 {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
+                                 {QStringLiteral("needsFullReload"), true}});
+        emit documentChanged();
+        emit selectionChanged();
+        m_lastError.clear();
+        return true;
+    }
     const ChangeSet changes = m_engine.undo();
     if (changes.empty()) {
         reportError(QStringLiteral("undo: nothing to undo"));
@@ -513,6 +658,23 @@ bool SheetController::undo() {
 }
 
 bool SheetController::redo() {
+    if (bound()) {
+        if (!m_history || !m_document || !m_history->redo(*m_document)) {
+            reportError(m_history ? QString::fromStdString(m_history->lastApplyError())
+                                  : QStringLiteral("redo: nothing to redo"));
+            return false;
+        }
+        resync();
+        m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
+        clampSelection();
+        emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
+                                 {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
+                                 {QStringLiteral("needsFullReload"), true}});
+        emit documentChanged();
+        emit selectionChanged();
+        m_lastError.clear();
+        return true;
+    }
     const ChangeSet changes = m_engine.redo();
     if (changes.empty()) {
         reportError(QStringLiteral("redo: nothing to redo"));

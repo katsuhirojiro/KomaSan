@@ -9,6 +9,9 @@
 //   * a rejected operation leaves the document untouched and reports why.
 #pragma once
 
+#include "doc/document.h"
+#include "doc/history.h"
+#include "doc/sheet_history.h"
 #include "sheet_engine.h"
 #include "view.h"
 
@@ -19,6 +22,8 @@
 #include <QVariantMap>
 
 namespace koma::ui {
+
+class CanvasController;
 
 class SheetController : public QObject {
     Q_OBJECT
@@ -36,6 +41,28 @@ public:
     explicit SheetController(QObject* parent = nullptr);
 
     // --- document ------------------------------------------------------
+    //! Bind this controller to one page's X-sheet inside the shared document.
+    //!
+    //! After this call the sheet *is* the document's: the engine edits the
+    //! page's own `anim::Scene`, every gesture is recorded in the document's
+    //! history (the same stack the canvas uses), and undo/redo walk that one
+    //! stack. A page without an X-sheet gets one when `createIfMissing` is true
+    //! — that is the only place the animation side creates document structure.
+    //! Returns false (and stays detached) when the page does not exist.
+    bool attach(koma::doc::Document* document, koma::doc::History* history,
+                std::uint32_t pageId, bool createIfMissing = true);
+    //! Back to the standalone sheet (the `--xsheet` workspace, its own file).
+    void detach();
+    bool bound() const { return m_document != nullptr; }
+
+    //! Follow a canvas controller: whenever its active page changes, re-bind to
+    //! that page's X-sheet. This is what makes the Animate workspace mean "the
+    //! X-sheet of the page I am drawing", not a second document (docs 21 §6).
+    //! The controller does not take ownership and does not create a sheet; the
+    //! page must already have one (the canvas controller adds it, undoably).
+    void follow(CanvasController* canvas);
+    std::uint32_t boundPageId() const { return m_pageId; }
+
     Q_INVOKABLE bool newDocument(int levels, int drawingsPerLevel, int hold);
     Q_INVOKABLE bool saveSheet(const QString& path);
     Q_INVOKABLE bool loadSheet(const QString& path);
@@ -108,6 +135,10 @@ signals:
     //! (Kept as one signal so QML gets both a property and an event.)
 
 private:
+    //! Re-point the engine after the page's scene may have been replaced or
+    //! destroyed (an undo of "enable animation", a page deletion). Detaches and
+    //! reports when the sheet is gone, instead of editing freed memory.
+    void resync();
     koma::anim::ViewGeometry viewGeometry() const;
     void reportError(const QString& message);
     //! Keep the selection inside the document after a structural edit. OpenToonz
@@ -122,6 +153,11 @@ private:
     void refreshPlayRange();
 
     koma::anim::SheetEngine m_engine;
+    // Bound mode: the authoritative sheet lives in `m_document` at `m_pageId`,
+    // and history lives in `m_history`. Both are null when standalone.
+    koma::doc::Document* m_document = nullptr;
+    koma::doc::History* m_history = nullptr;
+    std::uint32_t m_pageId = 0;
     koma::anim::PlaybackState m_playback;
     koma::anim::CellClipboard m_clipboard;
     QTimer m_playTimer;

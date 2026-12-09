@@ -225,12 +225,12 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          for test in canvas_input_test vector_ui_test canvas_perf_test; do
+          for test in canvas_input_test vector_ui_test canvas_perf_test workspace_test; do
             log="/tmp/${test}.log"
             timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
             rc=$?
             echo "::notice::${test} exit ${rc}"
-            grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout" \
+            grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout|workspace|page|sheet|G[0-9]" \
               | head -12 | cut -c1-200 | sed 's/^/::notice::  /'
             if [ $rc -ne 0 ]; then
               # QCOMPARE prints its actual and expected on the two lines after the
@@ -242,6 +242,23 @@ jobs:
             fi
           done
           exit 0
+
+      # Shared document and workspace integration (docs 21): the gate checks and
+      # the core measurements (page switching, multipage save/reopen, X-sheet
+      # edits, history budget). Direct so its numbers survive ctest's log.
+      - name: Shared document and workspace integration test (direct, verbose)
+        if: always()
+        run: |
+          set +e
+          timeout 300 ./build/tests/unit/integration_test 2>&1 | tee /tmp/integration.log
+          rc=${PIPESTATUS[0]}
+          echo "::notice::integration_test exit $rc"
+          grep -E "^(==|  [a-zA-Z0-9])" /tmp/integration.log | grep -vE "^  *$" \
+            | head -26 | cut -c1-200 | sed 's/^/::notice::  /'
+          if [ $rc -ne 0 ]; then
+            grep -E "FAIL" /tmp/integration.log | head -20 | cut -c1-200 | sed 's/^/::error::  /'
+          fi
+          exit $rc
 
       # Canvas: rendering and memory, through the same Renderer the item uses.
       - name: Canvas rendering and memory benchmark (host numbers, no assertions)

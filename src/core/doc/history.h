@@ -36,6 +36,18 @@ enum class EditKind : std::uint8_t {
     PageRemove,        //!< include the page copy
     PageMove,          //!< two indices
     PageRename,        //!< two names
+    SheetCells,        //!< exposure cells of one page's X-sheet (the common case)
+    SheetScene,        //!< structural sheet change, kept as two serialised scenes
+    SheetLink,         //!< the artwork page a sheet drawing points at
+};
+
+//! One exposure cell before and after. Addressed by level *id*, so a level that
+//! moved cannot make an old edit write into the wrong column.
+struct SheetCellPatch {
+    std::uint32_t levelId = 0;
+    int row = 0;
+    anim::Exposure before;
+    anim::Exposure after;
 };
 
 struct TilePatch {
@@ -72,6 +84,16 @@ struct Edit {
     std::vector<TilePatch> tiles;
     std::vector<VectorStroke> vectorsBefore;
     std::vector<VectorStroke> vectorsAfter;
+
+    // Sheet payloads. Cell edits stay O(edited cells); a structural sheet edit
+    // (a level added or removed) keeps the two scenes instead, because the cell
+    // form cannot express a column appearing.
+    std::vector<SheetCellPatch> cells;
+    std::vector<std::uint8_t> sheetBefore;
+    std::vector<std::uint8_t> sheetAfter;
+    anim::DrawingId drawing = 0;
+    std::uint32_t linkBefore = 0;
+    std::uint32_t linkAfter = 0;
 
     // Structural payloads (only the variant actually needed is populated).
     Layer layer;

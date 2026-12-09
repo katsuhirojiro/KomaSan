@@ -121,7 +121,7 @@ std::uint64_t pageHash(const koma::doc::Page& page) {
         mixString(page.name);
         mix(static_cast<std::uint64_t>(page.width));
         mix(static_cast<std::uint64_t>(page.height));
-        mix(page.sheet.size());
+        mix(page.scene ? page.scene->levels.size() + 1 : 0);
         mix(page.layers.size());
         for (const koma::doc::Layer& layer : page.layers) {
             mix(layer.id);

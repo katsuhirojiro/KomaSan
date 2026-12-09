@@ -11,6 +11,13 @@ namespace {
 
 bool validSize(int width, int height) { return width > 0 && height > 0; }
 
+//! Does any level registry in `scene` know this drawing id?
+bool sceneKnowsDrawing(const anim::Scene& scene, anim::DrawingId drawing) {
+    for (const anim::Level& level : scene.levels)
+        if (level.findDrawing(drawing)) return true;
+    return false;
+}
+
 }  // namespace
 
 Layer* Page::layerAt(int index) {
@@ -33,6 +40,17 @@ const Layer* Page::layerById(std::uint32_t id) const {
     for (const Layer& layer : layers)
         if (layer.id == id) return &layer;
     return nullptr;
+}
+
+const AnimationLink* Page::linkForDrawing(anim::DrawingId drawing) const {
+    for (const AnimationLink& link : drawingLinks)
+        if (link.drawing == drawing) return &link;
+    return nullptr;
+}
+
+std::uint32_t Page::artworkPageFor(anim::DrawingId drawing) const {
+    const AnimationLink* link = linkForDrawing(drawing);
+    return link ? link->artworkPageId : 0;
 }
 
 int Page::layerIndex(std::uint32_t id) const {
@@ -101,6 +119,13 @@ Page& Document::duplicatePage(int index) {
 
 bool Document::removePage(int index) {
     if (index < 0 || index >= pageCount()) return false;
+    // A page that an X-sheet still exposes is artwork, not a spare page: the
+    // same rule as assets, so a delete can never leave an exposure pointing at
+    // nothing. The caller sees "no" and can unlink first.
+    const std::uint32_t id = pages[static_cast<std::size_t>(index)].id;
+    for (const Page& page : pages)
+        for (const AnimationLink& link : page.drawingLinks)
+            if (link.artworkPageId == id) return false;
     pages.erase(pages.begin() + index);
     return true;
 }
@@ -223,6 +248,81 @@ bool Document::moveLayer(int pageIndex, int from, int to) {
     return true;
 }
 
+bool Document::enableAnimation(int pageIndex, const std::string& levelName) {
+    Page* page = pageAt(pageIndex);
+    if (!page) return false;
+    if (page->scene) return false;
+    anim::Scene scene;
+    anim::Level level;
+    level.id = scene.allocateLevelId();
+    level.name = levelName.empty() ? "Level 1" : levelName;
+    level.kind = anim::LevelKind::Drawing;
+    scene.levels.push_back(std::move(level));
+    page->scene = std::move(scene);
+    return true;
+}
+
+bool Document::disableAnimation(int pageIndex) {
+    Page* page = pageAt(pageIndex);
+    if (!page || !page->scene) return false;
+    page->scene.reset();
+    page->drawingLinks.clear();
+    return true;
+}
+
+anim::DrawingId Document::addAnimationDrawing(int pageIndex, int width, int height,
+                                              const std::string& name, int levelIndex) {
+    Page* page = pageAt(pageIndex);
+    if (!page || !page->scene || !validSize(width, height)) return 0;
+    anim::Level* level = page->scene->levelAt(levelIndex);
+    if (!level) return 0;
+    const anim::DrawingId drawing = page->scene->allocateDrawingId();
+    anim::Drawing drawingEntry;
+    drawingEntry.id = drawing;
+    // Continue the column's own numbering (a sheet can restart a level at 1).
+    const int nextNumber = level->maxDrawingNumber() + 1;
+    drawingEntry.number = anim::DrawingNumber{nextNumber, {}};
+
+    // Appending reallocates `pages`, so the pointer is re-taken afterwards.
+    Page artwork = makePage(width, height,
+                            name.empty() ? ("Drawing " + std::to_string(drawing)) : name);
+    const std::uint32_t artworkId = artwork.id;
+    pages.push_back(std::move(artwork));
+
+    page = pageAt(pageIndex);
+    page->scene->levelAt(levelIndex)->addDrawing(drawingEntry);
+    page->drawingLinks.push_back(AnimationLink{drawing, artworkId});
+    return drawing;
+}
+
+const Page* Document::sheetPageForDrawing(anim::DrawingId drawing) const {
+    for (const Page& page : pages) {
+        if (!page.scene) continue;
+        for (const anim::Level& level : page.scene->levels)
+            if (level.findDrawing(drawing)) return &page;
+    }
+    return nullptr;
+}
+
+bool Document::linkAnimationDrawing(int pageIndex, anim::DrawingId drawing,
+                                    std::uint32_t artworkPageId) {
+    Page* page = pageAt(pageIndex);
+    if (!page || !page->scene || drawing == 0) return false;
+    if (artworkPageId != 0 && pageIndexById(artworkPageId) < 0) return false;
+    for (std::size_t i = 0; i < page->drawingLinks.size(); ++i) {
+        if (page->drawingLinks[i].drawing != drawing) continue;
+        if (artworkPageId == 0)
+            page->drawingLinks.erase(page->drawingLinks.begin() +
+                                     static_cast<std::ptrdiff_t>(i));
+        else
+            page->drawingLinks[i].artworkPageId = artworkPageId;
+        return true;
+    }
+    if (artworkPageId == 0) return true;  // already unlinked
+    page->drawingLinks.push_back(AnimationLink{drawing, artworkPageId});
+    return true;
+}
+
 bool Document::validate(std::string* problem) const {
     const auto fail = [&](const std::string& text) {
         if (problem) *problem = text;
@@ -247,6 +347,27 @@ bool Document::validate(std::string* problem) const {
         if (page.id == 0) return fail(tag + " has no id");
         if (!pageIds.insert(page.id).second) return fail(tag + " repeats an id");
         if (!validSize(page.width, page.height)) return fail(tag + " has no size");
+        if (page.scene) {
+            const anim::ValidationResult sheet = anim::validate(*page.scene);
+            if (!sheet.ok)
+                return fail(tag + " X-sheet: " + sheet.problems.front());
+            std::set<anim::DrawingId> seen;
+            for (const AnimationLink& link : page.drawingLinks) {
+                if (link.drawing == 0) return fail(tag + " links drawing 0");
+                if (!seen.insert(link.drawing).second)
+                    return fail(tag + " links drawing " +
+                                std::to_string(link.drawing) + " twice");
+                if (!sceneKnowsDrawing(*page.scene, link.drawing))
+                    return fail(tag + " links a drawing its sheet does not have");
+                if (link.artworkPageId == 0) continue;  // not drawn yet
+                if (!pageIds.count(link.artworkPageId) &&
+                    pageIndexById(link.artworkPageId) < 0)
+                    return fail(tag + " links a missing artwork page " +
+                                std::to_string(link.artworkPageId));
+            }
+        } else if (!page.drawingLinks.empty()) {
+            return fail(tag + " has drawing links but no X-sheet");
+        }
         for (std::size_t l = 0; l < page.layers.size(); ++l) {
             const Layer& layer = page.layers[l];
             const std::string layerTag = tag + " layer " + std::to_string(l);

@@ -546,8 +546,20 @@ void testContainer() {
     stroke.points = {{10, 10, 2, 1, 1}, {40, 25, 3, 1, 0.8f}, {90, 10, 2, 1, 0.6f}};
     vectorLayer.strokes.push_back(stroke);
 
-    // An X-sheet section, exactly the bytes the animation side produces.
-    document.pageAt(2)->sheet = {1, 2, 3, 4, 5, 6, 7};
+    // A real X-sheet on page 2: one level, one drawing, an exposure and a hold,
+    // plus the link that says which page holds the drawing's artwork. The sheet
+    // is a live `anim::Scene` in the document now, not an opaque byte blob.
+    {
+        CHECK(document.enableAnimation(2, "A"));
+        const anim::DrawingId drawing = document.addAnimationDrawing(2, 160, 120, "A1");
+        CHECK(drawing != 0);
+        doc::Page* sheetPage = document.pageAt(2);
+        anim::Level& level = sheetPage->scene->levels.front();
+        level.sheet.assign(4, anim::Exposure::blank());
+        level.sheet[0] = anim::makeRef(0, drawing);
+        level.sheet[1] = anim::makeRef(0, drawing);  // a hold: same drawing, no copy
+        CHECK(document.validate(nullptr));
+    }
 
     const doc::EncodeResult encoded = doc::encodeDocument(document);
     CHECK(encoded.ok);
@@ -558,7 +570,8 @@ void testContainer() {
                                                        encoded.bytes.size());
     CHECK(loaded.ok);
     CHECK(loaded.error.empty());
-    CHECK(loaded.document.pageCount() == 3);
+    // Three storyboard pages plus the drawing page the X-sheet link created.
+    CHECK(loaded.document.pageCount() == 4);
     CHECK(loaded.document.metadata.title == "Three pages");
     CHECK(loaded.document.kind == doc::DocumentKind::Storyboard);
     CHECK(loaded.document.pageAt(0)->name == "One");
@@ -578,7 +591,26 @@ void testContainer() {
         CHECK(loadedAsset->image.pixel(10, 20).a == 255);
         CHECK(loadedAsset->image.pixel(10, 21).a == 0);
     }
-    CHECK(loaded.document.pageAt(2)->sheet == std::vector<std::uint8_t>({1, 2, 3, 4, 5, 6, 7}));
+    {
+        const doc::Page* sheetPage = loaded.document.pageAt(2);
+        CHECK(sheetPage->hasAnimation());
+        if (sheetPage->scene) {
+            CHECK(sheetPage->scene->levelCount() == 1);
+            const anim::Level& level = sheetPage->scene->levels.front();
+            CHECK(level.name == "A");
+            CHECK(level.sheet.size() == 4);
+            CHECK(!level.sheet[0].empty());
+            CHECK(level.sheet[0].drawingId() == level.sheet[1].drawingId());  // the hold survived
+            CHECK(level.sheet[2].empty());
+            CHECK(level.drawings.size() == 1);
+            CHECK(sheetPage->drawingLinks.size() == 1);
+            const std::uint32_t artwork = sheetPage->artworkPageFor(level.sheet[0].drawingId());
+            CHECK(artwork != 0);
+            CHECK(loaded.document.pageById(artwork) != nullptr);
+            CHECK(loaded.document.pageById(artwork)->name == "A1");
+            CHECK(loaded.document.pageById(artwork)->width == 160);
+        }
+    }
     const doc::Layer* vectors = loaded.document.pageAt(1)->layers.back().isVector()
                                     ? &loaded.document.pageAt(1)->layers.back()
                                     : nullptr;

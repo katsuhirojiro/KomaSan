@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "doc/koma_file.h"
 
+#include "animation/xsheet/serialise.h"
+
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -23,6 +25,8 @@ constexpr std::uint32_t kTagLayer = tag('L', 'A', 'Y', 'R');
 constexpr std::uint32_t kTagRaster = tag('R', 'A', 'S', 'T');
 constexpr std::uint32_t kTagVector = tag('V', 'E', 'C', 'T');
 constexpr std::uint32_t kTagSheet = tag('X', 'S', 'H', 'T');
+//! Animation drawing links (format 3): which page holds each drawing's artwork.
+constexpr std::uint32_t kTagAnimLink = tag('A', 'L', 'N', 'K');
 constexpr std::uint32_t kTagAsset = tag('A', 'S', 'S', 'T');
 
 class Writer {
@@ -317,14 +321,31 @@ EncodeResult encodeDocument(const Document& document) {
             }
         }
 
-        if (!page.sheet.empty()) {
+        // The sheet section keeps the same bytes (a serialised `anim::Scene`),
+        // so a format-2 file reads back into the same structure it always did;
+        // what changed in memory is that the document now owns the live scene.
+        if (page.scene) {
+            const std::vector<std::uint8_t> sheet = anim::serialiseScene(*page.scene);
             Writer sw;
             sw.u32(static_cast<std::uint32_t>(p));
-            sw.u32(static_cast<std::uint32_t>(page.sheet.size()));
+            sw.u32(static_cast<std::uint32_t>(sheet.size()));
             payload.u32(kTagSheet);
-            payload.u32(static_cast<std::uint32_t>(sw.bytes().size() + page.sheet.size()));
+            payload.u32(static_cast<std::uint32_t>(sw.bytes().size() + sheet.size()));
             payload.raw(sw.bytes().data(), sw.bytes().size());
-            payload.raw(page.sheet.data(), page.sheet.size());
+            payload.raw(sheet.data(), sheet.size());
+        }
+
+        if (!page.drawingLinks.empty()) {
+            Writer aw;
+            aw.u32(static_cast<std::uint32_t>(p));
+            aw.u32(static_cast<std::uint32_t>(page.drawingLinks.size()));
+            for (const AnimationLink& link : page.drawingLinks) {
+                aw.u32(link.drawing);
+                aw.u32(link.artworkPageId);
+            }
+            payload.u32(kTagAnimLink);
+            payload.u32(static_cast<std::uint32_t>(aw.bytes().size()));
+            payload.raw(aw.bytes().data(), aw.bytes().size());
         }
     }
 
@@ -358,9 +379,12 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
     header.u16();  // flags
     const std::uint32_t payloadLength = header.u32();
     const std::uint32_t expectedCrc = header.u32();
-    if (version != kKomaFormatVersion) {
+    // Version 3 added animation drawing links; a version-2 file has none and is
+    // read normally. Anything older or newer is refused explicitly.
+    if (version < kMinReadableVersion || version > kKomaFormatVersion) {
         result.error = (version > kKomaFormatVersion ? "file format version " : "obsolete file format version ") +
-                       std::to_string(version) + "; this build reads version " +
+                       std::to_string(version) + "; this build reads versions " +
+                       std::to_string(kMinReadableVersion) + " to " +
                        std::to_string(kKomaFormatVersion);
         return result;
     }
@@ -515,7 +539,33 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
                 result.error = "sheet section refers to a missing page";
                 return result;
             }
-            page->sheet.assign(bytes, bytes + length);
+            anim::DeserialiseResult sheet = anim::deserialiseScene(bytes, length);
+            if (!sheet.ok()) {
+                result.error = "unreadable X-sheet on page " + std::to_string(pageIndex) + ": " +
+                               sheet.error.message;
+                return result;
+            }
+            page->scene = std::move(*sheet.scene);
+            break;
+        }
+        case kTagAnimLink: {
+            const std::uint32_t pageIndex = body.u32();
+            const std::uint32_t count = body.u32();
+            Page* page = findPage(document, pageIndex);
+            if (!page) {
+                result.error = "animation link section refers to a missing page";
+                return result;
+            }
+            if (!page->scene) {
+                result.error = "animation link section on a page with no X-sheet";
+                return result;
+            }
+            for (std::uint32_t i = 0; i < count && body.ok(); ++i) {
+                AnimationLink link;
+                link.drawing = body.u32();
+                link.artworkPageId = body.u32();
+                page->drawingLinks.push_back(link);
+            }
             break;
         }
         default:

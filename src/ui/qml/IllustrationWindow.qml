@@ -14,7 +14,18 @@ import Koma 1.0
 Rectangle {
     id: root
     property var controller: null
+    //! The X-sheet controller, bound by the loader to *this* document's active
+    //! page (docs 21). Null in tests that only exercise the canvas.
+    property var sheet: null
+    //! 0 Illustration, 1 Storyboard, 2 Animate: three views of one document,
+    //! never three documents (docs 21 §6).
+    property int workspace: 0
     color: "#14161a"
+
+    function workspaceName() {
+        return workspace === 1 ? qsTr("Storyboard")
+             : workspace === 2 ? qsTr("Animate") : qsTr("Illustration");
+    }
 
     function errorText(text) {
         statusLabel.text = text;
@@ -36,8 +47,58 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
+        // --- workspaces ---------------------------------------------------
+        // One window with three environments. Switching never creates a second
+        // document: the canvas, the page manager and the X-sheet all read the
+        // same `controller.document()`.
+        Rectangle {
+            Layout.fillWidth: true
+            height: 38
+            color: "#101216"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 6
+
+                Repeater {
+                    model: [qsTr("Illustration"), qsTr("Storyboard"), qsTr("Animate")]
+                    delegate: Button {
+                        required property int index
+                        required property string modelData
+                        objectName: index === 0 ? "workspaceIllustration"
+                                  : index === 1 ? "workspaceStoryboard" : "workspaceAnimate"
+                        text: modelData
+                        checkable: true
+                        checked: root.workspace === index
+                        highlighted: checked
+                        onClicked: {
+                            root.workspace = index
+                            // Entering Animate gives this page an X-sheet if it has
+                            // none: one undoable step, and the same document.
+                            if (index === 2 && root.controller &&
+                                !root.controller.pageHasAnimation())
+                                root.controller.ensureAnimationForPage()
+                        }
+                    }
+                }
+
+                Label {
+                    objectName: "workspaceLabel"
+                    color: "#9aa0aa"
+                    text: root.workspaceName() + qsTr(" — ") +
+                          (root.controller ? root.controller.pageName : "")
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
         // --- toolbar -----------------------------------------------------
         Rectangle {
+            objectName: "toolbar"
+            visible: root.workspace === 0
             Layout.fillWidth: true
             height: 44
             color: "#1b1e24"
@@ -122,6 +183,8 @@ Rectangle {
         }
 
         RowLayout {
+            objectName: "canvasRow"
+            visible: root.workspace === 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
@@ -253,6 +316,8 @@ Rectangle {
 
         // --- page bar ----------------------------------------------------
         Rectangle {
+            objectName: "pageBar"
+            visible: root.workspace === 0
             Layout.fillWidth: true
             height: 38
             color: "#1b1e24"
@@ -310,6 +375,199 @@ Rectangle {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
+            }
+        }
+
+        // --- storyboard: the page manager (workspace 1) --------------------
+        // Pages are the document's pages: the same objects the canvas draws on,
+        // listed so a board of forty can be navigated without leaving the
+        // workspace. No page template here is required to be manga-shaped.
+        RowLayout {
+            objectName: "pageManager"
+            visible: root.workspace === 1
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                color: "#16181d"
+
+                ListView {
+                    id: pageList
+                    objectName: "pageList"
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 4
+                    clip: true
+                    model: root.controller ? root.controller.pageCount : 0
+                    currentIndex: root.controller ? root.controller.pageIndex : -1
+                    delegate: Rectangle {
+                        required property int index
+                        width: pageList.width
+                        height: 44
+                        color: index === (root.controller ? root.controller.pageIndex : -1)
+                               ? "#2b3644" : "#1d2027"
+                        radius: 3
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            Label {
+                                Layout.fillWidth: true
+                                color: "#dfe3ea"
+                                text: qsTr("Page %1").arg(index + 1)
+                            }
+                            Button {
+                                text: qsTr("Open")
+                                onClicked: root.controller.selectPage(index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 260
+                Layout.fillHeight: true
+                color: "#1b1e24"
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 8
+
+                    Label {
+                        text: qsTr("Pages")
+                        color: "#dfe3ea"
+                        font.bold: true
+                    }
+
+                    RowLayout {
+                        spacing: 6
+                        Button {
+                            objectName: "pageManagerAddButton"
+                            text: qsTr("Add")
+                            onClicked: root.controller.addPage()
+                        }
+                        Button {
+                            objectName: "pageManagerDuplicateButton"
+                            text: qsTr("Duplicate")
+                            onClicked: root.controller.duplicatePage()
+                        }
+                        Button {
+                            objectName: "pageManagerDeleteButton"
+                            text: qsTr("Delete")
+                            onClicked: root.controller.deletePage()
+                        }
+                    }
+                    RowLayout {
+                        spacing: 6
+                        Button {
+                            objectName: "pageManagerUpButton"
+                            text: qsTr("Move up")
+                            onClicked: root.controller.movePageUp()
+                        }
+                        Button {
+                            objectName: "pageManagerDownButton"
+                            text: qsTr("Move down")
+                            onClicked: root.controller.movePageDown()
+                        }
+                    }
+
+                    Label {
+                        text: qsTr("Import a reference image")
+                        color: "#dfe3ea"
+                        Layout.topMargin: 8
+                    }
+                    TextField {
+                        objectName: "templatePathField"
+                        Layout.fillWidth: true
+                        placeholderText: qsTr("image path on this device")
+                        text: ""
+                    }
+                    SpinBox {
+                        objectName: "templatePageCount"
+                        from: 1
+                        to: 64
+                        value: 6
+                        editable: true
+                    }
+                    Button {
+                        objectName: "importTemplateButton"
+                        text: qsTr("Import and make pages")
+                        enabled: templatePathField.text.length > 0
+                        onClicked: {
+                            const ok = root.controller.importStoryboardTemplate(
+                                            templatePathField.text, templatePageCount.value,
+                                            Math.round(root.controller.pageWidth),
+                                            Math.round(root.controller.pageHeight));
+                            if (!ok) root.errorText(qsTr("Import failed"));
+                            else root.errorText(qsTr("Imported %1 pages").arg(templatePageCount.value));
+                        }
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    Label {
+                        objectName: "pageManagerSummary"
+                        color: "#9aa0aa"
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                        text: root.controller
+                              ? qsTr("%1 pages, page %2").arg(root.controller.pageCount)
+                                    .arg(root.controller.pageIndex + 1)
+                              : ""
+                    }
+                }
+            }
+        }
+
+        // --- animate: the same document's X-sheet (workspace 2) ------------
+        ColumnLayout {
+            objectName: "animateWorkspace"
+            visible: root.workspace === 2
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            Rectangle {
+                Layout.fillWidth: true
+                height: 42
+                color: "#1b1e24"
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 6
+
+                    Button {
+                        objectName: "newDrawingButton"
+                        text: qsTr("+ Drawing")
+                        onClicked: {
+                            const number = root.controller.newDrawingOnSheet(0);
+                            if (number > 0) root.errorText(qsTr("Drawing %1 created").arg(number));
+                        }
+                    }
+                    Label {
+                        objectName: "sheetPageLabel"
+                        color: "#9aa0aa"
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: root.controller
+                              ? qsTr("X-sheet of %1").arg(root.controller.pageName) : ""
+                    }
+                }
+            }
+
+            Loader {
+                id: sheetLoader
+                objectName: "sheetLoader"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                source: "qrc:/XSheetView.qml"
+                onLoaded: if (item) item.sheet = root.sheet
             }
         }
     }

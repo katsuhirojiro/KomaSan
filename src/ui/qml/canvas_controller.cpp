@@ -5,10 +5,12 @@
 
 #include <QDebug>
 
+#include "animation/xsheet/serialise.h"
 #include "doc/koma_file.h"
 #include "doc/layer_ops.h"
 
 #include <QFileInfo>
+#include <QImage>
 #include <QMutexLocker>
 #include <algorithm>
 #include <cmath>
@@ -519,6 +521,106 @@ bool CanvasController::movePageDown() {
     lock.unlock();
     notifyDocumentChanged();
     return true;
+}
+
+bool CanvasController::importStoryboardTemplate(const QString& path, int pages,
+                                                int width, int height) {
+    if (pages < 1 || width <= 0 || height <= 0) {
+        reportError(tr("A storyboard needs at least one page"));
+        return false;
+    }
+    QImage image(path);
+    if (image.isNull()) {
+        reportError(tr("Cannot read the image at %1").arg(path));
+        return false;
+    }
+    // One decode, one copy in the document: the pages reference this asset.
+    image = image.convertToFormat(QImage::Format_RGBA8888);
+    koma::doc::RasterImage raster(image.width(), image.height());
+    for (int y = 0; y < image.height(); ++y) {
+        const uchar* line = image.constScanLine(y);
+        for (int x = 0; x < image.width(); ++x) {
+            const uchar* pixel = line + x * 4;
+            raster.setPixel(x, y, koma::doc::Rgba{pixel[0], pixel[1], pixel[2], pixel[3]});
+        }
+    }
+    if (raster.empty()) {
+        reportError(tr("The image at %1 has no pixels").arg(path));
+        return false;
+    }
+
+    QMutexLocker lock(&m_mutex);
+    m_stroke.reset();
+    m_recorder.reset();
+    const std::uint32_t asset =
+        m_document.addAsset(std::move(raster), QFileInfo(path).baseName().toStdString());
+    if (!m_document.createStoryboard(pages, width, height, asset)) {
+        lock.unlock();
+        reportError(tr("Could not create a %1-page board").arg(pages));
+        return false;
+    }
+    m_document.metadata.title = QFileInfo(path).baseName().toStdString();
+    m_history.clear();
+    m_cache.clear();
+    m_pageIndex = 0;
+    m_activeLayerId = m_document.pageAt(0)->layers.front().id;
+    fitCamera();
+    lock.unlock();
+    m_layerModel.refresh();
+    emit documentChanged();
+    emit layersChanged();
+    emit cameraChanged();
+    emit historyChanged();
+    return true;
+}
+
+bool CanvasController::pageHasAnimation() const {
+    const koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+    return page && page->scene.has_value();
+}
+
+bool CanvasController::ensureAnimationForPage() {
+    QMutexLocker lock(&m_mutex);
+    koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+    if (!page) return false;
+    if (page->scene) return false;  // already animated: not an error, a no-op
+    if (!m_document.enableAnimation(m_pageIndex)) return false;
+    page = m_document.pageAt(m_pageIndex);
+    koma::doc::Edit edit;
+    edit.kind = koma::doc::EditKind::SheetScene;
+    edit.pageId = page->id;
+    edit.label = "Add X-sheet";
+    edit.sheetBefore.clear();  // before: no sheet, and undo removes it again
+    edit.sheetAfter = koma::anim::serialiseScene(*page->scene);
+    m_history.push(std::move(edit));
+    lock.unlock();
+    notifyDocumentChanged();
+    return true;
+}
+
+int CanvasController::newDrawingOnSheet(int level) {
+    QMutexLocker lock(&m_mutex);
+    koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+    if (!page || !page->scene) {
+        lock.unlock();
+        reportError(tr("This page has no X-sheet yet"));
+        return 0;
+    }
+    const std::uint32_t drawing =
+        m_document.addAnimationDrawing(m_pageIndex, page->width, page->height, {}, level);
+    if (drawing == 0) {
+        lock.unlock();
+        reportError(tr("Could not add a drawing to column %1").arg(level + 1));
+        return 0;
+    }
+    // The cell takes a drawing *number*, not the internal id.
+    page = m_document.pageAt(m_pageIndex);
+    const koma::anim::Level* column = page->scene->levelAt(level);
+    const koma::anim::Drawing* entry = column ? column->findDrawing(drawing) : nullptr;
+    const int number = entry ? entry->number.value : 0;
+    lock.unlock();
+    notifyDocumentChanged();
+    return number;
 }
 
 void CanvasController::selectPage(int index) {

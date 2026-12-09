@@ -173,6 +173,12 @@ public:
     // --- document -------------------------------------------------------
     Q_INVOKABLE bool newIllustration(int width, int height);
     Q_INVOKABLE bool newStoryboard(int pages, int width, int height);
+    //! The storyboard template workflow: import one image, generate `pages`
+    //! independent pages, each with a locked template layer that references the
+    //! *same* stored asset. The image is decoded once and stored once; nothing is
+    //! copied per page. Replaces the current pages (the document's assets stay).
+    Q_INVOKABLE bool importStoryboardTemplate(const QString& path, int pages,
+                                              int width, int height);
     Q_INVOKABLE bool save(const QString& path);
     Q_INVOKABLE bool load(const QString& path);
 
@@ -206,6 +212,18 @@ public:
     Q_INVOKABLE bool movePageDown();
     Q_INVOKABLE void selectPage(int index);
     Q_INVOKABLE bool renamePage(const QString& name);
+
+    // --- animation (the X-sheet of the page being drawn) ------------------
+    //! True when the active page carries an X-sheet (docs 21: it lives in the
+    //! document, so the sheet workspace and the canvas read the same object).
+    Q_INVOKABLE bool pageHasAnimation() const;
+    //! Gives the active page an X-sheet as one undoable step. Returns false when
+    //! it already has one.
+    Q_INVOKABLE bool ensureAnimationForPage();
+    //! Creates a drawing (a new page with artwork, registered in the sheet's
+    //! column `level`) and returns its drawing *number* — what
+    //! `SheetController::setCell` takes — or 0 on failure.
+    Q_INVOKABLE int newDrawingOnSheet(int level);
 
     // --- camera ---------------------------------------------------------
     qreal zoom() const;
@@ -339,6 +357,9 @@ public:
 
     // --- C++ access (tests, and the QML item's render pass) --------------
     const koma::doc::Document& document() const { return m_document; }
+    //! Non-const access for the sheet controller, which edits the document's own
+    //! X-sheet in place. There is still exactly one document.
+    koma::doc::Document& document() { return m_document; }
     koma::doc::History& history() { return m_history; }
     //! A copy under the lock: the render thread must never read the live camera
     //! while the GUI thread is panning.
