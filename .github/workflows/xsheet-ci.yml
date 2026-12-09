@@ -161,6 +161,16 @@ jobs:
               head = [l.strip() for l in body.splitlines() if l.strip()][:26]
               for line in head:
                   print(f"::error::  {line[:300]}")
+              # A crashed test (segfault, abort, timeout) ends the section before any
+              # FAIL! line and passes junit as "no failure". The lines that say so
+              # are the assertion text and the signal, so they are printed even when
+              # they are far below the header.
+              marks = [l.strip() for l in body.splitlines()
+                       if any(k in l for k in ('FAIL!', 'Actual', 'Expected', 'Loc:',
+                                               'Received signal', 'ASSERT:', 'crash',
+                                               'QWARN', 'terminate'))]
+              for line in marks[:24]:
+                  print(f"::error::  > {line[:300]}")
           sys.exit(1)
           PYEOF
 
