@@ -199,6 +199,10 @@ private:
     //! Re-queries everything and tells the view to reload: used after the document
     //! structure changed under the engine (a copied drawing inserts a page).
     void reloadEverything();
+    //! `resync` clears the engine's selection; these hand back the artist's spot
+    //! and frame when the edit, undo or redo happened on the same page.
+    void rebindKeepingSelection();
+    void restoreSpot(const Spot& spot, int frame);
 
     koma::anim::SheetEngine m_engine;
     // Bound mode: the authoritative sheet lives in `m_document` at `m_pageId`,

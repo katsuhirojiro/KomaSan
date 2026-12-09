@@ -674,9 +674,7 @@ bool SheetController::undo() {
                                   : QStringLiteral("undo: nothing to undo"));
             return false;
         }
-        resync();
-        m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
-        clampSelection();
+        rebindKeepingSelection();
         emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
                                  {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
                                  {QStringLiteral("needsFullReload"), true}});
@@ -708,9 +706,7 @@ bool SheetController::redo() {
                                   : QStringLiteral("redo: nothing to redo"));
             return false;
         }
-        resync();
-        m_playback.frame = std::clamp(m_playback.frame, 0, std::max(0, rowCount() - 1));
-        clampSelection();
+        rebindKeepingSelection();
         emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
                                  {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
                                  {QStringLiteral("needsFullReload"), true}});
@@ -945,27 +941,29 @@ bool SheetController::renumberSelectedDrawing(int number) {
     return true;
 }
 
-void SheetController::reloadEverything() {
-    // `resync` re-binds the engine, and binding clears the selection. The artist's
-    // selection is view state that a copy or a renumber must not take away, so it
-    // is captured here and put back.
+void SheetController::restoreSpot(const Spot& spot, int frame) {
+    if (m_document == nullptr || !spot.valid) return;
+    const int rows = std::max(1, rowCount());
+    const int levels = std::max(1, levelCount());
+    m_playback.frame = std::clamp(frame, 0, std::max(0, rows - 1));
+    m_engine.selection().begin(CellPos{std::clamp(spot.row, 0, rows - 1),
+                                       std::clamp(spot.level, 0, levels - 1)});
+    emit selectionChanged();
+    emit frameChanged(m_playback.frame);
+}
+
+void SheetController::rebindKeepingSelection() {
+    // `resync` re-binds the engine, and binding clears the selection and the
+    // playback state. On the same page that is view state the artist chose, so an
+    // edit, an undo or a redo hands it back instead of taking it away.
     const Spot spot = selectionSpot();
     const int frame = m_playback.frame;
     resync();
-    if (m_document != nullptr && spot.valid) {
-        const int rows = std::max(1, rowCount());
-        const int levels = std::max(1, levelCount());
-        m_playback.frame = std::clamp(frame, 0, std::max(0, rows - 1));
-        m_engine.selection().begin(CellPos{std::clamp(spot.row, 0, rows - 1),
-                                           std::clamp(spot.level, 0, levels - 1)});
-        emit selectionChanged();
-        emit frameChanged(m_playback.frame);
-    }
-    emit documentChanged();
-    emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
-                             {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
-                             {QStringLiteral("needsFullReload"), true}});
+    restoreSpot(spot, frame);
 }
+
+void SheetController::reloadEverything() { rebindKeepingSelection(); }
+
 
 void SheetController::togglePlayback() {
     if (m_playTimer.isActive()) {
