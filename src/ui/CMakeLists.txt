@@ -14,6 +14,14 @@ qt_add_executable(koma_xsheet
     qml/canvas_controller.h
     qml/canvas_item.cpp
     qml/canvas_item.h
+    qml/canvas_input_area.cpp
+    qml/canvas_input_area.h
+    qml/brush_preview.cpp
+    qml/brush_preview.h
+    qml/pointer_state.cpp
+    qml/pointer_state.h
+    qml/latency.cpp
+    qml/latency.h
 )
 
 target_include_directories(koma_xsheet PRIVATE qml)
@@ -30,6 +38,8 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/XSheetView.qml
         qml/IllustrationWindow.qml
         qml/LayerPanel.qml
+        qml/BrushStudio.qml
+        qml/InputInspector.qml
 )
 
 set_target_properties(koma_xsheet PROPERTIES

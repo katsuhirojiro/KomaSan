@@ -21,21 +21,51 @@ add_test(NAME view_test COMMAND view_test)
 set_tests_properties(view_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
-# Canvas foundation: the drawing workspace, the layer panel and the shared
-# document, driven by real mouse events in a real Qt Quick window.
-qt_add_executable(canvas_ui_test
-    canvas_test.cpp
+# --- canvas workspace tests ------------------------------------------------
+#
+# Every one of these loads the real IllustrationWindow.qml in a real Qt Quick
+# window and drives it with real events. They share the same sources and the same
+# QML so a change to the window cannot pass one test and break another silently.
+set(KOMA_CANVAS_SOURCES
     ../../src/ui/qml/canvas_controller.cpp
-    ../../src/ui/qml/canvas_item.cpp)
-target_include_directories(canvas_ui_test PRIVATE ../../src/ui/qml)
-target_link_libraries(canvas_ui_test PRIVATE
-    koma_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
-qt_add_resources(canvas_ui_test "canvas_ui_test_qml"
-    PREFIX "/"
-    BASE ../../src/ui/qml
-    FILES
-        ../../src/ui/qml/IllustrationWindow.qml
-        ../../src/ui/qml/LayerPanel.qml)
-add_test(NAME canvas_ui_test COMMAND canvas_ui_test)
-set_tests_properties(canvas_ui_test PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    ../../src/ui/qml/canvas_item.cpp
+    ../../src/ui/qml/canvas_input_area.cpp
+    ../../src/ui/qml/brush_preview.cpp
+    ../../src/ui/qml/pointer_state.cpp
+    ../../src/ui/qml/latency.cpp)
+
+set(KOMA_CANVAS_QML
+    ../../src/ui/qml/IllustrationWindow.qml
+    ../../src/ui/qml/LayerPanel.qml
+    ../../src/ui/qml/BrushStudio.qml
+    ../../src/ui/qml/InputInspector.qml)
+
+function(add_canvas_test name source)
+    qt_add_executable(${name} ${source} ${KOMA_CANVAS_SOURCES})
+    target_include_directories(${name} PRIVATE ../../src/ui/qml)
+    target_link_libraries(${name} PRIVATE
+        koma_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+    qt_add_resources(${name} "${name}_qml"
+        PREFIX "/"
+        BASE ../../src/ui/qml
+        FILES ${KOMA_CANVAS_QML})
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endfunction()
+
+# The drawing workspace, the layer panel and the shared document, driven by real
+# mouse events.
+add_canvas_test(canvas_ui_test canvas_test.cpp)
+
+# P1: stylus pressure/tilt/rotation/identity, finger drawing, palm rejection, the
+# eraser end, and the two timing numbers recorded separately.
+add_canvas_test(canvas_input_test input_test.cpp)
+
+# P3: vector layers, vector strokes that display, selection, move/scale/rotate,
+# vector erasing, undo/redo and save/reopen - all through the running window.
+add_canvas_test(vector_ui_test vector_ui_test.cpp)
+
+# P4/P5: paint cost, partial repaint correctness, sustained drawing, cache memory
+# and latency, measured in the running item.
+add_canvas_test(canvas_perf_test canvas_perf_test.cpp)

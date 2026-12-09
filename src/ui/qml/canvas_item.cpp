@@ -4,6 +4,9 @@
 #include "canvas_item.h"
 
 #include <QDebug>
+
+#include <algorithm>
+#include <vector>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPainter>
@@ -35,13 +38,28 @@ void CanvasItem::setController(CanvasController* controller) {
 void CanvasItem::connectController() {
     if (!m_controller) return;
     connect(m_controller, &CanvasController::canvasDirty, this, [this](const QRect& rect) {
-        Q_UNUSED(rect);
-        // Repaint the item. The expensive half of a stroke - deciding what the
-        // tiles contain - is already incremental in the compositor, and paint()
-        // is a handful of 64x64 blits; asking the painted item for a partial
-        // repaint instead was measurably wrong here (the painter received a clip
-        // far smaller than the dirty area, so ink the cache already held never
-        // reached the screen). Correct and cheap beats clever and stale.
+        // Default: repaint the whole item. The expensive half of a stroke -
+        // deciding what the tiles contain - is already incremental in the
+        // compositor, and paint() is a handful of 64x64 blits; asking the painted
+        // item for a partial repaint was measurably wrong here (the painter
+        // received a clip far smaller than the dirty area, so ink the cache
+        // already held never reached the screen). Correct and cheap beats clever
+        // and stale - but the number is re-measured by the canvas profiling test,
+        // because "measured once" is not the same as "true for every workload".
+        if (!m_partialRepaint) {
+            m_lastRepaintRequest = QRectF();
+            update();
+            return;
+        }
+        const QRectF itemRect = canvasRectToItem(koma::doc::Rect{rect.x(), rect.y(),
+                                                                 rect.width(), rect.height()});
+        m_lastRepaintRequest = itemRect.adjusted(-1, -1, 1, 1);
+        update(itemRect.adjusted(-1, -1, 1, 1));
+    });
+    // Overlays (the in-progress vector stroke, the selection box) are not tiles:
+    // they live only in this item, so they ask for a repaint directly.
+    connect(m_controller, &CanvasController::overlayChanged, this, [this]() {
+        m_lastRepaintRequest = QRectF();
         update();
     });
     connect(m_controller, &CanvasController::cameraChanged, this, [this]() { update(); });
@@ -69,6 +87,13 @@ void CanvasItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeom
         m_controller->setViewport(static_cast<int>(newGeometry.width()),
                                   static_cast<int>(newGeometry.height()));
     }
+    update();
+}
+
+void CanvasItem::setPartialRepaint(bool partial) {
+    if (partial == m_partialRepaint) return;
+    m_partialRepaint = partial;
+    emit partialRepaintChanged();
     update();
 }
 
@@ -163,7 +188,47 @@ void CanvasItem::paint(QPainter* painter) {
             }
         });
 
+    // Overlays, in item coordinates: the in-progress vector stroke (so a vector
+    // pen feels like the brush while it is being drawn) and the selection box.
+    painter->save();
+    painter->resetTransform();
+    const std::vector<koma::doc::VectorPoint> preview = m_controller->vectorPreview();
+    if (!preview.empty()) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(30, 30, 34, 255));
+        const double zoom = std::max(0.02, m_controller->cameraCopy().zoom);
+        for (const koma::doc::VectorPoint& point : preview) {
+            const QPointF centre =
+                m_controller->mapCanvasToItem(QPointF(point.x, point.y));
+            const double radius = std::max(0.75, static_cast<double>(point.radius) * zoom);
+            painter->drawEllipse(centre, radius, radius);
+        }
+    }
+    const koma::doc::Rect selection = m_controller->selectedVectorBounds();
+    if (selection.width > 0 && selection.height > 0) {
+        const QRectF box = canvasRectToItem(selection);
+        QPen pen(QColor(64, 160, 240), 0.0);
+        pen.setStyle(Qt::DashLine);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(box);
+        // Handles: the same eight positions a transform UI would offer, drawn so
+        // the selection is visibly a *thing* rather than a highlighted stroke.
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(64, 160, 240));
+        const double handle = 3.5;
+        for (const QPointF& corner : {box.topLeft(), box.topRight(), box.bottomLeft(),
+                                      box.bottomRight()}) {
+            painter->drawRect(QRectF(corner.x() - handle, corner.y() - handle, handle * 2,
+                                     handle * 2));
+        }
+    }
+    painter->restore();
+
     m_lastPaintMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
+    // The controller turns this into input-to-painted latency: the frame that
+    // contains a sample has now been produced (and, after this returns, uploaded).
+    m_controller->notePaint(m_lastPaintMs);
     emit painted();
 }
 

@@ -2,9 +2,10 @@
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
-// One window, one canvas, one layer panel. Drawing goes straight into the shared
-// document through CanvasController; the canvas item renders the visible tiles
-// and nothing else.
+// One window, one canvas, one document. Input is a C++ item (`CanvasInputArea`)
+// because a QML MouseArea can only ever produce a mouse: no stylus pressure, no
+// tilt, no eraser end. Drawing goes into the shared document through
+// CanvasController; the canvas item renders the visible tiles and nothing else.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -56,14 +57,24 @@ Rectangle {
                     onActivated: root.controller.brushIndex = currentIndex
                 }
 
-                Slider {
-                    objectName: "sizeSlider"
-                    Layout.preferredWidth: 140
-                    from: 0.5
-                    to: 64
-                    value: root.controller ? root.controller.brushSize : 6
-                    onMoved: root.controller.brushSize = value
+                // Tool modes: what a press *means*. Kept as explicit buttons rather
+                // than a hidden modifier so a line, a curve and a vector stroke are
+                // discoverable.
+                Repeater {
+                    model: root.controller ? root.controller.toolModeNames : []
+                    delegate: Button {
+                        objectName: "mode" + index
+                        text: modelData
+                        checkable: true
+                        checked: root.controller ? root.controller.toolMode === index : false
+                        onClicked: {
+                            if (root.controller)
+                                root.controller.toolMode = index
+                        }
+                    }
                 }
+
+                Item { Layout.fillWidth: true }
 
                 Button {
                     objectName: "undoButton"
@@ -77,9 +88,6 @@ Rectangle {
                     enabled: root.controller ? root.controller.canRedo : false
                     onClicked: root.controller.redo()
                 }
-
-                Item { Layout.fillWidth: true }
-
                 Button {
                     objectName: "zoomOutButton"
                     text: "-"
@@ -131,49 +139,109 @@ Rectangle {
                     controller: root.controller
                 }
 
-                MouseArea {
+                CanvasInputArea {
                     id: inputArea
                     objectName: "inputArea"
                     anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton
-                    propagateComposedEvents: false
-                    // Pointer capture, explicit: once the press started a stroke,
-                    // every move belongs to it until the release. Testing
-                    // `mouse.buttons` instead loses moves from devices and test
-                    // harnesses that do not report the button on every event.
-                    property bool drawing: false
-
-                    onPressed: (mouse) => {
-                        drawing = root.controller.beginStroke(mouse.x, mouse.y, 1.0);
-                        mouse.accepted = true;
-                    }
-                    onPositionChanged: (mouse) => {
-                        if (drawing)
-                            root.controller.continueStroke(mouse.x, mouse.y, 1.0);
-                    }
-                    onReleased: (mouse) => {
-                        if (drawing)
-                            root.controller.endStroke();
-                        drawing = false;
-                        mouse.accepted = true;
-                    }
+                    controller: root.controller
                 }
 
-                // Page border, drawn from the same camera the tiles use.
+                // Vector transform controls: only shown while selecting, so the
+                // canvas is not covered with buttons that cannot do anything.
                 Rectangle {
-                    color: "transparent"
-                    border.width: 1
-                    border.color: "#3a4150"
-                    visible: false
+                    objectName: "vectorBar"
+                    visible: root.controller && root.controller.toolMode === 4
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 12
+                    height: 38
+                    width: vectorRow.implicitWidth + 16
+                    radius: 6
+                    color: "#1b1e24"
+
+                    RowLayout {
+                        id: vectorRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Label {
+                            objectName: "selectionLabel"
+                            text: root.controller
+                                  ? qsTr("Selection: ") + root.controller.vectorSelectionLabel
+                                  : ""
+                            color: "#c9ced6"
+                            font.pixelSize: 11
+                        }
+                        Button {
+                            objectName: "vectorLeftButton"
+                            text: "←"
+                            onClicked: root.controller.nudgeSelectedVector(-10, 0)
+                        }
+                        Button {
+                            objectName: "vectorRightButton"
+                            text: "→"
+                            onClicked: root.controller.nudgeSelectedVector(10, 0)
+                        }
+                        Button {
+                            objectName: "vectorUpButton"
+                            text: "↑"
+                            onClicked: root.controller.nudgeSelectedVector(0, -10)
+                        }
+                        Button {
+                            objectName: "vectorDownButton"
+                            text: "↓"
+                            onClicked: root.controller.nudgeSelectedVector(0, 10)
+                        }
+                        Button {
+                            objectName: "vectorScaleUpButton"
+                            text: qsTr("Bigger")
+                            onClicked: root.controller.scaleSelectedVectorBy(1.1)
+                        }
+                        Button {
+                            objectName: "vectorScaleDownButton"
+                            text: qsTr("Smaller")
+                            onClicked: root.controller.scaleSelectedVectorBy(1 / 1.1)
+                        }
+                        Button {
+                            objectName: "vectorRotateButton"
+                            text: qsTr("Turn 15°")
+                            onClicked: root.controller.rotateSelectedVectorBy(15)
+                        }
+                        Button {
+                            objectName: "vectorDeleteButton"
+                            text: qsTr("Delete")
+                            onClicked: root.controller.deleteSelectedVector()
+                        }
+                    }
                 }
             }
 
-            // --- layer panel ---------------------------------------------
-            LayerPanel {
-                objectName: "layerPanel"
-                Layout.preferredWidth: 280
+            // --- right panel: brush, input, layers ------------------------
+            ColumnLayout {
+                Layout.preferredWidth: 300
                 Layout.fillHeight: true
-                controller: root.controller
+                spacing: 0
+
+                BrushStudio {
+                    objectName: "brushStudio"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 300
+                    controller: root.controller
+                }
+
+                InputInspector {
+                    objectName: "inputInspector"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 120
+                    controller: root.controller
+                }
+
+                LayerPanel {
+                    objectName: "layerPanel"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    controller: root.controller
+                }
             }
         }
 

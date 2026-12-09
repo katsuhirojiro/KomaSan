@@ -16,8 +16,13 @@
 #include "canvas/tile_cache.h"
 #include "doc/document.h"
 #include "doc/history.h"
+#include "doc/vector.h"
+#include "doc/vector_ops.h"
+#include "latency.h"
 #include "paint/live_stroke.h"
+#include "paint/shape_tool.h"
 #include "paint/tools.h"
+#include "pointer_state.h"
 
 #include <QAbstractListModel>
 #include <QElapsedTimer>
@@ -29,8 +34,10 @@
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace koma::ui {
 
@@ -66,6 +73,25 @@ private:
 
 class CanvasController : public QObject {
     Q_OBJECT
+
+public:
+    //! What a press means. Freehand is the brush pipeline; Line/Curve generate a
+    //! path through the same dabs; the vector modes edit strokes. Declared before
+    //! the properties so `Q_PROPERTY(int toolMode ...)` can document it.
+    enum class ToolMode : std::uint8_t {
+        Freehand = 0,
+        Line = 1,
+        Curve = 2,
+        VectorPen = 3,
+        VectorSelect = 4,
+        VectorErase = 5,
+    };
+    Q_ENUM(ToolMode)
+
+    //! Vector edits that are one undoable operation each.
+    enum class TransformOp : std::uint8_t { Move = 0, Scale = 1, Rotate = 2 };
+
+private:
     Q_PROPERTY(int pageCount READ pageCount NOTIFY documentChanged)
     Q_PROPERTY(int pageIndex READ pageIndex NOTIFY documentChanged)
     Q_PROPERTY(QString pageName READ pageName NOTIFY documentChanged)
@@ -86,6 +112,59 @@ class CanvasController : public QObject {
     Q_PROPERTY(int lastFrameDrawnTiles READ lastFrameDrawnTiles NOTIFY framePrepared)
     Q_PROPERTY(int brushIndex READ brushIndex WRITE setBrushIndex NOTIFY toolChanged)
     Q_PROPERTY(qreal brushSize READ brushSize WRITE setBrushSize NOTIFY toolChanged)
+
+    // --- tool modes (what a press means) --------------------------------
+    //! Freehand draws with the brush pipeline; Line/Curve generate a path through
+    //! the same dabs; the vector modes edit strokes. One enum, so the QML strip,
+    //! the shortcuts and the tests cannot disagree about what mode 3 is.
+    Q_PROPERTY(int toolMode READ toolMode WRITE setToolMode NOTIFY toolChanged)
+    Q_PROPERTY(QStringList toolModeNames READ toolModeNames CONSTANT)
+    Q_PROPERTY(QString toolName READ toolName NOTIFY toolChanged)
+
+    // --- Brush Studio: the *current tool's* character --------------------
+    //! These change the tool, not the document: a size and a taper belong to the
+    //! pencil, not to the page, and switching tools must not carry them over
+    //! (a shading tool that inherited the ink pen's 0.9 opacity would be a bug
+    //! the artist could not see). Values are per tool and reset on demand.
+    Q_PROPERTY(qreal toolSize READ toolSize WRITE setToolSize NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolOpacity READ toolOpacity WRITE setToolOpacity NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolHardness READ toolHardness WRITE setToolHardness NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolPressureWidth READ toolPressureWidth WRITE setToolPressureWidth NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolPressureAlpha READ toolPressureAlpha WRITE setToolPressureAlpha NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolSpacing READ toolSpacing WRITE setToolSpacing NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolStabilise READ toolStabilise WRITE setToolStabilise NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolPredictMs READ toolPredictMs WRITE setToolPredictMs NOTIFY toolChanged)
+    Q_PROPERTY(qreal toolTaperPx READ toolTaperPx WRITE setToolTaperPx NOTIFY toolChanged)
+
+    // --- pointer inspector (what the hand is actually reporting) ---------
+    Q_PROPERTY(QString pointerKind READ lastPointerKindName NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal pressure READ lastPressure NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal tiltX READ lastTiltX NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal tiltY READ lastTiltY NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal orientation READ lastOrientation NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int capabilities READ lastCapabilities NOTIFY pointerStatsChanged)
+    Q_PROPERTY(QString capabilityNames READ lastCapabilityNames NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int stylusSamples READ stylusSamples NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int fingerSamples READ fingerSamples NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int mouseSamples READ mouseSamples NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int rejectedSamples READ rejectedSamples NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal samplesPerSecond READ samplesPerSecond NOTIFY pointerStatsChanged)
+    Q_PROPERTY(bool pressureActive READ pressureActive NOTIFY pointerStatsChanged)
+
+    // --- latency, kept apart from processing time -----------------------
+    Q_PROPERTY(qreal latencyLastMs READ latencyLastMs NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal latencyP50Ms READ latencyP50Ms NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal latencyP95Ms READ latencyP95Ms NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal latencyMaxMs READ latencyMaxMs NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int latencyCount READ latencyCount NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal processingLastMs READ processingLastMs NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal processingP50Ms READ processingP50Ms NOTIFY pointerStatsChanged)
+
+    // --- vector artwork in the application ------------------------------
+    Q_PROPERTY(bool vectorLayer READ isVectorLayer NOTIFY layersChanged)
+    Q_PROPERTY(int vectorStrokes READ vectorStrokeCount NOTIFY layersChanged)
+    Q_PROPERTY(bool hasVectorSelection READ hasVectorSelection NOTIFY vectorSelectionChanged)
+    Q_PROPERTY(QString vectorSelectionLabel READ vectorSelectionLabel NOTIFY vectorSelectionChanged)
 
 public:
     explicit CanvasController(QObject* parent = nullptr);
@@ -142,8 +221,93 @@ public:
     QStringList brushNames() const;
     int brushIndex() const { return m_brushIndex; }
     void setBrushIndex(int index);
-    qreal brushSize() const { return m_brushSize; }
+    //! The current tool's radius (the size slider); kept as the historical
+    //! property name so existing QML and tests keep working.
+    qreal brushSize() const;
     void setBrushSize(qreal size);
+
+    // --- input (P1): the only path from a pointer to the document --------
+    //! One sample, exactly as the platform reported it. Everything the canvas
+    //! draws - freehand, shape, vector, selection - is dispatched from here, so
+    //! there is one place where pressure, tilt, timestamps and pointer identity
+    //! either survive or are lost.
+    bool handlePointer(const PointerState& state);
+    //! Called by the canvas item when a frame has finished painting, with the
+    //! paint cost. Any thread. Never emits: the numbers are polled.
+    void notePaint(double paintMs);
+
+    //! A copy of the spec the next stroke will use (the Brush Studio's preview
+    //! draws with it, so the sample and the stroke cannot disagree).
+    koma::paint::BrushSpec previewSpec() const;
+
+    // --- Brush Studio settings -------------------------------------------
+    qreal toolSize() const;
+    void setToolSize(qreal size);
+    qreal toolOpacity() const;
+    void setToolOpacity(qreal opacity);
+    qreal toolHardness() const;
+    void setToolHardness(qreal hardness);
+    qreal toolPressureWidth() const;
+    void setToolPressureWidth(qreal share);
+    qreal toolPressureAlpha() const;
+    void setToolPressureAlpha(qreal share);
+    qreal toolSpacing() const;
+    void setToolSpacing(qreal ratio);
+    qreal toolStabilise() const;
+    void setToolStabilise(qreal weight);
+    qreal toolPredictMs() const;
+    void setToolPredictMs(qreal ms);
+    qreal toolTaperPx() const;
+    void setToolTaperPx(qreal px);
+    Q_INVOKABLE void resetToolDefaults();
+    QString toolName() const;
+
+    int toolMode() const { return m_toolMode; }
+    void setToolMode(int mode);
+    QStringList toolModeNames() const;
+
+    // --- pointer inspector / latency --------------------------------------
+    QString lastPointerKindName() const { return pointerKindName(m_lastPointer.kind); }
+    qreal lastPressure() const { return static_cast<qreal>(m_lastPointer.pressure); }
+    qreal lastTiltX() const { return static_cast<qreal>(m_lastPointer.tiltX); }
+    qreal lastTiltY() const { return static_cast<qreal>(m_lastPointer.tiltY); }
+    qreal lastOrientation() const { return static_cast<qreal>(m_lastPointer.orientation); }
+    int lastCapabilities() const { return static_cast<int>(m_lastPointer.capabilities); }
+    QString lastCapabilityNames() const { return capabilityNames(m_lastPointer.capabilities); }
+    int stylusSamples() const { return m_stylusSamples; }
+    int fingerSamples() const { return m_fingerSamples; }
+    int mouseSamples() const { return m_mouseSamples; }
+    int rejectedSamples() const { return m_rejectedSamples; }
+    qreal samplesPerSecond() const { return m_samplesPerSecond; }
+    //! True when the device that is drawing reports pressure: the difference
+    //! between "the brush is pressure-sensitive" and "this tablet has pressure".
+    bool pressureActive() const { return m_lastPointer.has(koma::paint::CapPressure); }
+    qreal latencyLastMs() const;
+    qreal latencyP50Ms() const;
+    qreal latencyP95Ms() const;
+    qreal latencyMaxMs() const;
+    int latencyCount() const;
+    qreal processingLastMs() const;
+    qreal processingP50Ms() const;
+    Q_INVOKABLE void resetLatency();
+
+    // --- vector artwork ---------------------------------------------------
+    bool isVectorLayer() const;
+    int vectorStrokeCount() const;
+    bool hasVectorSelection() const { return m_hasSelection; }
+    QString vectorSelectionLabel() const;
+    Q_INVOKABLE bool selectVectorAt(qreal x, qreal y);
+    Q_INVOKABLE bool clearVectorSelection();
+    Q_INVOKABLE bool moveSelectedVectorBy(qreal dx, qreal dy);
+    Q_INVOKABLE bool nudgeSelectedVector(qreal dx, qreal dy);
+    Q_INVOKABLE bool scaleSelectedVectorBy(qreal factor);
+    Q_INVOKABLE bool rotateSelectedVectorBy(qreal degrees);
+    Q_INVOKABLE bool deleteSelectedVector();
+    Q_INVOKABLE bool eraseVectorAt(qreal x, qreal y);
+    //! The stroke being drawn, in canvas space: the item draws it as a preview
+    //! until the release commits it as a real, editable stroke.
+    std::vector<koma::doc::VectorPoint> vectorPreview() const;
+    koma::doc::Rect selectedVectorBounds() const;
 
     // --- strokes (item coordinates; the controller maps to canvas space) --
     Q_INVOKABLE void setViewport(int width, int height);
@@ -193,6 +357,13 @@ public:
 
 signals:
     void documentChanged();
+    //! A pointer sample was accepted or refused: the inspector reads the counts
+    //! and the last sample's pressure/tilt through the properties above.
+    void pointerStatsChanged();
+    void vectorSelectionChanged();
+    //! Something that is drawn as an overlay (selection box, in-progress vector
+    //! stroke) changed, so the item must repaint even though no tile did.
+    void overlayChanged();
     void layersChanged();
     void cameraChanged();
     void historyChanged();
@@ -204,6 +375,31 @@ signals:
 
 private:
     void reportError(const QString& message);
+    // --- input dispatch (all of these are called with m_mutex held) -------
+    koma::paint::InputSample toInputSample(const PointerState& state) const;
+    bool ensureDrawable(koma::doc::Layer** layer, koma::doc::Page** page);
+    bool beginStrokeSample(const PointerState& state);
+    bool continueStrokeSample(const PointerState& state);
+    bool shapePointer(const PointerState& state);
+    bool vectorPenPointer(const PointerState& state);
+    bool vectorSelectPointer(const PointerState& state);
+    bool vectorErasePointer(const PointerState& state);
+    bool beginShape(const PointerState& state);
+    bool updateShape(const PointerState& state);
+    bool finishShape();
+    void cancelShape();
+    bool commitVectorStroke();
+    void cancelVectorStroke();
+    koma::doc::Layer* vectorLayer();
+    const koma::doc::Layer* vectorLayer() const;
+    koma::doc::VectorStroke* selectedStroke();
+    bool eraseStrokeAt(std::uint32_t strokeId);
+    void noteSample(const PointerState& state);
+    //! Ends the live stroke under the lock and reports what changed, so the caller
+    //! can emit the dirty rectangle after unlocking.
+    bool endStrokeLocked(doc::Rect* dirty, bool* pushed);
+    bool selectAtLocked(float itemX, float itemY, bool* changed);
+    bool transformSelected(TransformOp op, float amount);
     void notifyDocumentChanged();
     koma::paint::BrushSpec currentSpec() const;
     void invalidate(const doc::Rect& canvasRect);
@@ -242,8 +438,54 @@ private:
     int m_pageIndex = 0;
     std::uint32_t m_activeLayerId = 0;
     int m_brushIndex = static_cast<int>(koma::paint::BrushId::Pencil);
-    qreal m_brushSize = 6.0;
     QString m_lastError;
+    //! Why the last press was refused, set under the lock and reported after it.
+    QString m_refusal;
+
+    // --- tools: one spec per tool, so character never leaks between them ---
+    std::vector<koma::paint::BrushSpec> m_specs;
+    int m_toolMode = 0;  //!< ToolMode
+    //! The eraser end of a stylus draws like the eraser whatever tool is picked.
+    bool m_eraserOverride = false;
+
+    // --- shapes -----------------------------------------------------------
+    std::unique_ptr<koma::paint::ShapeTool> m_shape;
+    //! What the current sample changed, collected under the lock and acted on
+    //! after it: emitting a dirty rectangle while holding the document lock lets
+    //! QML re-enter the controller and deadlock.
+    doc::Rect m_lastStrokeDirty{};
+    doc::Rect m_shapeDirty{};
+    doc::Rect m_vectorDirty{};
+    bool m_historyPushedThisUpdate = false;
+    bool m_overlayThisUpdate = false;
+    std::atomic<double> m_lastPaintMs{0.0};
+
+    // --- vectors ----------------------------------------------------------
+    std::vector<koma::doc::VectorPoint> m_vectorPoints;
+    bool m_drawingVector = false;
+    std::uint32_t m_selectedStroke = 0;
+    bool m_hasSelection = false;
+    //! Drag-to-move state: the stroke is transformed live (so the hand sees it
+    //! move) and the *original* points are what the committed undo entry records.
+    bool m_draggingVector = false;
+    std::vector<koma::doc::VectorPoint> m_dragOriginal;
+    float m_dragStartX = 0.0f;
+    float m_dragStartY = 0.0f;
+    float m_dragDx = 0.0f;
+    float m_dragDy = 0.0f;
+    koma::doc::Rect m_dragBounds{};
+
+    // --- pointer statistics and latency -----------------------------------
+    PointerState m_lastPointer;
+    LatencyRecorder m_latency;
+    int m_stylusSamples = 0;
+    int m_fingerSamples = 0;
+    int m_mouseSamples = 0;
+    int m_rejectedSamples = 0;
+    qreal m_samplesPerSecond = 0.0;
+    std::int64_t m_rateWindowUs = 0;
+    int m_rateCount = 0;
+    std::int64_t m_lastSampleArrivalUs = 0;
 };
 
 }  // namespace koma::ui

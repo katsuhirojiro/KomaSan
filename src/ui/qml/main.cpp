@@ -4,7 +4,9 @@
 //
 // The application shell is deliberately thin: the controller owns the engine and
 // the QML file is the workspace. Nothing here holds document state.
+#include "brush_preview.h"
 #include "canvas_controller.h"
+#include "canvas_input_area.h"
 #include "canvas_item.h"
 #include "controller.h"
 
@@ -24,6 +26,8 @@ int main(int argc, char** argv) {
     const bool illustration = arguments.contains(QStringLiteral("--illustration"));
 
     qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
 
     koma::ui::SheetController controller;
     koma::ui::CanvasController canvasController;

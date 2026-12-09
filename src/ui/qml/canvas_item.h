@@ -28,6 +28,16 @@ class CanvasItem : public QQuickPaintedItem {
     //! Tiles drawn by the last paint (not visible tiles: this is the work done).
     Q_PROPERTY(int tilesDrawn READ tilesDrawn NOTIFY painted)
     Q_PROPERTY(double lastPaintMs READ lastPaintMs NOTIFY painted)
+    //! Ask for a partial repaint (the dirty tiles) instead of the whole item.
+    //! Off by default: measured earlier on this class, `update(rect)` produced a
+    //! painter clip smaller than the dirty area, so ink the cache already held
+    //! never reached the screen. Kept as a property because the profiling test
+    //! needs to compare both - with a real number attached - rather than trust a
+    //! comment.
+    Q_PROPERTY(bool partialRepaint READ partialRepaint WRITE setPartialRepaint
+                   NOTIFY partialRepaintChanged)
+    //! The item-space rectangle the last repaint request asked for (empty = all).
+    Q_PROPERTY(QRectF lastRepaintRequest READ lastRepaintRequest NOTIFY painted)
 
 public:
     explicit CanvasItem(QQuickItem* parent = nullptr);
@@ -38,6 +48,9 @@ public:
 
     int tilesDrawn() const { return m_tilesDrawn; }
     double lastPaintMs() const { return m_lastPaintMs; }
+    bool partialRepaint() const { return m_partialRepaint; }
+    void setPartialRepaint(bool partial);
+    QRectF lastRepaintRequest() const { return m_lastRepaintRequest; }
 
     //! Repaint the whole item (camera change, layer visibility, page change).
     Q_INVOKABLE void repaintAll();
@@ -50,6 +63,7 @@ public:
 signals:
     void controllerChanged();
     void painted();
+    void partialRepaintChanged();
 
 protected:
     void paint(QPainter* painter) override;
@@ -65,6 +79,8 @@ private:
     int m_tilesDrawn = 0;
     bool m_trace = false;  //!< KOMA_CANVAS_TRACE=1 prints what each paint draws
     double m_lastPaintMs = 0.0;
+    bool m_partialRepaint = false;
+    QRectF m_lastRepaintRequest;
 };
 
 }  // namespace koma::ui

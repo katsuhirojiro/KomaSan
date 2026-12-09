@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QMutexLocker>
 #include <algorithm>
+#include <cmath>
 
 namespace koma::ui {
 namespace {
@@ -82,6 +83,15 @@ void LayerListModel::refresh() {
 CanvasController::CanvasController(QObject* parent)
     : QObject(parent), m_layerModel(this) {
     m_clock.start();
+    // One spec per tool, in the UI's canonical order. The pencil starts at 6 px
+    // because that is the size the workspace has always opened with; the other
+    // tools keep their preset radius, which is what makes them recognisable.
+    m_specs.reserve(static_cast<std::size_t>(koma::paint::brushCount()));
+    for (int i = 0; i < koma::paint::brushCount(); ++i) {
+        koma::paint::BrushSpec spec = koma::paint::brushSpec(koma::paint::brushAt(i));
+        if (spec.id == koma::paint::BrushId::Pencil) spec.radiusPx = 6.0f;
+        m_specs.push_back(spec);
+    }
     newIllustration(1600, 1200);
 }
 
@@ -247,6 +257,10 @@ bool CanvasController::addRasterLayer() {
     m_activeLayerId = id;
     lock.unlock();
     notifyDocumentChanged();
+    // A vector layer is only useful with a vector tool, so adding one puts the
+    // workspace into the mode it was added for instead of leaving the artist to
+    // discover that the brush now refuses to draw.
+    setToolMode(static_cast<int>(ToolMode::VectorPen));
     return true;
 }
 
@@ -264,6 +278,10 @@ bool CanvasController::addVectorLayer() {
     m_activeLayerId = id;
     lock.unlock();
     notifyDocumentChanged();
+    // A vector layer is only useful with a vector tool, so adding one puts the
+    // workspace into the mode it was added for instead of leaving the artist to
+    // discover that the brush now refuses to draw.
+    setToolMode(static_cast<int>(ToolMode::VectorPen));
     return true;
 }
 
@@ -302,6 +320,10 @@ bool CanvasController::duplicateActiveLayer() {
     m_activeLayerId = id;
     lock.unlock();
     notifyDocumentChanged();
+    // A vector layer is only useful with a vector tool, so adding one puts the
+    // workspace into the mode it was added for instead of leaving the artist to
+    // discover that the brush now refuses to draw.
+    setToolMode(static_cast<int>(ToolMode::VectorPen));
     return true;
 }
 
@@ -602,159 +624,1195 @@ void CanvasController::fitCamera() {
 // --- tools ------------------------------------------------------------------
 
 QStringList CanvasController::brushNames() const {
+    // The same canonical order the core and its tests use: one list, so a menu, a
+    // shortcut and a test cannot disagree about what tool 3 is.
     QStringList names;
-    for (std::size_t i = 0; i < 6; ++i) {
-        names << QString::fromLatin1(
-            koma::paint::brushName(static_cast<koma::paint::BrushId>(i)));
+    for (int i = 0; i < koma::paint::brushCount(); ++i) {
+        names << QString::fromUtf8(koma::paint::brushName(koma::paint::brushAt(i)));
     }
     return names;
 }
 
 void CanvasController::setBrushIndex(int index) {
-    if (index < 0 || index >= 6 || index == m_brushIndex) return;
+    if (index < 0 || index >= koma::paint::brushCount() || index == m_brushIndex) return;
     m_brushIndex = index;
     emit toolChanged();
 }
 
-void CanvasController::setBrushSize(qreal size) {
-    const qreal clamped = std::clamp<qreal>(size, 0.5, 128.0);
-    if (qFuzzyCompare(clamped, m_brushSize)) return;
-    m_brushSize = clamped;
-    emit toolChanged();
-}
 
 koma::paint::BrushSpec CanvasController::currentSpec() const {
-    koma::paint::BrushSpec spec =
-        koma::paint::brushSpec(static_cast<koma::paint::BrushId>(m_brushIndex));
-    // The size slider scales the tool's own radius rather than replacing it, so
-    // each tool keeps its character (docs 18 §6).
-    spec.radiusPx = static_cast<float>(m_brushSize);
-    return spec;
+    // The eraser end of a stylus erases whatever brush is selected; that is the
+    // only override, and it is transient (it ends with the stroke).
+    if (m_eraserOverride) {
+        koma::paint::BrushSpec eraser = koma::paint::brushSpec(koma::paint::BrushId::Eraser);
+        eraser.radiusPx = std::max(1.0f, eraser.radiusPx);
+        return eraser;
+    }
+    if (m_brushIndex < 0 || m_brushIndex >= static_cast<int>(m_specs.size())) {
+        return koma::paint::brushSpec(koma::paint::BrushId::Pencil);
+    }
+    // Per-tool settings, kept per tool: a size set on the pencil must not follow
+    // the artist to the shading tool.
+    return m_specs[static_cast<std::size_t>(m_brushIndex)];
 }
 
 // --- strokes ----------------------------------------------------------------
 
-bool CanvasController::beginStroke(qreal x, qreal y, qreal pressure) {
-    QMutexLocker lock(&m_mutex);
-    koma::doc::Page* page = activePage();
-    koma::doc::Layer* layer = activeLayer();
-    if (!page || !layer) {
-        lock.unlock();
-        reportError(tr("There is no layer to draw on"));
-        return false;
-    }
-    if (layer->isTemplate()) {
-        lock.unlock();
-        reportError(tr("The reference template is locked"));
-        return false;
-    }
-    if (layer->locked) {
-        lock.unlock();
-        reportError(tr("The active layer is locked"));
-        return false;
-    }
-    if (layer->isVector()) {
-        lock.unlock();
-        reportError(tr("Vector layers take vector tools, not the raster pipeline"));
-        return false;
-    }
-    if (layer->raster.empty()) {
-        layer->raster.resize(page->width, page->height);
-    }
+// ---------------------------------------------------------------------------
+// Input: one path from a pointer to the document.
+//
+// Everything below exists because a canvas that draws has to answer four
+// questions at once: what tool is selected, what the device can report, how the
+// sample maps into the page, and which undoable operation the sample belongs to.
+// Answering them in one place is what keeps stylus pressure, tilt, a line tool
+// and a vector edit from each needing their own copy of the input plumbing.
+//
+// Locking rule, kept deliberately simple: the `*Locked` functions never lock and
+// never emit; the public entry points lock, call them, unlock, and only then
+// emit. A signal emitted while the document is locked can re-enter QML that
+// reads the document, and a second lock on the same thread deadlocks.
+// ---------------------------------------------------------------------------
 
-    const koma::geom::Vec2 canvas = m_camera.screenToCanvas(
-        {static_cast<float>(x), static_cast<float>(y)});
+koma::paint::InputSample CanvasController::toInputSample(const PointerState& state) const {
+    const koma::geom::Vec2 canvas =
+        m_camera.screenToCanvas({static_cast<float>(state.x), static_cast<float>(state.y)});
     koma::paint::InputSample sample;
     sample.x = canvas.x;
     sample.y = canvas.y;
-    sample.pressure = static_cast<float>(std::clamp<qreal>(pressure, 0.0, 1.0));
-    sample.timeUs = m_clock.elapsed() * 1000;
-    sample.kind = koma::paint::PointerKind::Stylus;
-    sample.capabilities = koma::paint::CapPressure;
+    // Pressure only when the device says it has pressure. A mouse reporting
+    // "1.0" is not pressure, it is the absence of it, and a brush must be able to
+    // tell the difference: 35 g of stylus and a clicked mouse are different marks.
+    sample.pressure =
+        state.has(koma::paint::CapPressure) ? std::clamp(state.pressure, 0.0f, 1.0f) : 1.0f;
+    sample.tiltX = state.has(koma::paint::CapTilt) ? state.tiltX : 0.0f;
+    sample.tiltY = state.has(koma::paint::CapTilt) ? state.tiltY : 0.0f;
+    sample.orientation = state.has(koma::paint::CapOrientation) ? state.orientation : 0.0f;
+    sample.contactRadius = state.has(koma::paint::CapContactSize) ? state.contactRadius : 0.0f;
+    // The pipeline's clock, not the device's: a platform timestamp is whatever the
+    // platform chose (Qt reports milliseconds for tablets) and the smoothing and
+    // prediction windows need one monotonic microsecond clock inside this process.
+    sample.timeUs = m_clock.nsecsElapsed() / 1000;
+    sample.phase = state.phase;
+    sample.kind = state.kind;
+    sample.capabilities = state.capabilities;
+    return sample;
+}
 
+bool CanvasController::ensureDrawable(koma::doc::Layer** outLayer, koma::doc::Page** outPage) {
+    koma::doc::Page* page = activePage();
+    koma::doc::Layer* layer = activeLayer();
+    if (!page || !layer) {
+        m_refusal = tr("There is no layer to draw on");
+        return false;
+    }
+    if (layer->isTemplate()) {
+        m_refusal = tr("The reference template is locked");
+        return false;
+    }
+    if (layer->locked) {
+        m_refusal = tr("The active layer is locked");
+        return false;
+    }
+    *outLayer = layer;
+    *outPage = page;
+    return true;
+}
+
+bool CanvasController::beginStrokeSample(const PointerState& state) {
+    koma::doc::Layer* layer = nullptr;
+    koma::doc::Page* page = nullptr;
+    if (!ensureDrawable(&layer, &page)) return false;
+    if (layer->isVector()) {
+        m_refusal = tr("The brush draws on raster layers; a vector layer takes the vector pen");
+        return false;
+    }
+    if (layer->raster.empty()) layer->raster.resize(page->width, page->height);
+
+    const koma::paint::InputSample sample = toInputSample(state);
+    // The eraser end of a stylus erases whatever brush is selected: the hand
+    // turned the pen around, it did not open a menu.
+    m_eraserOverride = state.kind == koma::paint::PointerKind::Eraser;
+    const koma::paint::BrushSpec spec = currentSpec();
     m_recorder = std::make_unique<koma::doc::TileRecorder>(layer->raster);
     m_stroke = std::make_unique<koma::paint::LiveStroke>();
     const koma::doc::Rgba colour{30, 30, 34, 255};
-    if (!m_stroke->begin(layer->raster, currentSpec(), sample, colour, m_recorder.get())) {
+    if (!m_stroke->begin(layer->raster, spec, sample, colour, m_recorder.get())) {
         m_stroke.reset();
         m_recorder.reset();
-        lock.unlock();
-        reportError(tr("The stroke could not start"));
+        m_refusal = tr("The stroke could not start");
         return false;
     }
     m_strokePageId = page->id;
     m_strokeLayerId = layer->id;
     m_strokeStartUs = sample.timeUs;
     m_strokeDirty = {};
-    lock.unlock();
+    m_lastStrokeDirty = {};
     return true;
 }
 
-bool CanvasController::continueStroke(qreal x, qreal y, qreal pressure) {
-    QMutexLocker lock(&m_mutex);
+bool CanvasController::continueStrokeSample(const PointerState& state) {
     if (!m_stroke) return false;
-    const koma::geom::Vec2 canvas = m_camera.screenToCanvas(
-        {static_cast<float>(x), static_cast<float>(y)});
-    koma::paint::InputSample sample;
-    sample.x = canvas.x;
-    sample.y = canvas.y;
-    sample.pressure = static_cast<float>(std::clamp<qreal>(pressure, 0.0, 1.0));
-    sample.timeUs = m_clock.elapsed() * 1000;
-    sample.kind = koma::paint::PointerKind::Stylus;
-    sample.capabilities = koma::paint::CapPressure;
+    const koma::paint::InputSample sample = toInputSample(state);
     const koma::paint::LiveStroke::Update update = m_stroke->addSample(sample, sample.timeUs);
-    const koma::doc::Rect dirty = update.dirty;
-    if (!dirty.empty()) m_strokeDirty = doc::unite(m_strokeDirty, dirty);
-    invalidateLocked(dirty);
-    const QRect repaint = repaintRectFor(dirty);
-    lock.unlock();
-    if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    m_lastStrokeDirty = update.dirty;
+    if (!update.dirty.empty()) m_strokeDirty = doc::unite(m_strokeDirty, update.dirty);
+    invalidateLocked(update.dirty);
     return true;
+}
+
+bool CanvasController::endStrokeLocked(doc::Rect* dirty, bool* pushed) {
+    if (!m_stroke) return false;
+    koma::doc::Layer* layer = activeLayer();
+    const koma::paint::LiveStroke::Update update = m_stroke->finish(m_clock.nsecsElapsed() / 1000);
+    const koma::doc::Rect unionDirty = doc::unite(m_strokeDirty, update.dirty);
+    m_strokeDirty = {};
+    invalidateLocked(unionDirty);
+    bool committed = false;
+    if (layer && layer->id == m_strokeLayerId && m_recorder) {
+        koma::doc::Edit edit = m_recorder->finish(layer->raster, m_strokePageId, m_strokeLayerId,
+                                                  "Stroke");
+        if (!edit.tiles.empty()) {
+            m_history.push(std::move(edit));
+            committed = true;
+        }
+    }
+    m_stroke.reset();
+    m_recorder.reset();
+    m_eraserOverride = false;
+    if (dirty) *dirty = unionDirty;
+    if (pushed) *pushed = committed;
+    if (qEnvironmentVariableIsSet("KOMA_CANVAS_TRACE")) {
+        qInfo("endStroke: stroke area (%d,%d %dx%d)", unionDirty.x, unionDirty.y,
+              unionDirty.width, unionDirty.height);
+    }
+    return true;
+}
+
+bool CanvasController::beginStroke(qreal x, qreal y, qreal pressure) {
+    // The single-sample entry point is exactly the "stylus with pressure" case of
+    // the general path, not a second input route: it builds the same sample the
+    // input item builds.
+    PointerState state;
+    state.x = static_cast<float>(x);
+    state.y = static_cast<float>(y);
+    state.pressure = static_cast<float>(std::clamp<qreal>(pressure, 0.0, 1.0));
+    state.kind = koma::paint::PointerKind::Stylus;
+    state.capabilities = koma::paint::CapPressure;
+    state.phase = koma::paint::Phase::Press;
+    return handlePointer(state);
+}
+
+bool CanvasController::continueStroke(qreal x, qreal y, qreal pressure) {
+    PointerState state;
+    state.x = static_cast<float>(x);
+    state.y = static_cast<float>(y);
+    state.pressure = static_cast<float>(std::clamp<qreal>(pressure, 0.0, 1.0));
+    state.kind = koma::paint::PointerKind::Stylus;
+    state.capabilities = koma::paint::CapPressure;
+    state.phase = koma::paint::Phase::Move;
+    return handlePointer(state);
 }
 
 bool CanvasController::endStroke() {
     QMutexLocker lock(&m_mutex);
     if (!m_stroke) return false;
-    koma::doc::Layer* layer = activeLayer();
-    const koma::paint::LiveStroke::Update update = m_stroke->finish(m_clock.elapsed() * 1000);
-    const koma::doc::Rect dirty = doc::unite(m_strokeDirty, update.dirty);
-    m_strokeDirty = {};
-    invalidateLocked(dirty);
-    if (layer && layer->id == m_strokeLayerId && m_recorder) {
-        koma::doc::Edit edit = m_recorder->finish(layer->raster, m_strokePageId, m_strokeLayerId,
-                                                  "Stroke");
-        if (!edit.tiles.empty()) m_history.push(std::move(edit));
-    }
-    m_stroke.reset();
-    m_recorder.reset();
+    doc::Rect dirty{};
+    bool pushed = false;
+    endStrokeLocked(&dirty, &pushed);
     const QRect repaint = repaintRectFor(dirty);
-    if (qEnvironmentVariableIsSet("KOMA_CANVAS_TRACE")) {
-        qInfo("endStroke: stroke area (%d,%d %dx%d) repaint (%d,%d %dx%d)", dirty.x, dirty.y,
-              dirty.width, dirty.height, repaint.x(), repaint.y(), repaint.width(),
-              repaint.height());
-    }
     lock.unlock();
     if (!repaint.isEmpty()) emit canvasDirty(repaint);
-    emit historyChanged();
+    if (pushed) emit historyChanged();
     return true;
 }
 
 void CanvasController::cancelStroke() {
     QMutexLocker lock(&m_mutex);
-    if (!m_stroke) return;
+    if (!m_stroke) {
+        m_eraserOverride = false;
+        return;
+    }
     const bool removed = m_stroke->cancel();
-    koma::doc::Layer* layer = activeLayer();
-    if (!removed) reportError(tr("The stroke could not be cancelled cleanly"));
     m_stroke.reset();
     m_recorder.reset();
-    invalidateLocked({-1000000, -1000000, 2000000, 2000000});
+    m_eraserOverride = false;
     m_strokeDirty = {};
-    (void)layer;
+    m_lastStrokeDirty = {};
+    invalidateLocked({-1000000, -1000000, 2000000, 2000000});
     lock.unlock();
+    if (!removed) reportError(tr("The stroke could not be cancelled cleanly"));
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
-// --- history ----------------------------------------------------------------
+void CanvasController::noteSample(const PointerState& state) {
+    m_lastPointer = state;
+    switch (state.kind) {
+        case koma::paint::PointerKind::Finger:
+            ++m_fingerSamples;
+            break;
+        case koma::paint::PointerKind::Stylus:
+        case koma::paint::PointerKind::Eraser:
+            ++m_stylusSamples;
+            break;
+        case koma::paint::PointerKind::Mouse:
+            ++m_mouseSamples;
+            break;
+        case koma::paint::PointerKind::Unknown:
+            break;
+    }
+    // Sampling rate over a quarter-second window: a stylus at 120 Hz and a mouse
+    // at 60 Hz look identical per sample and completely different here, which is
+    // how a person can tell their events are being coalesced.
+    if (m_rateWindowUs == 0) m_rateWindowUs = state.arrivalUs;
+    ++m_rateCount;
+    const std::int64_t span = state.arrivalUs - m_rateWindowUs;
+    if (span >= 250000) {
+        m_samplesPerSecond = static_cast<qreal>(m_rateCount) * 1.0e6 / static_cast<qreal>(span);
+        m_rateWindowUs = state.arrivalUs;
+        m_rateCount = 0;
+    }
+    m_lastSampleArrivalUs = state.arrivalUs;
+}
+
+bool CanvasController::handlePointer(const PointerState& state) {
+    QElapsedTimer timer;
+    timer.start();
+
+    if (state.phase == koma::paint::Phase::Cancel) {
+        cancelStroke();
+        {
+            QMutexLocker lock(&m_mutex);
+            cancelShape();
+            cancelVectorStroke();
+            noteSample(state);
+        }
+        m_latency.noteArrival(m_clock.nsecsElapsed() / 1000);
+        m_latency.noteProcessing(static_cast<double>(timer.nsecsElapsed()) / 1.0e6);
+        emit pointerStatsChanged();
+        emit overlayChanged();
+        return false;
+    }
+
+    bool ok = false;
+    doc::Rect dirty{};
+    bool historyPushed = false;
+    bool overlay = false;
+    bool refused = false;
+    QString refusal;
+    int resultingMode = 0;
+
+    {
+        QMutexLocker lock(&m_mutex);
+        // Latency is timed on this object's clock: the arrival stamp the input
+        // item carries uses the item's own clock, and mixing two monotonic clocks
+        // produces a number that looks like a measurement and is not one.
+        m_latency.noteArrival(m_clock.nsecsElapsed() / 1000);
+        noteSample(state);
+        m_refusal.clear();
+        resultingMode = m_toolMode;
+
+        if (m_toolMode == static_cast<int>(ToolMode::Line) ||
+            m_toolMode == static_cast<int>(ToolMode::Curve)) {
+            ok = shapePointer(state);
+            dirty = m_shapeDirty;
+        } else if (m_toolMode == static_cast<int>(ToolMode::VectorPen)) {
+            ok = vectorPenPointer(state);
+            dirty = m_vectorDirty;
+        } else if (m_toolMode == static_cast<int>(ToolMode::VectorSelect)) {
+            ok = vectorSelectPointer(state);
+            dirty = m_vectorDirty;
+        } else if (m_toolMode == static_cast<int>(ToolMode::VectorErase)) {
+            ok = vectorErasePointer(state);
+            dirty = m_vectorDirty;
+        } else if (state.phase == koma::paint::Phase::Press) {
+            ok = beginStrokeSample(state);
+        } else if (state.phase == koma::paint::Phase::Move) {
+            ok = continueStrokeSample(state);
+            dirty = m_lastStrokeDirty;
+            m_lastStrokeDirty = {};
+        } else if (state.phase == koma::paint::Phase::Release) {
+            ok = endStrokeLocked(&dirty, &historyPushed);
+        }
+
+        m_shapeDirty = {};
+        m_vectorDirty = {};
+        if (!ok && !m_refusal.isEmpty()) {
+            refused = true;
+            refusal = m_refusal;
+        }
+        historyPushed = historyPushed || m_historyPushedThisUpdate;
+        m_historyPushedThisUpdate = false;
+        overlay = m_overlayThisUpdate;
+        m_overlayThisUpdate = false;
+    }
+
+    // Processing time: the cost of this call, recorded separately from the
+    // input-to-paint latency that `notePaint` closes once the frame is out.
+    m_latency.noteProcessing(static_cast<double>(timer.nsecsElapsed()) / 1.0e6);
+    emit pointerStatsChanged();
+    if (overlay) emit overlayChanged();
+    if (!dirty.empty()) {
+        const QRect repaint = repaintRectFor(dirty);
+        if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    }
+    if (historyPushed) emit historyChanged();
+    if (refused) emit errorOccurred(refusal);
+    (void)resultingMode;
+    return ok;
+}
+
+bool CanvasController::shapePointer(const PointerState& state) {
+    if (state.phase == koma::paint::Phase::Press) return beginShape(state);
+    if (state.phase == koma::paint::Phase::Move) return updateShape(state);
+    if (state.phase == koma::paint::Phase::Release) return finishShape();
+    return false;
+}
+
+bool CanvasController::beginShape(const PointerState& state) {
+    koma::doc::Layer* layer = nullptr;
+    koma::doc::Page* page = nullptr;
+    if (!ensureDrawable(&layer, &page)) return false;
+    if (layer->isVector()) {
+        m_refusal = tr("Shape tools draw on raster layers");
+        return false;
+    }
+    if (layer->raster.empty()) layer->raster.resize(page->width, page->height);
+    const koma::paint::InputSample sample = toInputSample(state);
+    m_eraserOverride = state.kind == koma::paint::PointerKind::Eraser;
+    m_recorder = std::make_unique<koma::doc::TileRecorder>(layer->raster);
+    m_shape = std::make_unique<koma::paint::ShapeTool>();
+    const koma::paint::ShapeKind kind = m_toolMode == static_cast<int>(ToolMode::Line)
+                                            ? koma::paint::ShapeKind::Line
+                                            : koma::paint::ShapeKind::Curve;
+    if (!m_shape->begin(layer->raster, currentSpec(), koma::doc::Rgba{30, 30, 34, 255}, kind,
+                        sample.x, sample.y, m_recorder.get())) {
+        m_shape.reset();
+        m_recorder.reset();
+        m_refusal = tr("The shape could not start");
+        return false;
+    }
+    m_strokePageId = page->id;
+    m_strokeLayerId = layer->id;
+    m_shapeDirty = m_shape->bounds();
+    return true;
+}
+
+bool CanvasController::updateShape(const PointerState& state) {
+    if (!m_shape) return false;
+    const koma::paint::InputSample sample = toInputSample(state);
+    const koma::paint::ShapeUpdate update = m_shape->update(sample.x, sample.y);
+    invalidateLocked(update.dirty);
+    m_shapeDirty = update.dirty;
+    return true;
+}
+
+bool CanvasController::finishShape() {
+    if (!m_shape) return false;
+    const koma::paint::ShapeUpdate update = m_shape->finish();
+    koma::doc::Layer* layer = activeLayer();
+    invalidateLocked(update.dirty);
+    bool pushed = false;
+    if (layer && layer->id == m_strokeLayerId && m_recorder) {
+        const char* label = m_toolMode == static_cast<int>(ToolMode::Line) ? "Line" : "Curve";
+        koma::doc::Edit edit =
+            m_recorder->finish(layer->raster, m_strokePageId, m_strokeLayerId, label);
+        if (!edit.tiles.empty()) {
+            m_history.push(std::move(edit));
+            pushed = true;
+        }
+    }
+    m_shape.reset();
+    m_recorder.reset();
+    m_eraserOverride = false;
+    m_shapeDirty = update.dirty;
+    m_historyPushedThisUpdate = pushed;
+    return true;
+}
+
+void CanvasController::cancelShape() {
+    if (!m_shape) return;
+    m_shape->cancel();
+    m_shape.reset();
+    m_recorder.reset();
+    m_eraserOverride = false;
+    m_shapeDirty = {};
+    m_overlayThisUpdate = true;
+}
+
+// --- vector pen ------------------------------------------------------------
+
+koma::doc::Layer* CanvasController::vectorLayer() {
+    koma::doc::Layer* layer = activeLayer();
+    if (!layer || !layer->isVector() || layer->locked) return nullptr;
+    return layer;
+}
+
+const koma::doc::Layer* CanvasController::vectorLayer() const {
+    // Const lookup: `activeLayer()` is a mutating accessor (it resolves the active
+    // id against the page), and a const reader has no business calling it.
+    const koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+    if (!page) return nullptr;
+    const koma::doc::Layer* layer = page->layerById(m_activeLayerId);
+    if (!layer || !layer->isVector()) return nullptr;
+    return layer;
+}
+
+bool CanvasController::vectorPenPointer(const PointerState& state) {
+    koma::doc::Layer* layer = vectorLayer();
+    if (!layer) {
+        m_refusal = tr("The vector pen needs a vector layer: add one in the layer panel");
+        return false;
+    }
+    const koma::paint::InputSample sample = toInputSample(state);
+    const koma::paint::BrushSpec spec = koma::paint::brushSpec(koma::paint::BrushId::VectorPen);
+    if (state.phase == koma::paint::Phase::Press) {
+        m_vectorPoints.clear();
+        koma::doc::VectorPoint point;
+        point.x = sample.x;
+        point.y = sample.y;
+        point.radius = koma::paint::radiusForPressure(spec, sample.pressure);
+        point.alpha = koma::paint::alphaForPressure(spec, sample.pressure);
+        point.pressure = sample.pressure;
+        m_vectorPoints.push_back(point);
+        m_drawingVector = true;
+        m_overlayThisUpdate = true;
+        return true;
+    }
+    if (state.phase == koma::paint::Phase::Move) {
+        if (!m_drawingVector) return false;
+        const koma::doc::VectorPoint& last = m_vectorPoints.back();
+        const float dx = sample.x - last.x;
+        const float dy = sample.y - last.y;
+        // Decimate: a vector stroke is an editable path, so one point per pixel
+        // buys nothing and doubles the file. A quarter of the radius keeps the
+        // curve faithful to the hand.
+        const float minimum = std::max(0.75f, last.radius * 0.25f);
+        if (dx * dx + dy * dy < minimum * minimum) return true;
+        koma::doc::VectorPoint point;
+        point.x = sample.x;
+        point.y = sample.y;
+        point.radius = koma::paint::radiusForPressure(spec, sample.pressure);
+        point.alpha = koma::paint::alphaForPressure(spec, sample.pressure);
+        point.pressure = sample.pressure;
+        m_vectorPoints.push_back(point);
+        m_overlayThisUpdate = true;
+        return true;
+    }
+    if (state.phase == koma::paint::Phase::Release) return commitVectorStroke();
+    return false;
+}
+
+void CanvasController::cancelVectorStroke() {
+    if (!m_drawingVector) return;
+    m_drawingVector = false;
+    m_vectorPoints.clear();
+    m_overlayThisUpdate = true;
+}
+
+bool CanvasController::commitVectorStroke() {
+    if (!m_drawingVector) return false;
+    m_drawingVector = false;
+    m_overlayThisUpdate = true;
+    koma::doc::Layer* layer = vectorLayer();
+    koma::doc::Page* page = activePage();
+    if (!layer || !page || m_vectorPoints.size() < 2) {
+        m_vectorPoints.clear();
+        return false;
+    }
+    koma::doc::VectorStroke stroke;
+    stroke.tool = static_cast<std::uint16_t>(koma::paint::BrushId::VectorPen);
+    stroke.points = m_vectorPoints;
+    const doc::Rect bounds = koma::doc::strokeBounds(stroke);
+    std::uint32_t id = 0;
+    const bool ok = koma::doc::ops::addVectorStroke(m_document, m_history, page->id, layer->id,
+                                                    std::move(stroke), &id);
+    m_vectorPoints.clear();
+    if (!ok) {
+        m_refusal = tr("The vector stroke could not be added");
+        return false;
+    }
+    m_selectedStroke = id;
+    m_hasSelection = true;
+    invalidateLocked(bounds);
+    m_vectorDirty = bounds;
+    m_historyPushedThisUpdate = true;
+    return true;
+}
+
+// --- selection and vector editing -----------------------------------------
+
+koma::doc::VectorStroke* CanvasController::selectedStroke() {
+    koma::doc::Layer* layer = vectorLayer();
+    koma::doc::Page* page = activePage();
+    if (!layer || !page || !m_hasSelection) return nullptr;
+    return koma::doc::ops::findStroke(m_document, page->id, layer->id, m_selectedStroke);
+}
+
+bool CanvasController::selectVectorAt(qreal x, qreal y) {
+    QMutexLocker lock(&m_mutex);
+    koma::doc::Layer* layer = vectorLayer();
+    if (!layer) {
+        m_refusal = tr("Selection needs a vector layer");
+        lock.unlock();
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    bool changed = false;
+    const bool ok = selectAtLocked(static_cast<float>(x), static_cast<float>(y), &changed);
+    lock.unlock();
+    if (changed) emit vectorSelectionChanged();
+    emit overlayChanged();
+    return ok;
+}
+
+bool CanvasController::selectAtLocked(float itemX, float itemY, bool* changed) {
+    koma::doc::Layer* layer = vectorLayer();
+    if (!layer) return false;
+    const koma::geom::Vec2 canvas = m_camera.screenToCanvas({itemX, itemY});
+    // Topmost first: the stroke a person sees on top is the one they mean when
+    // two strokes overlap.
+    const float tolerance = std::max(3.0f, 8.0f / std::max(0.05f, m_camera.zoom));
+    std::uint32_t found = 0;
+    for (auto it = layer->strokes.rbegin(); it != layer->strokes.rend(); ++it) {
+        if (koma::doc::strokeHitTest(*it, canvas.x, canvas.y, tolerance)) {
+            found = it->id;
+            break;
+        }
+    }
+    if (changed) *changed = (found != m_selectedStroke) || ((found != 0) != m_hasSelection);
+    m_selectedStroke = found;
+    m_hasSelection = found != 0;
+    m_overlayThisUpdate = true;
+    return m_hasSelection;
+}
+
+bool CanvasController::clearVectorSelection() {
+    QMutexLocker lock(&m_mutex);
+    if (!m_hasSelection) return false;
+    m_hasSelection = false;
+    m_selectedStroke = 0;
+    lock.unlock();
+    emit vectorSelectionChanged();
+    emit overlayChanged();
+    return true;
+}
+
+bool CanvasController::vectorSelectPointer(const PointerState& state) {
+    const koma::geom::Vec2 canvas =
+        m_camera.screenToCanvas({static_cast<float>(state.x), static_cast<float>(state.y)});
+    if (state.phase == koma::paint::Phase::Press) {
+        koma::doc::VectorStroke* stroke = selectedStroke();
+        const float tolerance = std::max(3.0f, 8.0f / std::max(0.05f, m_camera.zoom));
+        if (stroke && koma::doc::strokeHitTest(*stroke, canvas.x, canvas.y, tolerance)) {
+            // Pressing inside the selection starts a move of that selection.
+            m_draggingVector = true;
+            m_dragOriginal = stroke->points;
+            m_dragStartX = canvas.x;
+            m_dragStartY = canvas.y;
+            m_dragDx = 0.0f;
+            m_dragDy = 0.0f;
+            m_dragBounds = koma::doc::strokeBounds(*stroke);
+            return true;
+        }
+        bool changed = false;
+        const bool ok = selectAtLocked(state.x, state.y, &changed);
+        m_refusal = ok ? QString() : tr("Nothing under the pointer: click a vector stroke");
+        return ok;
+    }
+    if (state.phase == koma::paint::Phase::Move) {
+        if (!m_draggingVector) return false;
+        koma::doc::VectorStroke* stroke = selectedStroke();
+        if (!stroke) return false;
+        const float dx = canvas.x - m_dragStartX;
+        const float dy = canvas.y - m_dragStartY;
+        if (std::abs(dx - m_dragDx) < 0.01f && std::abs(dy - m_dragDy) < 0.01f) return true;
+        // Live, but not yet history: restore the original points and translate the
+        // stroke, so the hand sees the artwork move without a stroke-list snapshot
+        // per mouse-move.
+        stroke->points = m_dragOriginal;
+        koma::doc::translateStroke(*stroke, dx, dy);
+        const doc::Rect now = koma::doc::strokeBounds(*stroke);
+        const doc::Rect changed = doc::unite(m_dragBounds, now);
+        m_dragDx = dx;
+        m_dragDy = dy;
+        invalidateLocked(changed);
+        m_vectorDirty = changed;
+        m_overlayThisUpdate = true;
+        return true;
+    }
+    if (state.phase == koma::paint::Phase::Release) {
+        m_overlayThisUpdate = true;
+        if (!m_draggingVector) return true;
+        m_draggingVector = false;
+        koma::doc::VectorStroke* stroke = selectedStroke();
+        koma::doc::Layer* layer = vectorLayer();
+        koma::doc::Page* page = activePage();
+        if (!stroke || !layer || !page) return false;
+        stroke->points = m_dragOriginal;  // the undo entry's "before" state
+        const float dx = m_dragDx;
+        const float dy = m_dragDy;
+        const doc::Rect changed = doc::unite(m_dragBounds, koma::doc::strokeBounds(*stroke));
+        invalidateLocked(changed);
+        m_vectorDirty = changed;
+        if (std::abs(dx) < 0.01f && std::abs(dy) < 0.01f) return true;
+        m_historyPushedThisUpdate = koma::doc::ops::editVectorStroke(
+            m_document, m_history, page->id, layer->id, m_selectedStroke,
+            [dx, dy](koma::doc::VectorStroke& target) {
+                if (target.points.empty()) return false;
+                koma::doc::translateStroke(target, dx, dy);
+                return true;
+            },
+            "Move stroke");
+        return true;
+    }
+    return false;
+}
+
+bool CanvasController::vectorErasePointer(const PointerState& state) {
+    if (state.phase != koma::paint::Phase::Press) return false;
+    koma::doc::Layer* layer = vectorLayer();
+    if (!layer) {
+        m_refusal = tr("Vector erasure needs a vector layer");
+        return false;
+    }
+    const koma::geom::Vec2 canvas =
+        m_camera.screenToCanvas({static_cast<float>(state.x), static_cast<float>(state.y)});
+    const float tolerance = std::max(3.0f, 8.0f / std::max(0.05f, m_camera.zoom));
+    std::uint32_t found = 0;
+    for (auto it = layer->strokes.rbegin(); it != layer->strokes.rend(); ++it) {
+        if (koma::doc::strokeHitTest(*it, canvas.x, canvas.y, tolerance)) {
+            found = it->id;
+            break;
+        }
+    }
+    if (found == 0) {
+        m_refusal = tr("No vector stroke under the eraser");
+        return false;
+    }
+    return eraseStrokeAt(found);
+}
+
+bool CanvasController::eraseStrokeAt(std::uint32_t strokeId) {
+    koma::doc::Layer* layer = vectorLayer();
+    koma::doc::Page* page = activePage();
+    if (!layer || !page) {
+        m_refusal = tr("Erasure needs a vector layer");
+        return false;
+    }
+    const koma::doc::VectorStroke* stroke =
+        koma::doc::ops::findStroke(m_document, page->id, layer->id, strokeId);
+    const doc::Rect bounds = stroke ? koma::doc::strokeBounds(*stroke) : doc::Rect{};
+    if (!koma::doc::ops::removeVectorStroke(m_document, m_history, page->id, layer->id, strokeId)) {
+        m_refusal = tr("Nothing was erased");
+        return false;
+    }
+    if (m_selectedStroke == strokeId) {
+        m_selectedStroke = 0;
+        m_hasSelection = false;
+    }
+    invalidateLocked(bounds);
+    m_vectorDirty = bounds;
+    m_historyPushedThisUpdate = true;
+    m_overlayThisUpdate = true;
+    return true;
+}
+
+bool CanvasController::eraseVectorAt(qreal x, qreal y) {
+    QMutexLocker lock(&m_mutex);
+    koma::doc::Layer* layer = vectorLayer();
+    if (!layer) {
+        m_refusal = tr("Vector erasure needs a vector layer");
+        lock.unlock();
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    const koma::geom::Vec2 canvas =
+        m_camera.screenToCanvas({static_cast<float>(x), static_cast<float>(y)});
+    const float tolerance = std::max(3.0f, 8.0f / std::max(0.05f, m_camera.zoom));
+    std::uint32_t found = 0;
+    for (auto it = layer->strokes.rbegin(); it != layer->strokes.rend(); ++it) {
+        if (koma::doc::strokeHitTest(*it, canvas.x, canvas.y, tolerance)) {
+            found = it->id;
+            break;
+        }
+    }
+    if (found == 0) {
+        m_refusal = tr("No vector stroke under the eraser");
+        lock.unlock();
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    const bool ok = eraseStrokeAt(found);
+    const bool pushed = m_historyPushedThisUpdate;
+    const bool overlay = m_overlayThisUpdate;
+    const QRect repaint = repaintRectFor(m_vectorDirty);
+    m_historyPushedThisUpdate = false;
+    m_overlayThisUpdate = false;
+    m_vectorDirty = {};
+    lock.unlock();
+    if (pushed) emit historyChanged();
+    emit vectorSelectionChanged();
+    if (overlay) emit overlayChanged();
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    return ok;
+}
+
+bool CanvasController::transformSelected(TransformOp op, float amount) {
+    koma::doc::Layer* layer = vectorLayer();
+    koma::doc::Page* page = activePage();
+    if (!layer || !page || !m_hasSelection) {
+        m_refusal = tr("Select a vector stroke first");
+        return false;
+    }
+    const koma::doc::VectorStroke* before =
+        koma::doc::ops::findStroke(m_document, page->id, layer->id, m_selectedStroke);
+    if (!before) {
+        m_refusal = tr("The selected stroke is gone");
+        return false;
+    }
+    const doc::Rect bounds = koma::doc::strokeBounds(*before);
+    // About the selection's own centre: scaling or rotating about the page origin
+    // would fling the artwork across the page, which is never what "make it
+    // bigger" or "turn it" means.
+    const float cx = static_cast<float>(bounds.x) + static_cast<float>(bounds.width) * 0.5f;
+    const float cy = static_cast<float>(bounds.y) + static_cast<float>(bounds.height) * 0.5f;
+    const char* label = op == TransformOp::Move ? "Move stroke"
+                                                : (op == TransformOp::Scale ? "Scale stroke"
+                                                                            : "Rotate stroke");
+    const bool ok = koma::doc::ops::editVectorStroke(
+        m_document, m_history, page->id, layer->id, m_selectedStroke,
+        [op, amount, cx, cy](koma::doc::VectorStroke& stroke) {
+            if (stroke.points.empty()) return false;
+            switch (op) {
+                case TransformOp::Move:
+                    koma::doc::translateStroke(stroke, amount, 0.0f);
+                    break;
+                case TransformOp::Scale:
+                    koma::doc::scaleStroke(stroke, cx, cy, amount);
+                    break;
+                case TransformOp::Rotate:
+                    koma::doc::rotateStroke(stroke, cx, cy, amount);
+                    break;
+            }
+            return true;
+        },
+        label);
+    if (!ok) return false;
+    const koma::doc::VectorStroke* after =
+        koma::doc::ops::findStroke(m_document, page->id, layer->id, m_selectedStroke);
+    const doc::Rect afterBounds = after ? koma::doc::strokeBounds(*after) : doc::Rect{};
+    invalidateLocked(doc::unite(bounds, afterBounds));
+    m_vectorDirty = doc::unite(bounds, afterBounds);
+    m_historyPushedThisUpdate = true;
+    m_overlayThisUpdate = true;
+    return true;
+}
+
+bool CanvasController::nudgeSelectedVector(qreal dx, qreal dy) {
+    QMutexLocker lock(&m_mutex);
+    koma::doc::Layer* layer = vectorLayer();
+    koma::doc::Page* page = activePage();
+    bool ok = false;
+    doc::Rect dirty{};
+    if (!layer || !page || !m_hasSelection) {
+        m_refusal = tr("Select a vector stroke first");
+        lock.unlock();
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    const koma::doc::VectorStroke* before =
+        koma::doc::ops::findStroke(m_document, page->id, layer->id, m_selectedStroke);
+    const doc::Rect bounds = before ? koma::doc::strokeBounds(*before) : doc::Rect{};
+    const float fdx = static_cast<float>(dx);
+    const float fdy = static_cast<float>(dy);
+    ok = koma::doc::ops::editVectorStroke(
+        m_document, m_history, page->id, layer->id, m_selectedStroke,
+        [fdx, fdy](koma::doc::VectorStroke& stroke) {
+            if (stroke.points.empty()) return false;
+            koma::doc::translateStroke(stroke, fdx, fdy);
+            return true;
+        },
+        "Move stroke");
+    const koma::doc::VectorStroke* after =
+        koma::doc::ops::findStroke(m_document, page->id, layer->id, m_selectedStroke);
+    const doc::Rect afterBounds = after ? koma::doc::strokeBounds(*after) : doc::Rect{};
+    dirty = doc::unite(bounds, afterBounds);
+    invalidateLocked(dirty);
+    const QRect repaint = repaintRectFor(dirty);
+    lock.unlock();
+    if (ok) emit historyChanged();
+    emit vectorSelectionChanged();
+    emit overlayChanged();
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    return ok;
+}
+
+bool CanvasController::scaleSelectedVectorBy(qreal factor) {
+    QMutexLocker lock(&m_mutex);
+    if (factor <= 0.0) {
+        m_refusal = tr("The scale factor must be positive");
+        lock.unlock();
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    const bool ok = transformSelected(TransformOp::Scale, static_cast<float>(factor));
+    const QRect repaint = repaintRectFor(m_vectorDirty);
+    const bool pushed = m_historyPushedThisUpdate;
+    m_historyPushedThisUpdate = false;
+    m_vectorDirty = {};
+    m_overlayThisUpdate = false;
+    lock.unlock();
+    if (!ok) {
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    if (pushed) emit historyChanged();
+    emit vectorSelectionChanged();
+    emit overlayChanged();
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    return true;
+}
+
+bool CanvasController::rotateSelectedVectorBy(qreal degrees) {
+    QMutexLocker lock(&m_mutex);
+    const bool ok = transformSelected(TransformOp::Rotate, static_cast<float>(degrees));
+    const QRect repaint = repaintRectFor(m_vectorDirty);
+    const bool pushed = m_historyPushedThisUpdate;
+    m_historyPushedThisUpdate = false;
+    m_vectorDirty = {};
+    m_overlayThisUpdate = false;
+    lock.unlock();
+    if (!ok) {
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    if (pushed) emit historyChanged();
+    emit vectorSelectionChanged();
+    emit overlayChanged();
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    return true;
+}
+
+bool CanvasController::deleteSelectedVector() {
+    QMutexLocker lock(&m_mutex);
+    if (!m_hasSelection) {
+        m_refusal = tr("Select a vector stroke first");
+        lock.unlock();
+        emit errorOccurred(m_refusal);
+        return false;
+    }
+    const bool ok = eraseStrokeAt(m_selectedStroke);
+    const bool pushed = m_historyPushedThisUpdate;
+    const QRect repaint = repaintRectFor(m_vectorDirty);
+    m_historyPushedThisUpdate = false;
+    m_vectorDirty = {};
+    m_overlayThisUpdate = false;
+    lock.unlock();
+    if (pushed) emit historyChanged();
+    emit vectorSelectionChanged();
+    emit overlayChanged();
+    if (!repaint.isEmpty()) emit canvasDirty(repaint);
+    return ok;
+}
+
+std::vector<koma::doc::VectorPoint> CanvasController::vectorPreview() const {
+    QMutexLocker lock(&m_mutex);
+    return m_vectorPoints;
+}
+
+koma::doc::Rect CanvasController::selectedVectorBounds() const {
+    QMutexLocker lock(&m_mutex);
+    if (!m_hasSelection) return {};
+    koma::doc::Document& document = const_cast<koma::doc::Document&>(m_document);
+    const koma::doc::Page* page = document.pageAt(m_pageIndex);
+    const koma::doc::Layer* layer = vectorLayer();
+    if (!page || !layer) return {};
+    const koma::doc::VectorStroke* stroke =
+        koma::doc::ops::findStroke(document, page->id, layer->id, m_selectedStroke);
+    return stroke ? koma::doc::strokeBounds(*stroke) : koma::doc::Rect{};
+}
+
+bool CanvasController::isVectorLayer() const {
+    QMutexLocker lock(&m_mutex);
+    return vectorLayer() != nullptr;
+}
+
+int CanvasController::vectorStrokeCount() const {
+    QMutexLocker lock(&m_mutex);
+    const koma::doc::Layer* layer = vectorLayer();
+    return layer ? static_cast<int>(layer->strokes.size()) : 0;
+}
+
+QString CanvasController::vectorSelectionLabel() const {
+    QMutexLocker lock(&m_mutex);
+    if (!m_hasSelection) return QStringLiteral("none");
+    koma::doc::Document& document = const_cast<koma::doc::Document&>(m_document);
+    const koma::doc::Page* page = document.pageAt(m_pageIndex);
+    const koma::doc::Layer* layer = vectorLayer();
+    if (!page || !layer) return QStringLiteral("none");
+    const koma::doc::VectorStroke* stroke =
+        koma::doc::ops::findStroke(document, page->id, layer->id, m_selectedStroke);
+    if (!stroke) return QStringLiteral("none");
+    return QStringLiteral("#%1 · %2 points").arg(stroke->id).arg(stroke->points.size());
+}
+
+QStringList CanvasController::toolModeNames() const {
+    return {tr("Brush"), tr("Line"), tr("Curve"), tr("Vector pen"), tr("Select"),
+            tr("Vector erase")};
+}
+
+void CanvasController::setToolMode(int mode) {
+    const int clamped = std::clamp(mode, 0, 5);
+    if (clamped == m_toolMode) return;
+    // Changing mode mid-stroke would leave half a stroke behind: finish what the
+    // hand already committed to before switching tools.
+    endStroke();
+    {
+        QMutexLocker lock(&m_mutex);
+        cancelShape();
+        cancelVectorStroke();
+        m_toolMode = clamped;
+        m_hasSelection = clamped == static_cast<int>(ToolMode::VectorSelect) && m_hasSelection;
+        if (clamped != static_cast<int>(ToolMode::VectorSelect)) m_hasSelection = false;
+    }
+    emit toolChanged();
+    emit vectorSelectionChanged();
+    emit overlayChanged();
+}
+
+QString CanvasController::toolName() const {
+    QMutexLocker lock(&m_mutex);
+    if (m_brushIndex < 0 || m_brushIndex >= static_cast<int>(m_specs.size()))
+        return QStringLiteral("Brush");
+    return QString::fromUtf8(m_specs[static_cast<std::size_t>(m_brushIndex)].name);
+}
+
+qreal CanvasController::brushSize() const {
+    QMutexLocker lock(&m_mutex);
+    if (m_brushIndex < 0 || m_brushIndex >= static_cast<int>(m_specs.size())) return 6.0;
+    return static_cast<qreal>(m_specs[static_cast<std::size_t>(m_brushIndex)].radiusPx);
+}
+
+void CanvasController::setBrushSize(qreal size) {
+    {
+        QMutexLocker lock(&m_mutex);
+        if (m_brushIndex < 0 || m_brushIndex >= static_cast<int>(m_specs.size())) return;
+        const qreal clamped = std::clamp<qreal>(size, 0.5, 128.0);
+        if (qFuzzyCompare(clamped,
+                          static_cast<qreal>(
+                              m_specs[static_cast<std::size_t>(m_brushIndex)].radiusPx)))
+            return;
+        m_specs[static_cast<std::size_t>(m_brushIndex)].radiusPx = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+koma::paint::BrushSpec CanvasController::previewSpec() const {
+    QMutexLocker lock(&m_mutex);
+    return currentSpec();
+}
+
+qreal CanvasController::toolSize() const { return brushSize(); }
+void CanvasController::setToolSize(qreal size) { setBrushSize(size); }
+
+namespace {
+koma::paint::BrushSpec* specAt(std::vector<koma::paint::BrushSpec>& specs, int index) {
+    if (index < 0 || index >= static_cast<int>(specs.size())) return nullptr;
+    return &specs[static_cast<std::size_t>(index)];
+}
+}  // namespace
+
+qreal CanvasController::toolOpacity() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->alpha) : 1.0;
+}
+
+void CanvasController::setToolOpacity(qreal opacity) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(opacity, 0.01, 1.0);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->alpha))) return;
+        spec->alpha = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolHardness() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->hardness) : 0.8;
+}
+
+void CanvasController::setToolHardness(qreal hardness) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(hardness, 0.0, 1.0);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->hardness))) return;
+        spec->hardness = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolPressureWidth() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->pressureWidth) : 0.5;
+}
+
+void CanvasController::setToolPressureWidth(qreal share) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(share, 0.0, 1.0);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->pressureWidth))) return;
+        spec->pressureWidth = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolPressureAlpha() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->pressureAlpha) : 0.4;
+}
+
+void CanvasController::setToolPressureAlpha(qreal share) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(share, 0.0, 1.0);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->pressureAlpha))) return;
+        spec->pressureAlpha = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolSpacing() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->spacingRatio) : 0.2;
+}
+
+void CanvasController::setToolSpacing(qreal ratio) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(ratio, 0.02, 1.5);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->spacingRatio))) return;
+        spec->spacingRatio = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolStabilise() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->stabiliseWeight) : 0.25;
+}
+
+void CanvasController::setToolStabilise(qreal weight) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(weight, 0.0, 0.95);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->stabiliseWeight))) return;
+        spec->stabiliseWeight = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolPredictMs() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->predictMs) : 0.0;
+}
+
+void CanvasController::setToolPredictMs(qreal ms) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(ms, 0.0, 30.0);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->predictMs))) return;
+        spec->predictMs = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+qreal CanvasController::toolTaperPx() const {
+    QMutexLocker lock(&m_mutex);
+    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    return spec ? static_cast<qreal>(spec->taperEndsPx) : 0.0;
+}
+
+void CanvasController::setToolTaperPx(qreal px) {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        const qreal clamped = std::clamp<qreal>(px, 0.0, 64.0);
+        if (qFuzzyCompare(clamped, static_cast<qreal>(spec->taperEndsPx))) return;
+        spec->taperEndsPx = static_cast<float>(clamped);
+    }
+    emit toolChanged();
+}
+
+bool CanvasController::moveSelectedVectorBy(qreal dx, qreal dy) {
+    return nudgeSelectedVector(dx, dy);
+}
+
+void CanvasController::resetToolDefaults() {
+    {
+        QMutexLocker lock(&m_mutex);
+        koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+        if (!spec) return;
+        *spec = koma::paint::brushSpec(static_cast<koma::paint::BrushId>(m_brushIndex));
+    }
+    emit toolChanged();
+}
+
+// --- latency ---------------------------------------------------------------
+
+void CanvasController::notePaint(double paintMs) {
+    // Any thread: the numbers are recorded under the recorder's own lock and read
+    // by polling, so the render thread never emits a signal into QML.
+    m_latency.notePainted(m_clock.nsecsElapsed() / 1000);
+    m_lastPaintMs.store(paintMs, std::memory_order_relaxed);
+}
+
+void CanvasController::resetLatency() {
+    m_latency.reset();
+    emit pointerStatsChanged();
+}
+
+qreal CanvasController::latencyLastMs() const {
+    return static_cast<qreal>(m_latency.inputToPaint().lastMs);
+}
+qreal CanvasController::latencyP50Ms() const {
+    return static_cast<qreal>(m_latency.inputToPaint().p50Ms);
+}
+qreal CanvasController::latencyP95Ms() const {
+    return static_cast<qreal>(m_latency.inputToPaint().p95Ms);
+}
+qreal CanvasController::latencyMaxMs() const {
+    return static_cast<qreal>(m_latency.inputToPaint().maxMs);
+}
+int CanvasController::latencyCount() const { return m_latency.inputToPaint().count; }
+qreal CanvasController::processingLastMs() const {
+    return static_cast<qreal>(m_latency.processing().lastMs);
+}
+qreal CanvasController::processingP50Ms() const {
+    return static_cast<qreal>(m_latency.processing().p50Ms);
+}
 
 bool CanvasController::undo() {
     QMutexLocker lock(&m_mutex);
@@ -774,6 +1832,12 @@ bool CanvasController::undo() {
     koma::doc::Page* now = m_document.pageAt(m_pageIndex);
     if (now && now->layerById(m_activeLayerId) == nullptr)
         m_activeLayerId = now->layers.empty() ? 0 : now->layers.back().id;
+    // A selection can be undone out of existence; the overlay must not point at a
+    // stroke that is no longer in the document.
+    if (m_hasSelection && !selectedStroke()) {
+        m_hasSelection = false;
+        m_selectedStroke = 0;
+    }
     (void)page;
     lock.unlock();
     notifyDocumentChanged();
@@ -799,10 +1863,17 @@ bool CanvasController::redo() {
     koma::doc::Page* now = m_document.pageAt(m_pageIndex);
     if (now && now->layerById(m_activeLayerId) == nullptr)
         m_activeLayerId = now->layers.empty() ? 0 : now->layers.back().id;
+    // A selection can be undone out of existence; the overlay must not point at a
+    // stroke that is no longer in the document.
+    if (m_hasSelection && !selectedStroke()) {
+        m_hasSelection = false;
+        m_selectedStroke = 0;
+    }
     lock.unlock();
     notifyDocumentChanged();
     emit historyChanged();
     emit cameraChanged();
+    emit vectorSelectionChanged();
     return true;
 }
 
