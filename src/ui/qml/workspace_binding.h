@@ -17,6 +17,7 @@
 #include "controller.h"
 
 #include <QObject>
+#include <QQuickCloseEvent>
 #include <QQuickWindow>
 
 namespace koma::ui {
