@@ -136,6 +136,16 @@ tool is more than twice the ink pen's radius, under half its density, soft, and
 multiply-blended; ten shading passes stay darker than nothing and lighter than one
 ink dab; every tool in the UI list has a spec, a name and a stable index.
 
+Application evidence, drawn with the mouse through the real window because CI has no
+stylus (each line below is an assertion, not an observation):
+`canvas_test.cpp::lineAndCurveToolsDrawStraightAndBowedStrokes` draws a horizontal
+line and finds ink on it and **none** 90 px above; then bows a drag 90 px off the
+chord and finds ink where the hand bowed and none on the other side of the chord.
+`canvas_test.cpp::brushStudioChangesTheStroke` draws with the size at 1.5 px and at
+18 px and requires more than twice the ink at 18 px than at 1.5 px, checks
+that the advanced panel is **not** visible until it is opened and is visible after,
+and that the pencil's 18 px survives a trip to the marker and back.
+
 ---
 
 ## 4. Vectors (P3)
