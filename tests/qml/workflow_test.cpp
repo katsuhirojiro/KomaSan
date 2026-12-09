@@ -129,6 +129,7 @@ private slots:
     void refusesBlankHeldMissingAndUndrawn();
     void thumbnailsAppearAndInvalidate();
     void unsavedWorkSaveDiscardCancel();
+    void replacingTheDocumentAsksOnce();
     void drawingOperationsThroughTheSheet();
     void fullWorkflow();
     void cleanupTestCase();
@@ -405,8 +406,8 @@ void WorkflowTest::thumbnailsAppearAndInvalidate() {
     QCOMPARE(rig.sheet.thumbnailCache().renders(), rendersAfterEdit);
     qInfo().noquote() << "workflow: preview" << preview.width() << "x" << preview.height()
                       << "px," << rig.sheet.thumbnailCache().byteSize() << "of"
-                      << rig.sheet.thumbnailCache().budget() << "bytes cached," << rendersAfterEdit
-                      << "renders for one revision";
+                      << rig.sheet.thumbnailCache().budget() << "bytes cached,"
+                      << rendersAfterEdit << "renders in total, none for the scroll";
 }
 
 // ------------------------------------------------------------ G3: dirty state
@@ -484,6 +485,42 @@ void WorkflowTest::unsavedWorkSaveDiscardCancel() {
     QVERIFY(rig.canvas.pageCount() >= 1);
     qInfo().noquote() << "workflow: close prompts - save wrote" << QFileInfo(goodPath).size()
                       << "bytes and cleared the dirty state, a failed save kept it, discard closed it";
+}
+
+void WorkflowTest::replacingTheDocumentAsksOnce() {
+    Rig rig;
+    QVERIFY(rig.open());
+    auto* dialog = rig.root()->findChild<QObject*>(QStringLiteral("unsavedDialog"));
+    QVERIFY(dialog != nullptr);
+    auto dialogVisible = [&]() { return dialog->property("visible").toBool(); };
+    const std::uint32_t pageId = rig.canvas.pageId();
+
+    // Several changes, one prompt per decision — not one per stroke.
+    rig.drawOnActivePage();
+    rig.drawOnActivePage();
+    rig.window().close();
+    pump(60);
+    QVERIFY(dialogVisible());
+    QVERIFY(clickButton(rig.window(), QStringLiteral("unsavedCancelButton")));
+    QVERIFY(!dialogVisible());
+    QVERIFY(rig.canvas.dirty());
+    QVERIFY(rig.canvas.history().canUndo());
+
+    // Replacing the document asks the same question, and Cancel leaves the
+    // artwork, its history and the page exactly as they were.
+    QVERIFY(QMetaObject::invokeMethod(rig.root(), "requestReplaceDocument",
+                                      Q_ARG(QVariant, QStringLiteral("new"))));
+    pump(60);
+    QVERIFY2(dialogVisible(), "New with unsaved work must ask before replacing it");
+    QVERIFY(clickButton(rig.window(), QStringLiteral("unsavedCancelButton")));
+    pump(40);
+    QVERIFY(!dialogVisible());
+    QCOMPARE(rig.canvas.pageId(), pageId);
+    QVERIFY(rig.canvas.document().pageById(pageId) != nullptr);
+    QVERIFY2(rig.canvas.dirty(), "Cancel leaves the document untouched, so still unsaved");
+    QVERIFY(rig.canvas.history().canUndo());
+    qInfo().noquote() << "workflow: two edits, one prompt; New with unsaved work asked and"
+                      << "Cancel kept page" << pageId << "and its history";
 }
 
 // -------------------------------------------------- G4: drawing operations
