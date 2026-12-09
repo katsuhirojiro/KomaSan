@@ -251,8 +251,13 @@ jobs:
             timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
             rc=$?
             echo "::notice::${test} exit ${rc}"
-            grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout|workspace|page|sheet|G[0-9]" \
+            grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout|workspace|workflow|page|sheet|G[0-9]" \
               | head -12 | cut -c1-200 | sed 's/^/::notice::  /'
+            if [ "$test" = "workflow_ui_test" ] || [ "$test" = "workspace_test" ]; then
+              # Which cases ran, and how many checks: an exit code alone cannot be
+              # told apart from a suite that skipped everything.
+              grep -E "^(PASS   :|Totals)" "$log" | head -14 | cut -c1-170 | sed 's/^/::notice::  /'
+            fi
             if [ $rc -ne 0 ]; then
               # QCOMPARE prints its actual and expected on the two lines after the
               # verdict; without them a failure says only "not the same".

@@ -259,6 +259,8 @@ void WorkflowTest::openArtworkFromExposure() {
     QVERIFY(rig.canvas.document().pageById(std::uint32_t(artworkPage))
                 ->layers.front().raster.contentHash() != before);
     QCOMPARE(rig.sheet.undoLabel(), QStringLiteral("Stroke"));
+    qInfo().noquote() << "workflow: exposure row 0 (drawing" << number << ") -> artwork page"
+                      << artworkPage << "-> one stroke -> back to sheet page" << sheetPage;
 }
 
 void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
@@ -331,6 +333,8 @@ void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
     std::string problem;
     QVERIFY2(rig.canvas.document().validate(&problem), qPrintable(QString::fromStdString(problem)));
     QCOMPARE(rig.canvas.pageCount(), 2);  // the sheet page and the drawing's artwork
+    qInfo().noquote() << "workflow: blank, held, missing and undrawn cells all refused, pages kept:"
+                      << rig.canvas.pageCount();
 }
 
 // ------------------------------------------------------------ G2: thumbnails
@@ -399,6 +403,10 @@ void WorkflowTest::thumbnailsAppearAndInvalidate() {
     for (int i = 0; i < 5; ++i) pump(10);
     rig.sheet.cells(0, 8, 0, 1, 0, 0);
     QCOMPARE(rig.sheet.thumbnailCache().renders(), rendersAfterEdit);
+    qInfo().noquote() << "workflow: preview" << preview.width() << "x" << preview.height()
+                      << "px," << rig.sheet.thumbnailCache().byteSize() << "of"
+                      << rig.sheet.thumbnailCache().budget() << "bytes cached," << rendersAfterEdit
+                      << "renders for one revision";
 }
 
 // ------------------------------------------------------------ G3: dirty state
@@ -474,6 +482,8 @@ void WorkflowTest::unsavedWorkSaveDiscardCancel() {
     pump(60);
     QCOMPARE(rig.canvas.dirty(), false);
     QVERIFY(rig.canvas.pageCount() >= 1);
+    qInfo().noquote() << "workflow: close prompts - save wrote" << QFileInfo(goodPath).size()
+                      << "bytes and cleared the dirty state, a failed save kept it, discard closed it";
 }
 
 // -------------------------------------------------- G4: drawing operations
@@ -556,6 +566,8 @@ void WorkflowTest::drawingOperationsThroughTheSheet() {
         sheePage->scene->levelAt(0)->findDrawingByNumber(koma::anim::DrawingNumber{77, {}});
     QVERIFY(reopened != nullptr);
     QCOMPARE(int(sheePage->artworkPageFor(reopened->id)), int(artworkPage));
+    qInfo().noquote() << "workflow: copied to number" << copiedNumber << "then 77, undo and redo kept"
+                      << "every link; reopened from" << QFileInfo(path).size() << "bytes";
 }
 
 // ------------------------------------------------------------- G5: the whole
@@ -674,6 +686,8 @@ void WorkflowTest::fullWorkflow() {
     QVERIFY(!reopened->scene->levelAt(0)->cell(2).empty());
     std::string problem;
     QVERIFY2(rig.canvas.document().validate(&problem), qPrintable(QString::fromStdString(problem)));
+    qInfo().noquote() << "workflow: end to end -" << rig.canvas.pageCount() << "pages, drawings"
+                      << first << "and" << second << "reopened, artwork page" << artworkPage;
 }
 
 QTEST_MAIN(WorkflowTest)
