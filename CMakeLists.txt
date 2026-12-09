@@ -68,6 +68,10 @@ add_library(koma_core STATIC
 )
 target_include_directories(koma_core PUBLIC src/core)
 target_compile_features(koma_core PUBLIC cxx_std_20)
+# The document owns the X-sheet as a typed scene (docs 21), so it uses the
+# exposure model, its validation and its section encoder. The dependency points
+# one way only: the sheet knows nothing about documents, pages or artwork.
+target_link_libraries(koma_core PUBLIC koma_anim_xsheet)
 if(MSVC)
     target_compile_options(koma_core PRIVATE /W4)
 else()
