@@ -343,6 +343,7 @@ void WorkflowTest::thumbnailsAppearAndInvalidate() {
 
     // Give the drawing some ink, so a preview has something to show.
     QVERIFY(rig.bridge.openSelectedArtwork().value(QStringLiteral("ok")).toBool());
+    pump(60);  // the workspace switch is a QML change: let it happen first
     rig.drawOnActivePage();
     QVERIFY(rig.bridge.returnToSheet());
     pump(40);
@@ -381,6 +382,7 @@ void WorkflowTest::thumbnailsAppearAndInvalidate() {
     // Editing the drawing changes the URL (a new revision), so the sheet reloads
     // that one preview and no other.
     QVERIFY(rig.bridge.openSelectedArtwork().value(QStringLiteral("ok")).toBool());
+    pump(60);
     rig.drawOnActivePage();
     QVERIFY(rig.bridge.returnToSheet());
     pump(40);
@@ -491,6 +493,12 @@ void WorkflowTest::drawingOperationsThroughTheSheet() {
     QVERIFY(clickButton(rig.window(), QStringLiteral("copyDrawingButton")));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
     const QVariantMap copied = rig.sheet.selectedDrawing();
+    qWarning("after copy: bound=%d boundPage=%u canvasPage=%d pages=%d scene=%d err=%s",
+             int(rig.sheet.bound()), rig.sheet.boundPageId(), rig.canvas.pageId(),
+             rig.canvas.pageCount(),
+             int(rig.canvas.document().pageById(std::uint32_t(sheetPageId)) != nullptr &&
+                 rig.canvas.document().pageById(std::uint32_t(sheetPageId))->scene.has_value()),
+             qPrintable(rig.sheet.lastError()));
     QCOMPARE(copied.value(QStringLiteral("state")).toString(), QStringLiteral("drawn"));
     const int copiedNumber = copied.value(QStringLiteral("number")).toInt();
     QVERIFY(copiedNumber > number);
@@ -595,6 +603,7 @@ void WorkflowTest::fullWorkflow() {
     }();
     QVERIFY(!thumbBefore.isEmpty());
     QVERIFY(rig.bridge.openSelectedArtwork().value(QStringLiteral("ok")).toBool());
+    pump(60);
     rig.drawOnActivePage();
     QVERIFY(rig.canvas.history().canUndo());
 
