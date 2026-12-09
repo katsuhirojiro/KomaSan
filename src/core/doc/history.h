@@ -39,6 +39,8 @@ enum class EditKind : std::uint8_t {
     SheetCells,        //!< exposure cells of one page's X-sheet (the common case)
     SheetScene,        //!< structural sheet change, kept as two serialised scenes
     SheetLink,         //!< the artwork page a sheet drawing points at
+    DrawingCopy,       //!< a copied drawing: artwork page, registration, exposure
+    DrawingNumber,     //!< a drawing's number (identity unchanged)
 };
 
 //! One exposure cell before and after. Addressed by level *id*, so a level that
@@ -72,6 +74,10 @@ struct LayerProps {
 struct Edit {
     EditKind kind = EditKind::RasterTiles;
     std::string label;
+    //! Assigned when the edit is pushed; it survives undo and redo, so "is this
+    //! the state that was saved?" can be answered by identity rather than by a
+    //! depth that a different edit could coincidentally match.
+    std::uint64_t sequence = 0;
 
     // Addresses. Structural and content edits both use ids, never indices alone,
     // so inserting a page elsewhere cannot make an old edit hit the wrong object.
@@ -94,6 +100,9 @@ struct Edit {
     anim::DrawingId drawing = 0;
     std::uint32_t linkBefore = 0;
     std::uint32_t linkAfter = 0;
+    //! Numbers for `DrawingNumber`; a drawing keeps its id, only the label moves.
+    anim::DrawingNumber numberBefore{};
+    anim::DrawingNumber numberAfter{};
 
     // Structural payloads (only the variant actually needed is populated).
     Layer layer;
@@ -130,6 +139,20 @@ public:
     void setBudget(std::size_t bytes);
     void clear();
 
+    // --- dirty tracking ---------------------------------------------------
+    //! Marks the current state as the saved one. Only a *successful* save (or a
+    //! fresh load) may call this: presentation state — the zoom, the selection,
+    //! a thumbnail cache — never enters the history, so it can never make a
+    //! clean document dirty.
+    void markClean();
+    //! True when nothing has been recorded (or undone/redone) since `markClean`.
+    //! An undo back to the saved point is clean again; a trim after the mark
+    //! makes the comparison meaningless, so that case reports dirty.
+    bool isClean() const;
+    //! Number of entries dropped by the memory budget since construction. The
+    //! clean comparison is only valid while this has not moved.
+    std::size_t trimmedCount() const { return m_trimmed; }
+
 private:
     //! Applies `edit` forward (redo direction) or backward (undo direction).
     //! Returns false when its target no longer exists; the caller then keeps the
@@ -141,6 +164,13 @@ private:
     std::vector<Edit> m_redo;
     std::size_t m_budget;
     std::size_t m_bytes = 0;
+    //! State recorded by `markClean`: the depth, the identity of the edit the
+    //! saved state sits on, and how many entries had been dropped by then.
+    std::size_t m_cleanUndo = 0;
+    std::uint64_t m_cleanTop = 0;
+    std::size_t m_cleanTrims = 0;
+    std::size_t m_trimmed = 0;
+    std::uint64_t m_nextSequence = 0;
     //! Why the last undo/redo could not be applied (empty when it could). The UI
     //! reports this instead of silently skipping a step.
     std::string m_lastApplyError;

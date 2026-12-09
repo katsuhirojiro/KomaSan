@@ -37,6 +37,17 @@ if(NOT MSVC)
 endif()
 add_test(NAME integration_test COMMAND integration_test)
 
+# Animation ↔ artwork workflow (docs 22): exposure → artwork resolution and its
+# four cell states, copies and renumbering with one history entry each, dirty
+# state after save/undo, thumbnail correctness/cache, and the core measurements.
+# Qt-free.
+add_executable(workflow_test workflow_test.cpp)
+target_link_libraries(workflow_test PRIVATE koma_core)
+if(NOT MSVC)
+    target_compile_options(workflow_test PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME workflow_test COMMAND workflow_test)
+
 # Benchmark harness (not a test: it prints host numbers, it does not assert).
 add_executable(xsheet_bench ../../tools/bench/xsheet_bench.cpp)
 target_link_libraries(xsheet_bench PRIVATE koma_anim_xsheet)

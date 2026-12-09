@@ -30,6 +30,14 @@ FocusScope {
     //! source of truth, which ADR-0011 forbids. Until the loader sets it, the
     //! view paints an empty sheet (that state is also what the smoke test checks).
     property var sheet: null
+    //! The workflow bridge (docs 22): opening a drawing, copying it, renumbering it.
+    //! Optional, exactly like `sheet`: a sheet with no bridge is still a sheet.
+    property var bridge: null
+    //! Preview geometry: the preview sits at the left of the cell and the number
+    //! after it, so a drawing reads as "picture, then name".
+    property int thumbWidth: 20
+    property int thumbHeight: 18
+    property int thumbGutter: 24
     property int firstRow: 0
     property int firstLevel: 0
     property int visibleRows: Math.ceil(flick.height / rowHeight)
@@ -53,6 +61,13 @@ FocusScope {
     property int releaseCount: 0
 
     signal frameReported(int frame)
+    //! A short confirmation ("Drawing copied as 7"). Errors keep their own banner.
+    property string notice: ""
+
+    function showNotice(text) {
+        root.notice = text
+        noticeTimer.restart()
+    }
 
     function refreshAll() {
         if (!root.sheet)
@@ -117,6 +132,13 @@ FocusScope {
         function onFrameChanged(frame) {
             root.followPlayhead()
             sheetArea.requestPaint()
+        }
+        function onScrollToRow(row) {
+            const rowsInView = Math.max(1, Math.ceil(flick.height / root.rowHeight))
+            let target = Math.max(0, Math.min(row - Math.floor(rowsInView / 3),
+                                              Math.max(0, root.sheet.rowCount - rowsInView)))
+            flick.contentY = target * root.rowHeight
+            root.setFirstRow(target)
         }
         function onSelectionChanged() {
             if (root.sheet)
@@ -194,6 +216,61 @@ FocusScope {
             Button { text: "Erase"; onClicked: root.sheet.eraseSelection() }
             Button { text: "Reverse"; onClicked: root.sheet.applyPattern("reverse", 0, 0) }
             Button { text: "Swing"; onClicked: root.sheet.applyPattern("swing", 0, 0) }
+            // --- drawing navigation and management (docs 22 §5) -------------
+            Button {
+                objectName: "previousDrawingButton"
+                id: previousDrawingButton
+                text: "◀ Drawing"
+                enabled: root.sheet !== null
+                onClicked: root.sheet.selectPreviousDrawing()
+            }
+            Button {
+                objectName: "nextDrawingButton"
+                id: nextDrawingButton
+                text: "Drawing ▶"
+                enabled: root.sheet !== null
+                onClicked: root.sheet.selectNextDrawing()
+            }
+            Button {
+                objectName: "copyDrawingButton"
+                id: copyDrawingButton
+                text: "Copy drawing"
+                enabled: root.sheet !== null
+                onClicked: {
+                    if (!root.bridge) return
+                    const number = root.sheet.copySelectedDrawing()
+                    if (number > 0) root.showNotice("Drawing copied as " + number)
+                }
+            }
+            TextField {
+                objectName: "renumberField"
+                id: renumberField
+                width: 64
+                height: 30
+                placeholderText: "No."
+                validator: IntValidator { bottom: 1; top: 9999 }
+                inputMethodHints: Qt.ImhDigitsOnly
+            }
+            Button {
+                objectName: "renumberDrawingButton"
+                id: renumberDrawingButton
+                text: "Renumber"
+                enabled: root.sheet !== null
+                onClicked: {
+                    const value = parseInt(renumberField.text)
+                    if (isNaN(value)) { root.showNotice("Type the new drawing number first"); return }
+                    if (root.sheet.renumberSelectedDrawing(value))
+                        root.showNotice("Renumbered to " + value)
+                }
+            }
+            Button {
+                objectName: "openArtworkButton"
+                id: openArtworkButton
+                text: qsTr("Open artwork ▸")
+                highlighted: root.bridge !== null && root.bridge.canOpenArtwork
+                enabled: root.sheet !== null && root.bridge !== null
+                onClicked: if (root.bridge) root.bridge.openSelectedArtwork()
+            }
         }
 
         Row {
@@ -375,6 +452,30 @@ FocusScope {
                 }
             }
 
+            // Drawing previews: one Image per *visible drawing's first frame*.
+            // Nothing is loaded for a hold, a blank or an off-screen row, and the
+            // URL carries the artwork revision, so an edited drawing is a new image
+            // and an unchanged one is a cache hit (docs 22 §3).
+            Repeater {
+                id: previews
+                model: root.cellData
+                delegate: Image {
+                    id: preview
+                    required property var modelData
+                    visible: modelData.thumb !== undefined && modelData.thumb.length > 0
+                    source: visible ? modelData.thumb : ""
+                    cache: true
+                    asynchronous: true
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    width: root.thumbWidth
+                    height: root.thumbHeight
+                    x: (modelData.level - root.firstLevel) * root.levelWidth + 3
+                    y: (modelData.row - root.firstRow) * root.rowHeight +
+                       (root.rowHeight - root.thumbHeight) / 2
+                }
+            }
+
             MouseArea {
                 id: pointer
                 anchors.fill: parent
@@ -407,6 +508,14 @@ FocusScope {
                     if (!inside)
                         root.sheet.selectCell(hit.row, hit.level)
                     root.moveArmed = true
+                }
+                onDoubleClicked: function(mouse) {
+                    // Desktop convenience; the toolbar button is the tablet path.
+                    if (!root.bridge) return
+                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
+                    if (!hit.valid) return
+                    root.sheet.selectCell(hit.row, hit.level)
+                    root.bridge.openSelectedArtwork()
                 }
                 onPositionChanged: function(mouse) {
                     root.moveCount++
@@ -475,6 +584,26 @@ FocusScope {
                 }
             }
         }
+    }
+
+    Timer {
+        id: noticeTimer
+        interval: 2500
+        onTriggered: root.notice = ""
+    }
+
+    //! Confirmations are shown where the artist is looking, next to the sheet.
+    Label {
+        objectName: "sheetNotice"
+        anchors {
+            right: parent.right
+            bottom: errorBannerArea.top
+            margins: 10
+        }
+        visible: root.notice.length > 0
+        text: root.notice
+        color: "#cfe3b8"
+        font.pixelSize: 12
     }
 
     //! Rejected operations are reported, never swallowed (docs 17 §6).

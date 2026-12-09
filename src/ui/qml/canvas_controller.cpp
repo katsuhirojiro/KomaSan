@@ -114,17 +114,20 @@ bool CanvasController::newIllustration(int width, int height) {
     m_document.kind = koma::doc::DocumentKind::Illustration;
     m_document.addPage(width, height, "Page 1");
     m_history.clear();
+    m_history.markClean();
     m_cache.clear();
     m_pageIndex = 0;
     m_activeLayerId = m_document.pageAt(0)->layers.front().id;
     m_camera.setZoom(1.0f);
     fitCamera();
+    m_history.markClean();
     lock.unlock();
     m_layerModel.refresh();
     emit documentChanged();
     emit layersChanged();
     emit cameraChanged();
     emit historyChanged();
+    emit dirtyChanged();
     return true;
 }
 
@@ -144,6 +147,7 @@ bool CanvasController::newStoryboard(int pages, int width, int height) {
     for (int i = 0; i < pages; ++i) m_document.addPage(width, height, "Page " + std::to_string(i + 1));
     m_document.kind = koma::doc::DocumentKind::Storyboard;
     m_history.clear();
+    m_history.markClean();
     m_cache.clear();
     m_pageIndex = 0;
     m_activeLayerId = m_document.pageAt(0)->layers.front().id;
@@ -165,7 +169,33 @@ bool CanvasController::save(const QString& path) {
         reportError(errorText(problem));
         return false;
     }
+    // Only a file that was actually written makes the document clean; the dirty
+    // flag is the history's, so a failed save cannot reset it.
+    m_history.markClean();
+    m_currentPath = path;
+    lock.unlock();
+    emit dirtyChanged();
+    emit documentChanged();
     return true;
+}
+
+bool CanvasController::saveToCurrentPath() {
+    if (m_currentPath.isEmpty()) {
+        reportError(tr("This document has no file name yet"));
+        return false;
+    }
+    return save(m_currentPath);
+}
+
+void CanvasController::setCurrentPath(const QString& path) { m_currentPath = path; }
+
+void CanvasController::discardChanges() {
+    QMutexLocker lock(&m_mutex);
+    m_history.clear();  // the stack is thrown away: nothing to undo back to
+    m_history.markClean();
+    lock.unlock();
+    emit dirtyChanged();
+    emit historyChanged();
 }
 
 bool CanvasController::load(const QString& path) {
@@ -181,7 +211,10 @@ bool CanvasController::load(const QString& path) {
     // The decoded document is copied once here; `LoadResult` is the owner.
     m_document = result.document;
     m_history.clear();
+    m_history.markClean();
+    m_currentPath = path;
     m_cache.clear();
+    m_pageRevisions.clear();
     m_pageIndex = 0;
     m_activeLayerId = m_document.pageAt(0) ? m_document.pageAt(0)->layers.front().id : 0;
     fitCamera();
@@ -193,6 +226,7 @@ bool CanvasController::load(const QString& path) {
     emit layersChanged();
     emit cameraChanged();
     emit historyChanged();
+    emit dirtyChanged();
     return true;
 }
 
@@ -641,6 +675,26 @@ void CanvasController::selectPage(int index) {
     emit documentChanged();
     emit layersChanged();
     emit cameraChanged();
+}
+
+bool CanvasController::selectPageById(int pageId) {
+    const int index = m_document.pageIndexById(static_cast<std::uint32_t>(pageId));
+    if (index < 0) {
+        reportError(tr("That page is not part of this document"));
+        return false;
+    }
+    selectPage(index);
+    return true;
+}
+
+int CanvasController::pageId() const {
+    const doc::Page* page = m_document.pageAt(m_pageIndex);
+    return page ? static_cast<int>(page->id) : 0;
+}
+
+std::uint64_t CanvasController::pageArtworkRevision(std::uint32_t pageId) const {
+    const auto it = m_pageRevisions.find(pageId);
+    return it == m_pageRevisions.end() ? 0 : it->second;
 }
 
 bool CanvasController::renamePage(const QString& name) {
@@ -2070,10 +2124,19 @@ void CanvasController::invalidateLocked(const doc::Rect& canvasRect) {
 }
 
 void CanvasController::notifyDocumentChanged() {
+    // Whatever happened, the active page may look different now: one bump, no
+    // pixel hashing, and thumbnails of other pages keep their cache entries.
+    if (const doc::Page* page = m_document.pageAt(m_pageIndex))
+        m_pageRevisions[page->id] = ++m_revisionClock;
     m_layerModel.refresh();
+    const bool nowDirty = dirty();
     emit documentChanged();
     emit layersChanged();
     emit historyChanged();
+    if (nowDirty != m_lastDirty) {
+        m_lastDirty = nowDirty;
+        emit dirtyChanged();
+    }
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 

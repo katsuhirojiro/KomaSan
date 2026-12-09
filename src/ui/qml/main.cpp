@@ -9,7 +9,9 @@
 #include "canvas_input_area.h"
 #include "canvas_item.h"
 #include "controller.h"
+#include "thumbnail_provider.h"
 #include "workspace_binding.h"
+#include "workspace_bridge.h"
 
 #include <QGuiApplication>
 #include <QQmlEngine>
@@ -40,6 +42,9 @@ int main(int argc, char** argv) {
 
     koma::ui::SheetController controller;
     koma::ui::CanvasController canvasController;
+    // The image provider is owned by the engine once registered (below), so it is
+    // created before the engine exists but registered before the first QML load.
+    auto* thumbnails = new koma::ui::ThumbnailProvider();
     app.setApplicationName(illustration ? QStringLiteral("Koma-San Illustration")
                                        : QStringLiteral("Koma-San X-sheet"));
 
@@ -61,10 +66,25 @@ int main(int argc, char** argv) {
         // One document, two views of it: the sheet controller follows whichever
         // page the canvas is on, and holds no document of its own (docs 21).
         koma::ui::followCanvasPage(controller, canvasController);
+        // Previews: the sheet asks the canvas when a drawing's artwork changed and
+        // hands the rendered pixels to the provider. Neither controller learns
+        // about the other's internals; the wiring is here, once.
+        controller.setArtworkRevisionFn([&canvasController](std::uint32_t pageId) {
+            return canvasController.pageArtworkRevision(pageId);
+        });
+        controller.setThumbnailSink([thumbnails](const QString& key, int width, int height,
+                                                 const std::vector<std::uint8_t>& rgba) {
+            thumbnails->publish(key, width, height, rgba);
+        });
+        static koma::ui::WorkspaceBridge bridge(canvasController, controller);
+        view.engine()->addImageProvider(QStringLiteral("koma-thumb"), thumbnails);
+        koma::ui::guardUnsavedWork(canvasController, view);
         view.setInitialProperties({{QStringLiteral("controller"),
                                     QVariant::fromValue<QObject*>(&canvasController)},
                                    {QStringLiteral("sheet"),
-                                    QVariant::fromValue<QObject*>(&controller)}});
+                                    QVariant::fromValue<QObject*>(&controller)},
+                                   {QStringLiteral("bridge"),
+                                    QVariant::fromValue<QObject*>(&bridge)}});
         view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
     } else {
         view.setInitialProperties({{QStringLiteral("sheet"),
@@ -76,6 +96,10 @@ int main(int argc, char** argv) {
             qWarning("%s", qPrintable(error.toString()));
         return 2;
     }
+    if (illustration && view.rootObject() != nullptr)
+        // The workspace may only ask; the window decides. Closing is the shell's
+        // job, which is why the dialog has no `Qt.quit()` of its own.
+        QObject::connect(view.rootObject(), SIGNAL(closeAccepted()), &view, SLOT(close()));
     view.resize(illustration ? 1400 : 1280, illustration ? 900 : 800);
     view.show();
 

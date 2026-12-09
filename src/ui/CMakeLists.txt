@@ -22,6 +22,10 @@ qt_add_executable(koma_xsheet
     qml/pointer_state.h
     qml/latency.cpp
     qml/latency.h
+    qml/thumbnail_provider.cpp
+    qml/thumbnail_provider.h
+    qml/workspace_bridge.cpp
+    qml/workspace_bridge.h
 )
 
 target_include_directories(koma_xsheet PRIVATE qml)

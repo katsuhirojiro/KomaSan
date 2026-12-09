@@ -37,6 +37,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace koma::ui {
@@ -101,6 +102,11 @@ private:
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY historyChanged)
     Q_PROPERTY(QString redoLabel READ redoLabel NOTIFY historyChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorOccurred)
+    //! True when the document has changes that a save would lose. The history
+    //! decides: presentation work — zoom, selection, thumbnails — never enters it,
+    //! so it can never make a clean document dirty (docs 22 §4).
+    Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
+    Q_PROPERTY(QString currentPath READ currentPath NOTIFY documentChanged)
     Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY cameraChanged)
     Q_PROPERTY(qreal rotation READ rotation WRITE setRotation NOTIFY cameraChanged)
     Q_PROPERTY(qreal pageWidth READ pageWidth NOTIFY documentChanged)
@@ -181,6 +187,18 @@ public:
                                               int width, int height);
     Q_INVOKABLE bool save(const QString& path);
     Q_INVOKABLE bool load(const QString& path);
+    //! Saves to the current path, and marks the document clean only when the file
+    //! was actually written. A failed save leaves it dirty, which is the point.
+    Q_INVOKABLE bool saveToCurrentPath();
+    //! Where `saveToCurrentPath` writes. Set by `load`, by `save`, or by the shell.
+    Q_INVOKABLE void setCurrentPath(const QString& path);
+    QString currentPath() const { return m_currentPath; }
+    bool dirty() const { return !m_history.isClean(); }
+    //! The user chose to lose the changes. Only the confirm dialog may call this.
+    Q_INVOKABLE void discardChanges();
+    //! A close was refused because the document is dirty; `QML` shows the dialog.
+    //! Emitting from inside the class keeps the guard free of friend access.
+    void notifyCloseRequested() { emit closeRequested(); }
 
     int pageCount() const;
     int pageIndex() const { return m_pageIndex; }
@@ -211,6 +229,13 @@ public:
     Q_INVOKABLE bool movePageUp();
     Q_INVOKABLE bool movePageDown();
     Q_INVOKABLE void selectPage(int index);
+    //! Select the page with this id. Used by the animation → artwork navigation,
+    //! which resolves a drawing to a page id and must not guess an index.
+    Q_INVOKABLE bool selectPageById(int pageId);
+    Q_INVOKABLE int pageId() const;
+    //! Revision of a page's artwork: bumped whenever something that a thumbnail
+    //! shows may have changed. Cheap by construction — no hashing of pixels.
+    std::uint64_t pageArtworkRevision(std::uint32_t pageId) const;
     Q_INVOKABLE bool renamePage(const QString& name);
 
     // --- animation (the X-sheet of the page being drawn) ------------------
@@ -397,6 +422,10 @@ signals:
     void framePrepared();
     //! Canvas-space rectangle that must be repainted (one stroke sample).
     void canvasDirty(const QRect& canvasRect);
+    void dirtyChanged();
+    //! A close was refused because the document is dirty: the workspace asks the
+    //! artist what to do. Emitted from the window's close guard, never swallowed.
+    void closeRequested();
 
 private:
     void reportError(const QString& message);
@@ -462,6 +491,12 @@ private:
     int m_lastFrameDrawn = 0;
     int m_pageIndex = 0;
     std::uint32_t m_activeLayerId = 0;
+    QString m_currentPath;
+    //! Per-page artwork revisions (docs 22 §3): thumbnail keys carry them, so a
+    //! preview is re-rendered when its drawing changed and never otherwise.
+    std::unordered_map<std::uint32_t, std::uint64_t> m_pageRevisions;
+    std::uint64_t m_revisionClock = 0;
+    bool m_lastDirty = false;
     int m_brushIndex = static_cast<int>(koma::paint::BrushId::Pencil);
     QString m_lastError;
     //! Why the last press was refused, set under the lock and reported after it.

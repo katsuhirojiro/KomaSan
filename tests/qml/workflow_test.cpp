@@ -1,0 +1,659 @@
+// Koma-San — animation ↔ artwork workflow runtime tests (real Qt Quick, offscreen).
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// The gates this file answers (docs 22):
+//   G1  select an exposure, open its artwork, edit it, come back — same drawing,
+//       same link; and blank / held / missing / undrawn cells are refused or
+//       resolved correctly instead of opening an unrelated page;
+//   G2  previews in the sheet: shown for drawn cells, absent for holds and blanks,
+//       refreshed when the artwork changes, bounded, and one render per revision;
+//   G3  dirty state: Save / Discard / Cancel on close, a failed save that keeps the
+//       document dirty, and a second close that does not ask twice unnecessarily;
+//   G4  drawing operations through the sheet: copy, renumber, previous/next, undo,
+//       redo, save/reopen;
+//   G5  the complete workflow, end to end, in one window on one document.
+//
+// The core half of the same gates is tests/unit/workflow_test.cpp. Neither claims
+// anything about how the tablet feels: that needs the device.
+#include "brush_preview.h"
+#include "canvas_controller.h"
+#include "canvas_input_area.h"
+#include "canvas_item.h"
+#include "controller.h"
+#include "thumbnail_provider.h"
+#include "workspace_binding.h"
+#include "workspace_bridge.h"
+
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QMouseEvent>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QQuickWindow>
+#include <QStringList>
+#include <QTemporaryDir>
+#include <QVariant>
+#include <QtTest>
+#include <cstring>
+#include <qqml.h>
+
+using koma::anim::Exposure;
+using koma::doc::Document;
+using koma::doc::Page;
+using koma::ui::CanvasController;
+using koma::ui::CanvasItem;
+using koma::ui::SheetController;
+using koma::ui::ThumbnailProvider;
+using koma::ui::WorkspaceBridge;
+
+namespace {
+
+void pump(int ms = 40) {
+    QTest::qWait(ms);
+    QCoreApplication::processEvents();
+}
+
+bool clickButton(QQuickView& view, const QString& objectName) {
+    QObject* root = view.rootObject();
+    auto* button = root ? root->findChild<QQuickItem*>(objectName) : nullptr;
+    if (!button) {
+        QStringList names;
+        if (root)
+            for (QObject* child : root->findChildren<QObject*>())
+                if (!child->objectName().isEmpty()) names << child->objectName();
+        qWarning("no button named %s (window has: %s)", qPrintable(objectName),
+                 qPrintable(names.join(QStringLiteral(", "))));
+        return false;
+    }
+    if (!button->isVisible()) {
+        qWarning("button %s exists but is not visible", qPrintable(objectName));
+        return false;
+    }
+    const QPoint centre =
+        button->mapToScene(QPointF(button->width() / 2.0, button->height() / 2.0)).toPoint();
+    QTest::mouseClick(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, centre);
+    pump(40);
+    return true;
+}
+
+QQuickItem* canvasItemOf(QObject* root) {
+    return root ? root->findChild<QQuickItem*>(QStringLiteral("canvasItem")) : nullptr;
+}
+
+QPoint windowPointFor(QQuickView& view, CanvasController& controller, qreal canvasX,
+                      qreal canvasY) {
+    QQuickItem* item = canvasItemOf(view.rootObject());
+    if (!item) return QPoint();
+    const QPointF itemPoint = controller.mapCanvasToItem(QPointF(canvasX, canvasY));
+    return (itemPoint + item->mapToScene(QPointF(0, 0))).toPoint();
+}
+
+void dragStroke(QQuickView& view, QPoint from, QPoint to, int steps = 8) {
+    auto* window = static_cast<QQuickWindow*>(&view);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    pump(16);
+    for (int i = 1; i <= steps; ++i) {
+        QTest::mouseMove(window, from + (to - from) * i / steps);
+        pump(8);
+    }
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+    pump(80);
+}
+
+//! Does the preview carry ink, or is it the blank paper it started as?
+bool hasInk(const QImage& image) {
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor pixel = image.pixelColor(x, y);
+            if (pixel.red() < 245 || pixel.green() < 245 || pixel.blue() < 245) return true;
+        }
+    return false;
+}
+
+QString providerKey(const QString& url) {
+    return url.startsWith(QStringLiteral("image://koma-thumb/"))
+               ? url.mid(int(std::strlen("image://koma-thumb/")))
+               : QString();
+}
+
+}  // namespace
+
+class WorkflowTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void openArtworkFromExposure();
+    void refusesBlankHeldMissingAndUndrawn();
+    void thumbnailsAppearAndInvalidate();
+    void unsavedWorkSaveDiscardCancel();
+    void drawingOperationsThroughTheSheet();
+    void fullWorkflow();
+    void cleanupTestCase();
+
+private:
+    struct Rig {
+        CanvasController canvas;
+        SheetController sheet;
+        WorkspaceBridge bridge{canvas, sheet};
+        ThumbnailProvider* provider = nullptr;
+        QQuickView view;
+
+        bool open(int width = 1200, int height = 900) {
+            if (!canvas.newIllustration(width, height)) return false;
+            koma::ui::followCanvasPage(sheet, canvas);
+            // Previews: the sheet asks the canvas for a drawing's revision and
+            // hands the rendered pixels to the provider (docs 22 §3).
+            sheet.setArtworkRevisionFn([this](std::uint32_t pageId) {
+                return canvas.pageArtworkRevision(pageId);
+            });
+            sheet.setThumbnailSink([this](const QString& key, int w, int h,
+                                          const std::vector<std::uint8_t>& rgba) {
+                if (provider) provider->publish(key, w, h, rgba);
+            });
+            provider = new ThumbnailProvider();  // the engine owns it from here on
+            view.setResizeMode(QQuickView::SizeRootObjectToView);
+            view.engine()->addImageProvider(QStringLiteral("koma-thumb"), provider);
+            view.setInitialProperties(
+                {{QStringLiteral("controller"), QVariant::fromValue<QObject*>(&canvas)},
+                 {QStringLiteral("sheet"), QVariant::fromValue<QObject*>(&sheet)},
+                 {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)}});
+            view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
+            if (view.status() != QQuickView::Ready) {
+                for (const QQmlError& error : view.errors())
+                    qWarning("%s", qPrintable(error.toString()));
+                return false;
+            }
+            koma::ui::guardUnsavedWork(canvas, view);
+            view.resize(1200, 860);
+            view.show();
+            pump(150);
+            return true;
+        }
+
+        QObject* root() { return view.rootObject(); }
+        QQuickView& window() { return view; }
+
+        //! Enter Animate on the current page and give it one drawing exposed, held
+        //! `hold` rows from `row`. Returns the drawing number, or 0.
+        int animateWithDrawing(int row = 0, int hold = 1) {
+            if (!clickButton(view, QStringLiteral("workspaceAnimate"))) return 0;
+            const int number = canvas.newDrawingOnSheet(0);
+            if (number <= 0) return 0;
+            for (int i = 0; i < hold; ++i)
+                if (!sheet.setCell(row + i, 0, number)) return 0;
+            sheet.selectCell(row, 0);
+            pump(30);
+            return number;
+        }
+
+        void drawOnActivePage() {
+            const QPoint from = windowPointFor(view, canvas, 200, 200);
+            const QPoint to = windowPointFor(view, canvas, 700, 500);
+            dragStroke(view, from, to);
+        }
+    };
+};
+
+void WorkflowTest::initTestCase() {
+    qmlRegisterType<CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
+    qRegisterMetaType<QPointF>("QPointF");
+}
+
+void WorkflowTest::cleanupTestCase() {}
+
+// ------------------------------------------------------------ G1: navigation
+
+void WorkflowTest::openArtworkFromExposure() {
+    Rig rig;
+    QVERIFY(rig.open());
+    const int number = rig.animateWithDrawing(0, 2);
+    QVERIFY2(number > 0, qPrintable(QStringLiteral("could not create a drawing: %1")
+                                        .arg(rig.sheet.lastError())));
+
+    const int sheetPage = rig.canvas.pageId();
+    const QVariantMap selected = rig.sheet.selectedDrawing();
+    QVERIFY2(selected.value(QStringLiteral("valid")).toBool(), "the cell must resolve");
+    QCOMPARE(selected.value(QStringLiteral("state")).toString(), QStringLiteral("drawn"));
+    const int artworkPage = selected.value(QStringLiteral("artworkPage")).toInt();
+    QVERIFY(artworkPage != 0);
+    QVERIFY(rig.bridge.canOpenArtwork());
+
+    // Open the drawing's artwork through the button the artist uses.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("openArtworkButton")));
+    QCOMPARE(rig.root()->property("workspace").toInt(), 0);
+    QCOMPARE(rig.canvas.pageId(), artworkPage);
+    QVERIFY(rig.bridge.showingArtwork());
+    QVERIFY(!rig.bridge.openedDrawingLabel().isEmpty());
+    auto* banner = rig.root()->findChild<QObject*>(QStringLiteral("openedDrawingLabel"));
+    QVERIFY(banner != nullptr);
+    QVERIFY(!banner->property("text").toString().isEmpty());
+
+    // Draw on it, then come back.
+    const std::uint64_t before =
+        rig.canvas.activePage()->layers.front().raster.contentHash();
+    rig.drawOnActivePage();
+    QVERIFY2(rig.canvas.activePage()->layers.front().raster.contentHash() != before,
+             "the stroke must land on the drawing's page");
+    QVERIFY(rig.canvas.history().canUndo());
+
+    QVERIFY(clickButton(rig.window(), QStringLiteral("returnToSheetButton")));
+    QCOMPARE(rig.root()->property("workspace").toInt(), 2);
+    QCOMPARE(rig.canvas.pageId(), sheetPage);
+    QVERIFY(rig.sheet.bound());
+    QCOMPARE(static_cast<int>(rig.sheet.boundPageId()), sheetPage);
+
+    // The selection came back where it was, and the relationship is untouched.
+    const QVariantMap again = rig.sheet.selectedDrawing();
+    QCOMPARE(again.value(QStringLiteral("row")).toInt(), 0);
+    QCOMPARE(again.value(QStringLiteral("artworkPage")).toInt(), artworkPage);
+    const Page* page = rig.canvas.document().pageById(std::uint32_t(sheetPage));
+    QVERIFY(page && page->scene);
+    const std::uint32_t drawing = page->scene->levelAt(0)->cell(0).drawingId();
+    QCOMPARE(int(page->artworkPageFor(drawing)), artworkPage);
+    // The stroke is still on the artwork page, and undoable from the sheet side.
+    QVERIFY(rig.canvas.document().pageById(std::uint32_t(artworkPage))
+                ->layers.front().raster.contentHash() != before);
+    QCOMPARE(rig.sheet.undoLabel(), QStringLiteral("Stroke"));
+}
+
+void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
+    Rig rig;
+    QVERIFY(rig.open());
+    const int number = rig.animateWithDrawing(0, 2);
+    QVERIFY(number > 0);
+    const int sheetPageId = rig.canvas.pageId();
+    const int artworkPage =
+        rig.sheet.selectedDrawing().value(QStringLiteral("artworkPage")).toInt();
+
+    // Held: row 1 is the same drawing, so it opens the same page.
+    rig.sheet.selectCell(1, 0);
+    pump(20);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
+             QStringLiteral("held"));
+    QVariantMap opened = rig.bridge.openSelectedArtwork();
+    QVERIFY(opened.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(opened.value(QStringLiteral("pageId")).toInt(), artworkPage);
+    QVERIFY(rig.bridge.returnToSheet());
+
+    // Blank: nothing to open, and nothing moves.
+    rig.sheet.selectCell(5, 0);
+    pump(20);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
+             QStringLiteral("blank"));
+    QVERIFY(!rig.bridge.canOpenArtwork());
+    opened = rig.bridge.openSelectedArtwork();
+    QCOMPARE(opened.value(QStringLiteral("ok")).toBool(), false);
+    QVERIFY(opened.value(QStringLiteral("message")).toString().contains(QStringLiteral("empty")));
+    QCOMPARE(rig.canvas.pageId(), sheetPageId);
+
+    // Registered but not drawn: refused, with the drawing named.
+    Page* sheetPage = rig.canvas.document().pageById(std::uint32_t(sheetPageId));
+    QVERIFY(sheetPage && sheetPage->scene);
+    const koma::anim::DrawingId undrawn = sheetPage->scene->allocateDrawingId();
+    koma::anim::Drawing entry;
+    entry.id = undrawn;
+    entry.number = koma::anim::DrawingNumber{42, {}};
+    sheetPage->scene->levelAt(0)->addDrawing(entry);
+    QVERIFY(rig.sheet.setCell(6, 0, 42));
+    rig.sheet.selectCell(6, 0);
+    pump(20);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
+             QStringLiteral("undrawn"));
+    opened = rig.bridge.openSelectedArtwork();
+    QCOMPARE(opened.value(QStringLiteral("ok")).toBool(), false);
+    QVERIFY(opened.value(QStringLiteral("message")).toString().contains(QStringLiteral("42")));
+    QCOMPARE(rig.canvas.pageId(), sheetPageId);
+
+    // Missing: an exposure naming a drawing the column does not have. It is
+    // reported, refused, and can be repaired: the document is never corrupted.
+    sheetPage = rig.canvas.document().pageById(std::uint32_t(sheetPageId));
+    koma::anim::Level* level = sheetPage->scene->levelAt(0);
+    const Exposure original = level->cell(7);
+    level->sheet[7] = Exposure::ref(0, 999u);
+    rig.sheet.selectCell(7, 0);
+    pump(20);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
+             QStringLiteral("missing"));
+    opened = rig.bridge.openSelectedArtwork();
+    QCOMPARE(opened.value(QStringLiteral("ok")).toBool(), false);
+    QCOMPARE(rig.canvas.pageId(), sheetPageId);
+    // Repair: put the cell back, and the document validates again.
+    level->sheet[7] = original;
+    rig.sheet.selectCell(0, 0);
+    pump(20);
+    std::string problem;
+    QVERIFY2(rig.canvas.document().validate(&problem), qPrintable(QString::fromStdString(problem)));
+    QCOMPARE(rig.canvas.pageCount(), 2);  // the sheet page and the drawing's artwork
+}
+
+// ------------------------------------------------------------ G2: thumbnails
+
+void WorkflowTest::thumbnailsAppearAndInvalidate() {
+    Rig rig;
+    QVERIFY(rig.open());
+    const int number = rig.animateWithDrawing(0, 2);
+    QVERIFY(number > 0);
+
+    // Give the drawing some ink, so a preview has something to show.
+    QVERIFY(rig.bridge.openSelectedArtwork().value(QStringLiteral("ok")).toBool());
+    rig.drawOnActivePage();
+    QVERIFY(rig.bridge.returnToSheet());
+    pump(40);
+
+    auto cellWithPreview = [&]() -> QVariantMap {
+        const QVariantList cells = rig.sheet.cells(0, 8, 0, 1, 0, 0);
+        for (const QVariant& value : cells) {
+            const QVariantMap cell = value.toMap();
+            if (!cell.value(QStringLiteral("thumb")).toString().isEmpty()) return cell;
+        }
+        return {};
+    };
+    const QVariantMap drawnCell = cellWithPreview();
+    QVERIFY2(!drawnCell.isEmpty(), "a drawn cell must carry a preview");
+    QCOMPARE(drawnCell.value(QStringLiteral("state")).toString(), QStringLiteral("drawn"));
+
+    // The held row is the same drawing, so it carries no second preview.
+    QVariantMap heldCell;
+    for (const QVariant& value : rig.sheet.cells(0, 8, 0, 1, 0, 0)) {
+        const QVariantMap cell = value.toMap();
+        if (cell.value(QStringLiteral("state")).toString() == QStringLiteral("held"))
+            heldCell = cell;
+    }
+    QVERIFY(!heldCell.isEmpty());
+    QVERIFY(heldCell.value(QStringLiteral("thumb")).toString().isEmpty());
+
+    // The provider actually serves the pixels, and they are the artwork's.
+    const QString key = providerKey(drawnCell.value(QStringLiteral("thumb")).toString());
+    QVERIFY(!key.isEmpty());
+    QSize size;
+    const QImage preview = rig.provider->requestImage(key, &size, QSize());
+    QVERIFY2(size.width() > 1 && size.height() > 1, "the preview must be a real image");
+    QVERIFY2(hasInk(preview), "the preview must show the ink, not blank paper");
+    QVERIFY(rig.provider->published() > 0);
+
+    // Editing the drawing changes the URL (a new revision), so the sheet reloads
+    // that one preview and no other.
+    QVERIFY(rig.bridge.openSelectedArtwork().value(QStringLiteral("ok")).toBool());
+    rig.drawOnActivePage();
+    QVERIFY(rig.bridge.returnToSheet());
+    pump(40);
+    const QVariantMap editedCell = cellWithPreview();
+    QVERIFY(!editedCell.isEmpty());
+    QVERIFY2(editedCell.value(QStringLiteral("thumb")).toString() !=
+                 drawnCell.value(QStringLiteral("thumb")).toString(),
+             "an edited drawing must get a new preview URL");
+
+    // Bounded memory: the cache never exceeds its budget, and one revision is one
+    // render.
+    QVERIFY(rig.sheet.thumbnailCache().byteSize() <= rig.sheet.thumbnailCache().budget());
+    const std::size_t rendersAfterEdit = rig.sheet.thumbnailCache().renders();
+    for (int i = 0; i < 5; ++i) pump(10);
+    rig.sheet.cells(0, 8, 0, 1, 0, 0);
+    QCOMPARE(rig.sheet.thumbnailCache().renders(), rendersAfterEdit);
+}
+
+// ------------------------------------------------------------ G3: dirty state
+
+void WorkflowTest::unsavedWorkSaveDiscardCancel() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString goodPath = dir.filePath(QStringLiteral("project.koma"));
+
+    Rig rig;
+    QVERIFY(rig.open());
+    auto* dialog = rig.root()->findChild<QObject*>(QStringLiteral("unsavedDialog"));
+    QVERIFY(dialog != nullptr);
+    auto dialogVisible = [&]() { return dialog->property("visible").toBool(); };
+
+    // A fresh document is clean, and closing it asks nothing.
+    QCOMPARE(rig.canvas.dirty(), false);
+    rig.window().close();
+    pump(40);
+    QCOMPARE(dialogVisible(), false);
+    QCOMPARE(rig.window().isVisible(), false);
+    rig.window().show();
+    pump(80);
+
+    // Draw: dirty. Closing is refused and asks once.
+    rig.drawOnActivePage();
+    QVERIFY(rig.canvas.dirty());
+    rig.window().close();
+    pump(60);
+    QVERIFY2(rig.window().isVisible(), "a dirty document must not close silently");
+    QVERIFY(dialogVisible());
+
+    // Cancel: nothing changes, the document is exactly as unsaved as before.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("unsavedCancelButton")));
+    QVERIFY(!dialogVisible());
+    QVERIFY(rig.canvas.dirty());
+    QVERIFY(rig.canvas.history().canUndo());
+
+    // A save that fails must not mark the document clean.
+    rig.canvas.setCurrentPath(QStringLiteral("/nonexistent-directory/koma/none.koma"));
+    QVERIFY(!rig.canvas.saveToCurrentPath());
+    QVERIFY2(rig.canvas.dirty(), "a failed save leaves the changes unsaved");
+
+    // Save through the dialog, at a path that works: clean, dialog gone, file there.
+    auto* pathField = rig.root()->findChild<QObject*>(QStringLiteral("filePathField"));
+    QVERIFY(pathField != nullptr);
+    pathField->setProperty("text", goodPath);
+    rig.canvas.setCurrentPath(goodPath);
+    rig.window().close();
+    pump(60);
+    QVERIFY(dialogVisible());
+    QVERIFY(clickButton(rig.window(), QStringLiteral("unsavedSaveButton")));
+    QVERIFY2(!dialogVisible(), "a successful save answers the prompt");
+    QCOMPARE(rig.canvas.dirty(), false);
+    QVERIFY(QFileInfo::exists(goodPath));
+
+    // Unsaved again: this time the artist chooses to discard, explicitly.
+    rig.drawOnActivePage();
+    QVERIFY(rig.canvas.dirty());
+    rig.window().close();
+    pump(60);
+    QVERIFY(dialogVisible());
+    QVERIFY(clickButton(rig.window(), QStringLiteral("unsavedDiscardButton")));
+    QCOMPARE(rig.canvas.dirty(), false);
+    rig.window().close();
+    pump(60);
+    QVERIFY2(!rig.window().isVisible(), "after discarding, the window closes");
+
+    // Reopening the saved file is clean again, and its artwork is the saved artwork.
+    rig.window().show();
+    pump(60);
+    QVERIFY(rig.canvas.load(goodPath));
+    pump(60);
+    QCOMPARE(rig.canvas.dirty(), false);
+    QVERIFY(rig.canvas.pageCount() >= 1);
+}
+
+// -------------------------------------------------- G4: drawing operations
+
+void WorkflowTest::drawingOperationsThroughTheSheet() {
+    Rig rig;
+    QVERIFY(rig.open());
+    const int number = rig.animateWithDrawing(0, 2);
+    QVERIFY(number > 0);
+    rig.sheet.selectCell(0, 0);
+    pump(20);
+
+    const int pagesBefore = rig.canvas.pageCount();
+    const int sheetPageId = rig.canvas.pageId();
+
+    // Copy through the toolbar button.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("copyDrawingButton")));
+    QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
+    const QVariantMap copied = rig.sheet.selectedDrawing();
+    QCOMPARE(copied.value(QStringLiteral("state")).toString(), QStringLiteral("drawn"));
+    const int copiedNumber = copied.value(QStringLiteral("number")).toInt();
+    QVERIFY(copiedNumber > number);
+    QCOMPARE(copied.value(QStringLiteral("row")).toInt(), 0);
+
+    // One undo step, and it takes the page, the registration and the cell with it.
+    QCOMPARE(rig.sheet.undoLabel(), QStringLiteral("Copy drawing"));
+    QVERIFY(rig.sheet.undo());
+    pump(20);
+    QCOMPARE(rig.canvas.pageCount(), pagesBefore);
+    QVERIFY(rig.sheet.redo());
+    pump(20);
+    QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
+
+    // Renumber through the field and the button.
+    auto* field = rig.root()->findChild<QObject*>(QStringLiteral("renumberField"));
+    QVERIFY(field != nullptr);
+    field->setProperty("text", QStringLiteral("77"));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("renumberDrawingButton")));
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), 77);
+    QVERIFY(rig.sheet.undo());
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), copiedNumber);
+    QVERIFY(rig.sheet.redo());
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), 77);
+
+    // A number already in use is refused, and says why.
+    QVERIFY(!rig.sheet.renumberSelectedDrawing(number));
+    QVERIFY(!rig.sheet.lastError().isEmpty());
+
+    // Previous/next drawing: a hold is the same drawing, so navigation steps over
+    // it to the *next different* drawing rather than landing on the same one.
+    rig.sheet.selectCell(0, 0);
+    pump(20);
+    QVERIFY(rig.sheet.selectNextDrawing());
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("row")).toInt(), 1);
+    QVERIFY(rig.sheet.selectPreviousDrawing());
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("row")).toInt(), 0);
+    QVERIFY(!rig.sheet.selectPreviousDrawing());  // nothing before it
+
+    // Save and reopen: the copied drawing, its number and its link survive.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("drawings.koma"));
+    rig.canvas.setCurrentPath(path);
+    QVERIFY(rig.canvas.saveToCurrentPath());
+    const std::uint32_t artworkPage = rig.sheet.selectedDrawing()
+                                          .value(QStringLiteral("artworkPage"))
+                                          .toUInt();
+    QVERIFY(rig.canvas.load(path));
+    pump(40);
+    const Page* sheePage = rig.canvas.document().pageById(std::uint32_t(sheetPageId));
+    QVERIFY2(sheePage && sheePage->scene, "the sheet page must survive the round trip");
+    const koma::anim::Drawing* reopened =
+        sheePage->scene->levelAt(0)->findDrawingByNumber(koma::anim::DrawingNumber{77, {}});
+    QVERIFY(reopened != nullptr);
+    QCOMPARE(int(sheePage->artworkPageFor(reopened->id)), int(artworkPage));
+}
+
+// ------------------------------------------------------------- G5: the whole
+
+void WorkflowTest::fullWorkflow() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("workflow.koma"));
+
+    Rig rig;
+    QVERIFY(rig.open());
+    // A multipage project, saved and reopened: the workflow starts from a file.
+    QVERIFY(rig.canvas.newStoryboard(3, 1600, 1200));
+    pump(40);
+    rig.canvas.setCurrentPath(path);
+    QVERIFY(rig.canvas.saveToCurrentPath());
+    QVERIFY(rig.canvas.load(path));
+    pump(60);
+    QCOMPARE(rig.canvas.pageCount(), 3);
+
+    // 1–2: enter Animate on page 1, two drawings with holds.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceAnimate")));
+    const int first = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(first > 0);
+    QVERIFY(rig.sheet.setCell(0, 0, first));
+    QVERIFY(rig.sheet.setCell(1, 0, first));
+    const int second = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(second > first);
+    QVERIFY(rig.sheet.setCell(2, 0, second));
+    QVERIFY(rig.sheet.setCell(3, 0, second));
+    const int sheetPage = rig.canvas.pageId();
+
+    // 3–5: select the first exposure, open its artwork, edit it.
+    rig.sheet.selectCell(0, 0);
+    pump(20);
+    const QVariantMap before = rig.sheet.selectedDrawing();
+    const int artworkPage = before.value(QStringLiteral("artworkPage")).toInt();
+    QVERIFY(artworkPage != 0);
+    const QString thumbBefore = [&] {
+        for (const QVariant& value : rig.sheet.cells(0, 6, 0, 1, 0, 0)) {
+            const QVariantMap cell = value.toMap();
+            if (cell.value(QStringLiteral("row")).toInt() == 0)
+                return cell.value(QStringLiteral("thumb")).toString();
+        }
+        return QString();
+    }();
+    QVERIFY(!thumbBefore.isEmpty());
+    QVERIFY(rig.bridge.openSelectedArtwork().value(QStringLiteral("ok")).toBool());
+    rig.drawOnActivePage();
+    QVERIFY(rig.canvas.history().canUndo());
+
+    // 6–7: back in Animate, and the preview changed with the drawing.
+    QVERIFY(rig.bridge.returnToSheet());
+    pump(60);
+    QCOMPARE(rig.root()->property("workspace").toInt(), 2);
+    QString thumbAfter;
+    for (const QVariant& value : rig.sheet.cells(0, 6, 0, 1, 0, 0)) {
+        const QVariantMap cell = value.toMap();
+        if (cell.value(QStringLiteral("row")).toInt() == 0)
+            thumbAfter = cell.value(QStringLiteral("thumb")).toString();
+    }
+    QVERIFY2(!thumbAfter.isEmpty() && thumbAfter != thumbBefore,
+             "the preview must follow the edit");
+
+    // 8: change exposures — the second drawing now starts one row earlier.
+    QVERIFY(rig.sheet.setCell(1, 0, second));
+    pump(20);
+    QCOMPARE(rig.canvas.document()
+                 .pageById(std::uint32_t(sheetPage))
+                 ->scene->levelAt(0)
+                 ->cell(1)
+                 .drawingId(),
+             rig.canvas.document()
+                 .pageById(std::uint32_t(sheetPage))
+                 ->scene->levelAt(0)
+                 ->findDrawingByNumber(koma::anim::DrawingNumber{second, {}})
+                 ->id);
+
+    // 9: undo and redo the exposure change, across the drawing edit.
+    QVERIFY(rig.canvas.undo());  // the cell
+    pump(20);
+    QVERIFY(rig.canvas.undo());  // the stroke (one stack, one order)
+    pump(20);
+    QVERIFY(rig.canvas.redo());
+    QVERIFY(rig.canvas.redo());
+    pump(20);
+
+    // 10–11: save, reopen, and check every relationship.
+    QVERIFY(rig.canvas.saveToCurrentPath());
+    QVERIFY(rig.canvas.load(path));
+    pump(80);
+    const Page* reopened = rig.canvas.document().pageById(std::uint32_t(sheetPage));
+    QVERIFY2(reopened && reopened->scene, "the X-sheet must come back");
+    const koma::anim::Level* level = reopened->scene->levelAt(0);
+    QCOMPARE(level->cell(0).drawingId(), level->cell(1).drawingId());
+    const koma::anim::Drawing* reopenedFirst =
+        level->findDrawingByNumber(koma::anim::DrawingNumber{first, {}});
+    const koma::anim::Drawing* reopenedSecond =
+        level->findDrawingByNumber(koma::anim::DrawingNumber{second, {}});
+    QVERIFY(reopenedFirst && reopenedSecond);
+    QCOMPARE(level->cell(0).drawingId(), reopenedFirst->id);
+    QCOMPARE(level->cell(1).drawingId(), reopenedSecond->id);
+    const std::uint32_t reopenedArtwork = reopened->artworkPageFor(reopenedFirst->id);
+    QVERIFY(reopenedArtwork != 0);
+    QCOMPARE(int(reopenedArtwork), artworkPage);
+    QVERIFY(!reopened->scene->levelAt(0)->cell(2).empty());
+    std::string problem;
+    QVERIFY2(rig.canvas.document().validate(&problem), qPrintable(QString::fromStdString(problem)));
+}
+
+QTEST_MAIN(WorkflowTest)
+#include "workflow_test.moc"

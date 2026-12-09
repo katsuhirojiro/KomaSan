@@ -93,7 +93,9 @@ std::size_t Edit::byteSize() const {
     if (kind == EditKind::LayerInsert || kind == EditKind::LayerRemove) {
         total += layerBytes(layer);
     }
-    if (kind == EditKind::PageInsert || kind == EditKind::PageRemove) total += pageBytes(page);
+    if (kind == EditKind::PageInsert || kind == EditKind::PageRemove ||
+        kind == EditKind::DrawingCopy)
+        total += pageBytes(page);
     total += cells.size() * sizeof(SheetCellPatch);
     total += sheetBefore.size() + sheetAfter.size();
     total += nameBefore.size() + nameAfter.size() + label.size() + propsBefore.name.size() +
@@ -109,6 +111,7 @@ void History::setBudget(std::size_t bytes) {
 }
 
 void History::push(Edit edit) {
+    edit.sequence = ++m_nextSequence;
     m_bytes += edit.byteSize();
     m_undo.push_back(std::move(edit));
     m_redo.clear();
@@ -119,6 +122,7 @@ void History::trim() {
     while (m_bytes > m_budget && !m_undo.empty()) {
         m_bytes -= m_undo.front().byteSize();
         m_undo.erase(m_undo.begin());
+        ++m_trimmed;
     }
 }
 
@@ -126,6 +130,24 @@ void History::clear() {
     m_undo.clear();
     m_redo.clear();
     m_bytes = 0;
+    m_cleanUndo = 0;
+    m_cleanTop = 0;
+    m_cleanTrims = m_trimmed;
+}
+
+void History::markClean() {
+    m_cleanUndo = m_undo.size();
+    m_cleanTop = m_undo.empty() ? 0 : m_undo.back().sequence;
+    m_cleanTrims = m_trimmed;
+}
+
+bool History::isClean() const {
+    // A trim after the mark removed entries the comparison would rely on, so the
+    // only safe answer is "not clean".
+    if (m_trimmed != m_cleanTrims) return false;
+    if (m_undo.size() != m_cleanUndo) return false;
+    const std::uint64_t top = m_undo.empty() ? 0 : m_undo.back().sequence;
+    return top == m_cleanTop;
 }
 
 std::string History::undoLabel() const {
@@ -296,6 +318,77 @@ bool History::apply(Document& document, const Edit& edit, bool forward) {
         page->scene = std::move(*loaded.scene);
         return true;
     }
+    case EditKind::DrawingCopy: {
+        // One action: a new artwork page, a registered drawing and the cell that
+        // exposes it. The two scene blobs carry the registration and the exposure
+        // together, so undo cannot leave the registry and the cells disagreeing.
+        Page* sheetPage = document.pageById(edit.pageId);
+        if (!sheetPage || !sheetPage->scene) {
+            m_lastApplyError = "the page this drawing belongs to no longer has an X-sheet";
+            return false;
+        }
+        if (forward) {
+            if (document.pageById(edit.page.id)) {
+                m_lastApplyError = "the copied drawing's page already exists";
+                return false;
+            }
+            const int at = std::clamp(edit.index, 0, document.pageCount());
+            document.pages.insert(document.pages.begin() + at, edit.page);
+            // The insertion moved `pages`, so the pointer must be re-taken.
+            sheetPage = document.pageById(edit.pageId);
+            anim::DeserialiseResult loaded = anim::deserialiseScene(edit.sheetAfter);
+            if (!sheetPage || !loaded.ok()) {
+                m_lastApplyError = "the stored X-sheet could not be read back: " +
+                                   (loaded.ok() ? std::string("page gone")
+                                                : loaded.error.message);
+                return false;
+            }
+            sheetPage->scene = std::move(*loaded.scene);
+            const int sheetIndex = document.pageIndexById(edit.pageId);
+            if (!document.linkAnimationDrawing(sheetIndex, edit.drawing, edit.linkAfter)) {
+                m_lastApplyError = "the copied drawing could not be linked to its artwork";
+                return false;
+            }
+            return true;
+        }
+        const int sheetIndex = document.pageIndexById(edit.pageId);
+        document.linkAnimationDrawing(sheetIndex, edit.drawing, 0);
+        const int at = document.pageIndexById(edit.page.id);
+        if (at < 0) {
+            m_lastApplyError = "the copied drawing's page is already gone";
+            return false;
+        }
+        document.pages.erase(document.pages.begin() + at);
+        sheetPage = document.pageById(edit.pageId);
+        anim::DeserialiseResult loaded = anim::deserialiseScene(edit.sheetBefore);
+        if (!sheetPage || !loaded.ok()) {
+            m_lastApplyError = "the stored X-sheet could not be read back";
+            return false;
+        }
+        sheetPage->scene = std::move(*loaded.scene);
+        return true;
+    }
+
+    case EditKind::DrawingNumber: {
+        Page* page = document.pageById(edit.pageId);
+        if (!page || !page->scene) {
+            m_lastApplyError = "the page this drawing number belongs to no longer has an X-sheet";
+            return false;
+        }
+        anim::Level* level = page->scene->levelById(edit.layerId);
+        if (!level) {
+            m_lastApplyError = "the X-sheet column this drawing belongs to no longer exists";
+            return false;
+        }
+        const std::size_t index = level->drawingIndex(edit.drawing);
+        if (index >= level->drawings.size()) {
+            m_lastApplyError = "the drawing this number belongs to no longer exists";
+            return false;
+        }
+        level->drawings[index].number = forward ? edit.numberAfter : edit.numberBefore;
+        return true;
+    }
+
     case EditKind::SheetLink: {
         Page* page = document.pageById(edit.pageId);
         const int pageIndex = document.pageIndexById(edit.pageId);

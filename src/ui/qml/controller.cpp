@@ -4,6 +4,7 @@
 #include "controller.h"
 
 #include "clipboard.h"
+#include "doc/animation_ops.h"
 #include "ops.h"
 #include "serialise.h"
 
@@ -17,6 +18,11 @@
 
 namespace koma::ui {
 using namespace koma::anim;
+
+//! Previews are small on purpose: a preview that costs a page render is not a
+//! preview, it is a second renderer. 112x158 covers a 2:3 page.
+constexpr int kMaxThumbWidth = 112;
+constexpr int kMaxThumbHeight = 158;
 
 namespace {
 
@@ -345,6 +351,9 @@ QVariantList SheetController::rows(int firstRow, int rowCount_, int onionBefore,
 QVariantList SheetController::cells(int firstRow, int rowCount_, int firstLevel,
                                     int levelCount_, int onionBefore,
                                     int onionAfter) const {
+    // Thumbnails are attached to the drawing's *first* frame only: a hold is the
+    // same drawing, and repeating its preview down ten rows would say otherwise
+    // (docs 22 §3).
     ViewGeometry g = viewGeometry();
     g.firstRow = std::max(0, firstRow);
     g.rowCount = std::max(0, rowCount_);
@@ -354,7 +363,44 @@ QVariantList SheetController::cells(int firstRow, int rowCount_, int firstLevel,
     const auto cellsView = visibleCells(m_engine.scene(), g, m_playback.frame,
                                         std::max(0, onionBefore), std::max(0, onionAfter));
     list.reserve(static_cast<int>(cellsView.size()));
-    for (const CellView& cell : cellsView) list.push_back(cellToMap(cell));
+
+    const koma::doc::Page* page =
+        (m_document && m_pageId != 0) ? m_document->pageById(m_pageId) : nullptr;
+    for (const CellView& cell : cellsView) {
+        QVariantMap map = cellToMap(cell);
+        map.insert(QStringLiteral("state"), QStringLiteral("blank"));
+        map.insert(QStringLiteral("artworkPage"), 0u);
+        map.insert(QStringLiteral("thumb"), QString());
+        if (page != nullptr && page->scene && cell.drawing != 0) {
+            const anim::Level* level = page->scene->levelAt(cell.level);
+            const anim::Drawing* entry = level ? level->findDrawing(cell.drawing) : nullptr;
+            const std::uint32_t artwork = page->artworkPageFor(cell.drawing);
+            const bool held = cell.runStart != cell.row;
+            if (entry == nullptr) {
+                map.insert(QStringLiteral("state"), QStringLiteral("missing"));
+            } else if (held) {
+                map.insert(QStringLiteral("state"), QStringLiteral("held"));
+            } else if (artwork == 0) {
+                map.insert(QStringLiteral("state"), QStringLiteral("undrawn"));
+            } else if (const koma::doc::Page* artworkPage = m_document->pageById(artwork)) {
+                const std::uint64_t revision = m_revision ? m_revision(artwork) : 0;
+                map.insert(QStringLiteral("state"), QStringLiteral("drawn"));
+                map.insert(QStringLiteral("artworkPage"), artwork);
+                const koma::canvas::ThumbnailImage* preview =
+                    m_thumbnails.get(*m_document, *artworkPage, revision, kMaxThumbWidth,
+                                     kMaxThumbHeight);
+                if (preview != nullptr) {
+                    const QString key = QStringLiteral("%1/%2").arg(artwork).arg(revision);
+                    if (m_sink)
+                        m_sink(QStringLiteral("image://koma-thumb/") + key, preview->width,
+                               preview->height, preview->rgba);
+                    map.insert(QStringLiteral("thumb"),
+                               QStringLiteral("image://koma-thumb/") + key);
+                }
+            }
+        }
+        list.push_back(map);
+    }
     return list;
 }
 

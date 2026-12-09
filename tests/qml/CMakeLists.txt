@@ -74,13 +74,34 @@ add_canvas_test(vector_ui_test vector_ui_test.cpp)
 # and latency, measured in the running item.
 add_canvas_test(canvas_perf_test canvas_perf_test.cpp)
 
+# The animation ↔ artwork workflow (docs 22): open a drawing from its exposure,
+# previews in the sheet, dirty-state protection, drawing copy/renumber, and the
+# whole workflow end to end — all in a real window, with real events.
+qt_add_executable(workflow_test workflow_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
+target_include_directories(workflow_test PRIVATE ../../src/ui/qml)
+target_link_libraries(workflow_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(workflow_test "workflow_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME workflow_test COMMAND workflow_test)
+set_tests_properties(workflow_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 # Workspace integration (docs 21): the canvas, the storyboard page manager and
 # the X-sheet in one window, on one document, with one undo stack. This target is
 # the only one that also compiles the sheet controller, because it is the only
 # test where both workspaces run at once.
 qt_add_executable(workspace_test workspace_test.cpp
     ${KOMA_CANVAS_SOURCES}
-    ../../src/ui/qml/controller.cpp)
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
 target_include_directories(workspace_test PRIVATE ../../src/ui/qml)
 target_link_libraries(workspace_test PRIVATE
     koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)

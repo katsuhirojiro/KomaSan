@@ -52,11 +52,13 @@ add_library(koma_core STATIC
     src/core/doc/koma_file.cpp
     src/core/doc/layer_ops.cpp
     src/core/doc/vector_ops.cpp
+    src/core/doc/animation_ops.cpp
     src/core/canvas/camera.cpp
     src/core/canvas/tile_cache.cpp
     src/core/canvas/compositor.cpp
     src/core/canvas/renderer.cpp
     src/core/canvas/vector_render.cpp
+    src/core/canvas/thumbnail.cpp
     src/core/paint/tools.cpp
     src/core/paint/sampler.cpp
     src/core/paint/stabilise.cpp

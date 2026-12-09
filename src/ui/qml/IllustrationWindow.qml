@@ -17,6 +17,9 @@ Rectangle {
     //! The X-sheet controller, bound by the loader to *this* document's active
     //! page (docs 21). Null in tests that only exercise the canvas.
     property var sheet: null
+    //! The workflow bridge (docs 22): opening a drawing's artwork from its exposure
+    //! and coming back. Null in windows that only show the canvas.
+    property var bridge: null
     //! 0 Illustration, 1 Storyboard, 2 Animate: three views of one document,
     //! never three documents (docs 21 §6).
     property int workspace: 0
@@ -35,6 +38,70 @@ Rectangle {
     Connections {
         target: root.controller
         function onErrorOccurred(message) { root.errorText(message); }
+        function onCloseRequested() { root.askToClose() }
+    }
+
+    Connections {
+        target: root.bridge
+        // Opening a drawing's artwork is a workspace change, so the workspace
+        // changes — the same window, the same document, a different page.
+        function onArtworkOpened() {
+            root.workspace = 0
+            if (root.bridge) root.errorText(root.bridge.openedDrawingLabel)
+        }
+        function onSheetReturned() {
+            root.workspace = 2
+        }
+    }
+
+    //! Save / discard / cancel, asked once per action and never twice.
+    function askToClose() {
+        if (!root.controller) return
+        if (!root.controller.dirty) { root.closeAccepted(); return }
+        pendingAction = "close"
+        unsavedDialog.open()
+    }
+
+    function requestReplaceDocument(action) {
+        if (!root.controller) return
+        if (!root.controller.dirty) { runPending(action); return }
+        pendingAction = action
+        unsavedDialog.open()
+    }
+
+    //! The user accepted losing what was not saved *and* the reason for the prompt
+    //! is gone. The shell connects this to the window's close (`main.cpp`), so the
+    //! dialog can never close the application by itself.
+    signal closeAccepted()
+
+    function runPending(action) {
+        if (action === "close") { root.closeAccepted(); return }
+        if (action === "new") {
+            root.workspace = 0
+            root.controller.newIllustration(1600, 1200)
+            return
+        }
+        if (action === "open") {
+            if (filePathField.text.length === 0) {
+                root.errorText(qsTr("Type a file name to open"))
+                return
+            }
+            if (root.controller.load(filePathField.text)) {
+                root.workspace = 0
+                root.errorText(qsTr("Opened %1").arg(filePathField.text))
+            }
+        }
+    }
+
+    property string pendingAction: ""
+
+    function saveNow() {
+        if (!root.controller) return false
+        if (root.controller.saveToCurrentPath()) {
+            root.errorText(qsTr("Saved to %1").arg(root.controller.currentPath))
+            return true
+        }
+        return false
     }
 
     Timer {
@@ -91,6 +158,52 @@ Rectangle {
                         if (root.controller && !root.controller.pageHasAnimation())
                             root.controller.ensureAnimationForPage()
                     }
+                }
+
+                // --- the document: save, open, new, and whether it is dirty ---
+                // One dot, one button each: the smallest honest file bar. A full
+                // file chooser is still missing, so the path is typed (docs 22 §9).
+                TextField {
+                    objectName: "filePathField"
+                    id: filePathField
+                    Layout.preferredWidth: 240
+                    height: 30
+                    placeholderText: qsTr("/path/to/project.koma")
+                    text: root.controller ? root.controller.currentPath : ""
+                    selectByMouse: true
+                }
+                Button {
+                    objectName: "saveButton"
+                    id: saveButton
+                    text: qsTr("Save")
+                    enabled: root.controller !== null && (root.controller.dirty ||
+                                                          root.controller.currentPath.length > 0)
+                    onClicked: {
+                        if (!root.controller) return
+                        if (filePathField.text.length > 0)
+                            root.controller.setCurrentPath(filePathField.text)
+                        root.saveNow()
+                    }
+                }
+                Button {
+                    objectName: "openButton"
+                    id: openButton
+                    text: qsTr("Open")
+                    onClicked: root.requestReplaceDocument("open")
+                }
+                Button {
+                    objectName: "newDocumentButton"
+                    id: newDocumentButton
+                    text: qsTr("New")
+                    onClicked: root.requestReplaceDocument("new")
+                }
+                Label {
+                    objectName: "dirtyLabel"
+                    id: dirtyLabel
+                    // ● unsaved, ○ saved: a saved document says so by being quiet.
+                    text: root.controller && root.controller.dirty ? "●" : ""
+                    color: "#e0a24a"
+                    font.pixelSize: 16
                 }
 
                 Label {
@@ -562,12 +675,25 @@ Rectangle {
                         }
                     }
                     Label {
+                        objectName: "selectedDrawingLabel"
+                        color: "#9aa0aa"
+                        text: root.bridge && root.bridge.selectedDrawingLabel.length > 0
+                              ? qsTr("Selected: %1").arg(root.bridge.selectedDrawingLabel) : ""
+                    }
+                    Label {
                         objectName: "sheetPageLabel"
                         color: "#9aa0aa"
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: root.controller
                               ? qsTr("X-sheet of %1").arg(root.controller.pageName) : ""
+                    }
+                    Button {
+                        objectName: "openArtworkPanelButton"
+                        id: openArtworkPanelButton
+                        text: qsTr("Open artwork ▸")
+                        enabled: root.bridge !== null && root.bridge.canOpenArtwork
+                        onClicked: if (root.bridge) root.bridge.openSelectedArtwork()
                     }
                 }
             }
@@ -580,7 +706,73 @@ Rectangle {
                 // Only load the sheet view when a sheet is actually bound: a
                 // canvas-only window should not pull in the animation workspace.
                 source: root.sheet ? "qrc:/XSheetView.qml" : ""
-                onLoaded: if (item) item.sheet = root.sheet
+                onLoaded: {
+                    if (!item) return
+                    item.sheet = root.sheet
+                    item.bridge = root.bridge
+                }
+            }
+        }
+    }
+
+    // --- unsaved work (docs 22 §4) -----------------------------------------
+    // One dialog, shown once per action. Save only closes when the file was
+    // written; Discard is explicit; Cancel changes nothing at all.
+    Dialog {
+        id: unsavedDialog
+        objectName: "unsavedDialog"
+        modal: true
+        focus: true
+        anchors.centerIn: parent
+        title: qsTr("Save your changes?")
+        standardButtons: Dialog.NoButton
+        closePolicy: Popup.NoAutoClose
+        implicitWidth: 420
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            Label {
+                objectName: "unsavedMessage"
+                Layout.fillWidth: true
+                text: qsTr("This project has changes that are not saved.")
+                color: "#e8e8ea"
+                wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "unsavedSaveButton"
+                    id: unsavedSaveButton
+                    text: qsTr("Save")
+                    onClicked: {
+                        if (root.saveNow()) {
+                            unsavedDialog.close()
+                            root.runPending(root.pendingAction)
+                        }
+                        // A failed save keeps the dialog open and the document as
+                        // unsaved as it was: nothing is quietly marked clean.
+                    }
+                }
+                Button {
+                    objectName: "unsavedDiscardButton"
+                    id: unsavedDiscardButton
+                    text: qsTr("Discard")
+                    onClicked: {
+                        if (root.controller) root.controller.discardChanges()
+                        unsavedDialog.close()
+                        root.runPending(root.pendingAction)
+                    }
+                }
+                Button {
+                    objectName: "unsavedCancelButton"
+                    id: unsavedCancelButton
+                    text: qsTr("Cancel")
+                    onClicked: unsavedDialog.close()
+                }
             }
         }
     }

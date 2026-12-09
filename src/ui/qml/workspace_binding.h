@@ -17,6 +17,7 @@
 #include "controller.h"
 
 #include <QObject>
+#include <QQuickWindow>
 
 namespace koma::ui {
 
@@ -43,6 +44,21 @@ inline void followCanvasPage(SheetController& sheet, CanvasController& canvas) {
     };
     QObject::connect(&canvas, &CanvasController::documentChanged, &sheet, bind);
     bind();
+}
+
+//! Refuse to close the window while the document has unsaved changes.
+//!
+//! The guard lives here, next to the binding, because it needs both: the window
+//! that is closing and the controller that knows whether anything would be lost.
+//! It never *blocks* the artist: it ignores one close and asks the workspace to
+//! show the Save / Discard / Cancel dialog.
+inline void guardUnsavedWork(CanvasController& canvas, QQuickWindow& window) {
+    QObject::connect(&window, &QQuickWindow::closing, &canvas,
+                     [&canvas](QQuickCloseEvent* event) {
+                         if (!canvas.dirty()) return;
+                         event->ignore();
+                         canvas.notifyCloseRequested();
+                     });
 }
 
 }  // namespace koma::ui

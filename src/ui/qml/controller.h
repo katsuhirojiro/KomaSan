@@ -9,6 +9,7 @@
 //   * a rejected operation leaves the document untouched and reports why.
 #pragma once
 
+#include "canvas/thumbnail.h"
 #include "doc/document.h"
 #include "doc/history.h"
 #include "doc/sheet_history.h"
@@ -16,6 +17,8 @@
 #include "view.h"
 
 #include <QObject>
+#include <functional>
+#include <unordered_map>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
@@ -111,6 +114,41 @@ public:
     Q_INVOKABLE bool undo();
     Q_INVOKABLE bool redo();
 
+    // --- animation → artwork (docs 22 §2) --------------------------------
+    //! Everything the selected cell's exposure means, resolved through the
+    //! document: `valid`, `row`, `level`, `drawing`, `number`, `state`
+    //! (blank | drawn | held | undrawn | missing), `artworkPage`, `label`.
+    //! A blank cell, a hold, a registered-but-undrawn drawing and a missing
+    //! drawing are four different answers, never one guess.
+    Q_INVOKABLE QVariantMap selectedDrawing() const;
+    //! Move the caret to the previous/next *drawing* in the selected column,
+    //! stepping over holds (they are the same drawing) and blanks.
+    Q_INVOKABLE bool selectPreviousDrawing();
+    Q_INVOKABLE bool selectNextDrawing();
+    //! Copy the selected drawing: new artwork page, new drawing in the same
+    //! column, exposed where the selection is. One undoable step. Returns the new
+    //! drawing number, or 0 with `lastError` set.
+    Q_INVOKABLE int copySelectedDrawing();
+    //! Give the selected drawing a new number. Refused for a number another
+    //! drawing in the column already uses.
+    Q_INVOKABLE bool renumberSelectedDrawing(int number);
+    //! The X-sheet position an artwork visit must come back to.
+    Q_INVOKABLE void rememberSheetPosition();
+    Q_INVOKABLE bool returnToRememberedPosition();
+    Q_INVOKABLE bool hasRememberedPosition() const { return m_hasRemembered; }
+
+    // --- thumbnails (docs 22 §3) -----------------------------------------
+    //! Installed by the shell: the artwork revision of a page, and where a
+    //! rendered preview should go. Both stay out of this class so it keeps
+    //! knowing nothing about the canvas controller or the image provider.
+    using ArtworkRevisionFn = std::function<std::uint64_t(std::uint32_t)>;
+    using ThumbnailSink =
+        std::function<void(const QString& key, int width, int height,
+                           const std::vector<std::uint8_t>& rgba)>;
+    void setArtworkRevisionFn(ArtworkRevisionFn fn) { m_revision = std::move(fn); }
+    void setThumbnailSink(ThumbnailSink sink) { m_sink = std::move(sink); }
+    const koma::canvas::ThumbnailCache& thumbnailCache() const { return m_thumbnails; }
+
     // --- playback --------------------------------------------------------
     Q_INVOKABLE void stepFrame(int delta);
     Q_INVOKABLE void setPlayRange(int first, int last);
@@ -125,6 +163,8 @@ signals:
     void selectionChanged();
     void playingChanged();
     void errorOccurred(const QString& message);
+    //! The view must scroll so `row` stays visible (drawing navigation).
+    void scrollToRow(int row);
 
     //! Forwarded by the Q_PROPERTY `lastError` notify.
     //! (Kept as one signal so QML gets both a property and an event.)
@@ -147,6 +187,19 @@ private:
     void onPlaybackTick();
     void refreshPlayRange();
 
+    //! The selected cell as a position, or `valid=false` when nothing is selected.
+    struct Spot {
+        bool valid = false;
+        int row = 0;
+        int level = 0;
+    };
+    Spot selectionSpot() const;
+    //! Shared by `selectPreviousDrawing`/`selectNextDrawing`.
+    bool selectAdjacentDrawing(int direction);
+    //! Re-queries everything and tells the view to reload: used after the document
+    //! structure changed under the engine (a copied drawing inserts a page).
+    void reloadEverything();
+
     koma::anim::SheetEngine m_engine;
     // Bound mode: the authoritative sheet lives in `m_document` at `m_pageId`,
     // and history lives in `m_history`. Both are null when standalone.
@@ -158,6 +211,17 @@ private:
     QTimer m_playTimer;
     QString m_lastError;
     QVariantMap m_geometryMap;
+    ArtworkRevisionFn m_revision;
+    ThumbnailSink m_sink;
+    //! Previews live here, keyed by page and revision, bounded by bytes. A scroll
+    //! re-uses them; it never re-renders a drawing that has not changed.
+    mutable koma::canvas::ThumbnailCache m_thumbnails;
+    bool m_hasRemembered = false;
+    int m_rememberRow = 0;
+    int m_rememberLevel = 0;
+    int m_rememberFrame = 0;
+    int m_rememberFirstRow = 0;
+    bool m_rememberPlaying = false;
 };
 
 }  // namespace koma::ui
