@@ -1,8 +1,8 @@
 # 21 — Shared document and workspace integration
 
-**Status:** implemented, measured and green. Evidence: CI run `48369530134` on
-this branch — every step succeeded, including the two new suites
-(`integration_test`, `workspace_test`). Host numbers only: no Android device has
+**Status:** implemented, measured and green. Evidence: CI run `48371990942` at
+commit `91eeb4a` on this branch — all 20 steps succeeded, including the two new
+suites (`integration_test`, `workspace_test`). Host numbers only: no Android device has
 run this, and the APK restriction is still in force.
 
 **What this phase was for:** the illustration canvas, the storyboard pages and
@@ -208,7 +208,7 @@ header knows both.
 | Gate | Status | Evidence |
 |---|---|---|
 | **G1** unified document | **pass** | `integration_test::testUnifiedDocument` (sheet owned by the page, validated with it, holds share one drawing, five cell states, deletion refused while linked); `koma_core` is Qt-free and links the sheet library *one way* |
-| **G2** storyboard workflow | **pass** | core `testStoryboardWorkflow` + runtime `storyboardTemplateImportAndPageManager` (import 1 image → 6 pages, 1 asset, 6 references, independent drawing, reorder/duplicate/delete, save/reopen compare) |
+| **G2** storyboard workflow | **pass** | core `testStoryboardWorkflow` + runtime `storyboardTemplateImportAndPageManager` (import 1 image → 6 pages, 1 asset, 6 references, independent drawing, reorder/duplicate/delete, save/reopen compare); deleting a page a sheet uses is refused on both paths, with no history entry left behind |
 | **G3** workspace integration | **pass** | runtime `workspacesShareOneDocument` (draw → Animate → cell → Storyboard → pages → Illustration, same page id, same ink) |
 | **G4** shared history | **pass** | core `testSharedHistory` (7 interleaved edits, 8 states, undo/redo walk both directions) + runtime undo of a cell from the sheet and of the whole stack from the canvas |
 | **G5** persistence | **pass** | representative project (6 template pages + vector + animation with holds) round-trips to an identical hash; malformed/invalid inputs refused (`testPersistenceAndRejection`) |
@@ -223,7 +223,7 @@ tablet is not the CI host, and nothing here should be read as if it were.
 
 ---
 
-## 8. Measurements (host, run `48369530134`)
+## 8. Measurements (host, run `48371990942`)
 
 From `integration_test` (Qt-free, `-O2` release build on the CI runner):
 
@@ -232,8 +232,8 @@ From `integration_test` (Qt-free, `-O2` release build on the CI runner):
 | Create 40-page board + 1 shared 640×480 asset | 0.02 ms |
 | Pixels retained for 40 pages with a stroke on each | 920 tiles, 14.38 MiB (asset stored once: 1.17 MiB) |
 | Page switch (lookup by id + hash of the page) | 0.0000 ms/page over 400 switches |
-| Save 40 pages | ~10.4 ms → 0.32 MiB |
-| Reopen 40 pages | ~10.0 ms |
+| Save 40 pages | 5.0 ms → 0.32 MiB |
+| Reopen 40 pages | 7.8 ms |
 | X-sheet edit (96-row, 3-column sheet) | 0.001 ms/edit |
 | X-sheet undo | 0.000 ms/undo |
 | X-sheet scroll window (24 rows × 3 columns, 400 steps) | 0.0007 ms per window, 28 800 cells queried, never the whole sheet |
