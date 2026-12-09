@@ -212,8 +212,8 @@ against the core objects: **110 checks, 0 failures**, in the seven groups
 `G1 exposure → artwork`, `G4 copy`, `G4 renumber`, `G4 copy/renumber survive
 save and reopen`, `G3 dirty state`, `G2 thumbnails`, `G6 workflow numbers`.
 
-**Runtime (CI, offscreen Qt).** All 20 steps of run **48402030955** succeeded on
-commit `a463763`, including `Workflow evidence (direct, verbose)`,
+**Runtime (CI, offscreen Qt).** All **21** steps of run **48402030955** succeeded
+on commit `a463763`, including `Workflow evidence (direct, verbose)`,
 `Qt-free core, bridge and QML runtime tests`,
 `Canvas input, vector and performance tests`,
 `Shared document and workspace integration test` and both benchmarks.
@@ -239,6 +239,10 @@ aggregate line for that run fell outside the annotation cap (§9.7), so the coun
 is reported here as *seven cases, exit 0*, not as a totals string.
 
 `workspace_test` — **`Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted`**.
+
+This report itself was committed as `c3953c05` (documentation and a CI comment
+only, no product code) and built and tested in run **48403434365**: 21/21 steps
+green.
 
 ## 11. What was deliberately not done
 
