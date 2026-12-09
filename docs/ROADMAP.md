@@ -54,7 +54,7 @@ are **not** done. No APK exists and none may be produced before the gates
 ## Canvas completion — landed
 
 The brief *Artist-Facing Drawing and Canvas Completion* is implemented and green in
-CI (run `48348781310`): stylus input at the document boundary, eight tools with a
+CI (runs `48348781310` and `48350646218`): stylus input at the document boundary, eight tools with a
 Brush Studio, vector strokes that display, edit and survive save/reopen, latency
 and processing time recorded apart, and the canvas measured rather than rewritten.
 The record, the numbers and the list of what still needs the tablet are in docs

@@ -2,7 +2,8 @@
 
 Status: implemented, tested in CI, **not** tested on the target hardware.
 Owner: canvas foundation (docs `18`, `19`).
-Evidence: CI run `48348781310` (commit `af95895`) — every step green, including all
+Evidence: CI run `48348781310` (commit `af95895`) and re-measured at `11c42a7`
+(run `48350646218`) — every step green, including all
 four canvas test binaries, the QML lint, the application smoke run and both
 benchmarks. Host numbers are labelled as host numbers.
 
@@ -271,7 +272,12 @@ measurement in this work justifies paying for that risk. The number that would
 justify it is a paint cost that does not fit in a frame budget on the *device*;
 that number does not exist yet.
 
----
+Re-measured on a second run of the same code (`48350646218`): paint mean 0.707 ms
+(was 0.742), worst stroke 1.130 ms (1.256), worst frame 1.565 ms (1.646), cache
+3922 KiB in 475 tiles with 0 evictions, pan 0.164 ms/frame with 0 tiles rebuilt
+over 212 511 cache hits. Two runs landing inside ±15 % is the frame-consistency
+evidence this host can give; a device that misses its budget needs the tablet, not
+a third host run.
 
 ## 7. Product integration (P6) — what is shared and what is not
 
