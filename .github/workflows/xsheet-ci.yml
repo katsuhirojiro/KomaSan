@@ -101,6 +101,11 @@ jobs:
           if [ $rc -ne 0 ]; then
             grep -E "error:|Error [0-9]" /tmp/build.log | head -25 | sed 's/^/::error::/'
             grep -A4 -E "error:" /tmp/build.log | head -60 | sed 's/^/::notice::/'
+            # A link failure says only "ld returned 1"; the undefined symbol and
+            # the target that wanted it are a few lines above, and without them a
+            # build failure is a guessing game.
+            grep -B6 -A3 -E "undefined reference|multiple definition" /tmp/build.log \
+              | head -40 | cut -c1-220 | sed 's/^/::error::  link: /'
           fi
           exit $rc
 
