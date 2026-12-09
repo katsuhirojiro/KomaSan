@@ -280,8 +280,10 @@ void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
     QCOMPARE(opened.value(QStringLiteral("pageId")).toInt(), artworkPage);
     QVERIFY(rig.bridge.returnToSheet());
 
-    // Blank: nothing to open, and nothing moves.
-    rig.sheet.selectCell(5, 0);
+    // Blank: nothing to open, and nothing moves. The rows have to exist for a cell
+    // to be selectable, so four blank rows are inserted first.
+    QVERIFY(rig.sheet.insertFrames(0, 2, 4));
+    rig.sheet.selectCell(3, 0);
     pump(20);
     QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
              QStringLiteral("blank"));
@@ -299,8 +301,8 @@ void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
     entry.id = undrawn;
     entry.number = koma::anim::DrawingNumber{42, {}};
     sheetPage->scene->levelAt(0)->addDrawing(entry);
-    QVERIFY(rig.sheet.setCell(6, 0, 42));
-    rig.sheet.selectCell(6, 0);
+    QVERIFY(rig.sheet.setCell(4, 0, 42));
+    rig.sheet.selectCell(4, 0);
     pump(20);
     QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
              QStringLiteral("undrawn"));
@@ -313,9 +315,9 @@ void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
     // reported, refused, and can be repaired: the document is never corrupted.
     sheetPage = rig.canvas.document().pageById(std::uint32_t(sheetPageId));
     koma::anim::Level* level = sheetPage->scene->levelAt(0);
-    const Exposure original = level->cell(7);
-    level->sheet[7] = Exposure::ref(0, 999u);
-    rig.sheet.selectCell(7, 0);
+    const Exposure original = level->cell(5);
+    level->sheet[5] = Exposure::ref(0, 999u);
+    rig.sheet.selectCell(5, 0);
     pump(20);
     QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
              QStringLiteral("missing"));
@@ -323,7 +325,7 @@ void WorkflowTest::refusesBlankHeldMissingAndUndrawn() {
     QCOMPARE(opened.value(QStringLiteral("ok")).toBool(), false);
     QCOMPARE(rig.canvas.pageId(), sheetPageId);
     // Repair: put the cell back, and the document validates again.
-    level->sheet[7] = original;
+    level->sheet[5] = original;
     rig.sheet.selectCell(0, 0);
     pump(20);
     std::string problem;

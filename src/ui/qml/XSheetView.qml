@@ -416,7 +416,29 @@ FocusScope {
                         ctx.fillStyle = cell.visual === 1 ? "#e8e4d8" : "#8f8b80"
                         ctx.font = (cell.visual === 1 ? "bold " : "") + "13px sans-serif"
                         ctx.textBaseline = "middle"
-                        ctx.fillText(cell.number, cx + 8, cy + root.rowHeight / 2)
+                        // The preview takes the left of the cell, so the number
+                        // starts after it and the two never overlap (docs 22 §3).
+                        let numberX = cx + 8
+                        if (cell.thumb)
+                            numberX = cx + root.thumbGutter + 4
+                        ctx.fillText(cell.number, numberX, cy + root.rowHeight / 2)
+
+                        // A hold marker: this row continues the drawing above it.
+                        if (cell.state === "held") {
+                            ctx.strokeStyle = "#6f6a5a"
+                            ctx.beginPath()
+                            ctx.moveTo(cx + 6, cy + root.rowHeight / 2)
+                            ctx.lineTo(cx + 10, cy + root.rowHeight / 2)
+                            ctx.stroke()
+                        }
+                        // Registered but never drawn: an outline, never a picture.
+                        if (cell.state === "undrawn") {
+                            ctx.strokeStyle = "#7a6a3a"
+                            ctx.setLineDash([2, 2])
+                            ctx.strokeRect(cx + 4.5, cy + 3.5, root.thumbWidth - 1,
+                                           root.rowHeight - 7)
+                            ctx.setLineDash([])
+                        }
 
                         if (cell.runLength > 1 && cell.visual === 1) {
                             // Hold bracket on the right edge of the first frame.

@@ -436,6 +436,35 @@ Rectangle {
             }
         }
 
+        // --- the drawing that is open, and the way back (docs 22 §2) ------
+        Rectangle {
+            objectName: "artworkBanner"
+            Layout.fillWidth: true
+            height: root.bridge && root.bridge.showingArtwork ? 34 : 0
+            visible: height > 0
+            color: "#1d2634"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 8
+                Label {
+                    objectName: "openedDrawingLabel"
+                    color: "#bcd2ee"
+                    text: root.bridge ? root.bridge.openedDrawingLabel : ""
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
+                Button {
+                    objectName: "returnToSheetButton"
+                    id: returnToSheetButton
+                    text: qsTr("◂ Back to X-sheet")
+                    onClicked: if (root.bridge) root.bridge.returnToSheet()
+                }
+            }
+        }
+
         // --- page bar ----------------------------------------------------
         Rectangle {
             objectName: "pageBar"

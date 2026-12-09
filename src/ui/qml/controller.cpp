@@ -391,9 +391,10 @@ QVariantList SheetController::cells(int firstRow, int rowCount_, int firstLevel,
                                      kMaxThumbHeight);
                 if (preview != nullptr) {
                     const QString key = QStringLiteral("%1/%2").arg(artwork).arg(revision);
-                    if (m_sink)
-                        m_sink(QStringLiteral("image://koma-thumb/") + key, preview->width,
-                               preview->height, preview->rgba);
+                    // The sink is keyed by the provider's *id* — the part after
+                    // `image://koma-thumb/` — so the URL below and the published
+                    // image cannot drift apart.
+                    if (m_sink) m_sink(key, preview->width, preview->height, preview->rgba);
                     map.insert(QStringLiteral("thumb"),
                                QStringLiteral("image://koma-thumb/") + key);
                 }
