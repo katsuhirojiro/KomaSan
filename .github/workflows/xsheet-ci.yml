@@ -269,6 +269,33 @@ jobs:
           done
           exit 0
 
+      # The two suites this directive is judged by, in a step of their own: the
+      # annotation budget is per step, and in the loop above their lines were the
+      # last ones and got dropped. What is printed here is the runtime evidence:
+      # which cases ran, the numbers each one verified, and the totals.
+      - name: Workflow evidence (direct, verbose)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          for test in workspace_test workflow_ui_test; do
+            log="/tmp/${test}-evidence.log"
+            timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
+            rc=$?
+            echo "::notice::${test} exit ${rc}"
+            grep -E "^(PASS   :|FAIL!|Totals)|^QINFO  : .*workflow:" "$log" \
+              | cut -c1-190 | sed 's/^/::notice::  /' | head -14
+            if [ $rc -ne 0 ]; then
+              echo "::error::${test} failed"
+              grep -E -A3 "FAIL!|QFATAL|Received signal" "$log" | cut -c1-190 \
+                | sed 's/^/::error::  /' | head -30
+            fi
+          done
+          exit 0
+
       # Shared document and workspace integration (docs 21): the gate checks and
       # the core measurements (page switching, multipage save/reopen, X-sheet
       # edits, history budget). Direct so its numbers survive ctest's log.
