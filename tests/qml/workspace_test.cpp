@@ -27,6 +27,7 @@
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QVariant>
 #include <QtTest>
@@ -78,14 +79,16 @@ QPoint windowPointFor(QQuickView& view, CanvasController& controller, qreal canv
 }
 
 void dragStroke(QQuickView& view, QPoint from, QPoint to, int steps = 8) {
-    QTest::mousePress(view.window(), Qt::LeftButton, Qt::NoModifier, from);
+    // A QQuickView *is* the window, so the events go to it directly.
+    auto* window = static_cast<QQuickWindow*>(&view);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
     pump(16);
     for (int i = 1; i <= steps; ++i) {
         const QPoint at = from + (to - from) * i / steps;
-        QTest::mouseMove(view.window(), at);
+        QTest::mouseMove(window, at);
         pump(8);
     }
-    QTest::mouseRelease(view.window(), Qt::LeftButton, Qt::NoModifier, to);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
     pump(80);
 }
 
