@@ -752,6 +752,206 @@ void SheetController::stepFrame(int delta) {
     setFrame(m_playback.frame + delta);
 }
 
+// --- animation → artwork ------------------------------------------------
+
+SheetController::Spot SheetController::selectionSpot() const {
+    Spot spot;
+    if (!m_document || m_pageId == 0) return spot;
+    const anim::SelectionState& selection = m_engine.selection();
+    if (selection.empty()) return spot;
+    const anim::CellRange range = selection.range();
+    spot.valid = true;
+    spot.row = range.from.row;
+    spot.level = range.from.level;
+    return spot;
+}
+
+QVariantMap SheetController::selectedDrawing() const {
+    QVariantMap map;
+    map.insert(QStringLiteral("valid"), false);
+    map.insert(QStringLiteral("state"), QStringLiteral("unbound"));
+    map.insert(QStringLiteral("label"), QString());
+
+    const koma::doc::Page* page =
+        (m_document && m_pageId != 0) ? m_document->pageById(m_pageId) : nullptr;
+    if (page == nullptr || !page->scene) return map;
+    const Spot spot = selectionSpot();
+    if (!spot.valid) return map;
+    const anim::Level* level = page->scene->levelAt(spot.level);
+    if (level == nullptr) return map;
+
+    map.insert(QStringLiteral("valid"), true);
+    map.insert(QStringLiteral("row"), spot.row);
+    map.insert(QStringLiteral("level"), spot.level);
+    map.insert(QStringLiteral("state"), QStringLiteral("blank"));
+    map.insert(QStringLiteral("artworkPage"), 0u);
+    map.insert(QStringLiteral("number"), QString());
+
+    const anim::Exposure exposure = level->cell(spot.row);
+    if (exposure.empty()) return map;  // blank: no drawing, and that is the answer
+
+    const DrawingId drawing = exposure.drawingId();
+    map.insert(QStringLiteral("drawing"), static_cast<uint>(drawing));
+    const anim::Drawing* entry = level->findDrawing(drawing);
+    if (entry == nullptr) {
+        map.insert(QStringLiteral("state"), QStringLiteral("missing"));
+        map.insert(QStringLiteral("label"),
+                   tr("Missing drawing %1").arg(static_cast<uint>(drawing)));
+        return map;
+    }
+    const std::uint32_t artwork = page->artworkPageFor(drawing);
+    map.insert(QStringLiteral("artworkPage"), artwork);
+    const QString number = QString::fromStdString(entry->number.str());
+    map.insert(QStringLiteral("number"), number);
+    // A held frame is the same drawing as the row above it: same artwork, and the
+    // caller is told so rather than being handed a different page.
+    const anim::Exposure above = level->cell(spot.row - 1);
+    const bool held = spot.row > 0 && !above.empty() && above.drawingId() == drawing;
+    if (artwork == 0) {
+        map.insert(QStringLiteral("state"), QStringLiteral("undrawn"));
+        map.insert(QStringLiteral("label"), tr("Drawing %1 has no artwork yet").arg(number));
+    } else {
+        map.insert(QStringLiteral("state"),
+                   held ? QStringLiteral("held") : QStringLiteral("drawn"));
+        map.insert(QStringLiteral("label"), tr("Drawing %1").arg(number));
+    }
+    return map;
+}
+
+void SheetController::rememberSheetPosition() {
+    const Spot spot = selectionSpot();
+    if (!spot.valid) {
+        m_hasRemembered = false;
+        return;
+    }
+    m_hasRemembered = true;
+    m_rememberRow = spot.row;
+    m_rememberLevel = spot.level;
+    m_rememberFrame = m_playback.frame;
+    m_rememberPlaying = playing();
+    const QVariant firstRow = m_geometryMap.value(QStringLiteral("firstRow"));
+    m_rememberFirstRow = firstRow.isValid() ? firstRow.toInt() : 0;
+}
+
+bool SheetController::returnToRememberedPosition() {
+    if (!m_hasRemembered) return false;
+    const int rows = std::max(1, rowCount());
+    const int levels = std::max(1, levelCount());
+    // Frame first: `setFrame` moves the caret's active row, and the selection must
+    // be the one that was remembered when the artist left the sheet.
+    setFrame(std::clamp(m_rememberFrame, 0, std::max(0, rows - 1)));
+    m_engine.selection().begin(CellPos{std::clamp(m_rememberRow, 0, rows - 1),
+                                       std::clamp(m_rememberLevel, 0, levels - 1)});
+    emit selectionChanged();
+    emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
+                             {QStringLiteral("lastRow"), rows - 1},
+                             {QStringLiteral("needsFullReload"), true}});
+    emit scrollToRow(std::max(0, m_rememberFirstRow));
+    if (m_rememberPlaying && !playing()) togglePlayback();
+    return true;
+}
+
+bool SheetController::selectPreviousDrawing() { return selectAdjacentDrawing(-1); }
+
+bool SheetController::selectNextDrawing() { return selectAdjacentDrawing(1); }
+
+bool SheetController::selectAdjacentDrawing(int direction) {
+    const koma::doc::Page* page =
+        (m_document && m_pageId != 0) ? m_document->pageById(m_pageId) : nullptr;
+    if (page == nullptr || !page->scene) return false;
+    const Spot spot = selectionSpot();
+    if (!spot.valid) return false;
+    const anim::Level* level = page->scene->levelAt(spot.level);
+    if (level == nullptr) return false;
+
+    const DrawingId current = level->cell(spot.row).drawingId();
+    int row = spot.row + direction;
+    while (row >= 0 && row < level->rowCount()) {
+        const DrawingId drawing = level->cell(row).drawingId();
+        // Skip blanks (no drawing) and the current drawing's own held frames: a
+        // hold is not another drawing.
+        if (drawing != 0 && drawing != current) {
+            m_engine.selection().begin(CellPos{row, spot.level});
+            if (row != m_playback.frame) setFrame(row);
+            emit selectionChanged();
+            emit changed(QVariantMap{{QStringLiteral("firstRow"), std::min(spot.row, row)},
+                                     {QStringLiteral("lastRow"), std::max(spot.row, row)},
+                                     {QStringLiteral("needsFullReload"), false}});
+            emit scrollToRow(row);
+            return true;
+        }
+        row += direction;
+    }
+    return false;
+}
+
+int SheetController::copySelectedDrawing() {
+    if (!m_document || !m_history || m_pageId == 0) return 0;
+    const int pageIndex = m_document->pageIndexById(m_pageId);
+    const Spot spot = selectionSpot();
+    if (pageIndex < 0 || !spot.valid) {
+        reportError(tr("Select a cell that exposes a drawing to copy"));
+        return 0;
+    }
+    const koma::doc::Page* page = m_document->pageAt(pageIndex);
+    const DrawingId copied = koma::doc::ops::copyDrawing(*m_document, *m_history, pageIndex,
+                                                         spot.row, spot.level, page->width,
+                                                         page->height);
+    if (copied == 0) {
+        reportError(tr("That cell exposes no drawing to copy"));
+        return 0;
+    }
+    // The copy inserted a page, so the engine's scene pointer may have moved.
+    reloadEverything();
+    const koma::doc::Page* sheetPage = m_document->pageById(m_pageId);
+    const anim::Level* level = sheetPage && sheetPage->scene ? sheetPage->scene->levelAt(spot.level)
+                                                             : nullptr;
+    const anim::Drawing* entry = level ? level->findDrawing(copied) : nullptr;
+    return entry ? entry->number.value : 0;
+}
+
+bool SheetController::renumberSelectedDrawing(int number) {
+    if (!m_document || !m_history || m_pageId == 0) return false;
+    const int pageIndex = m_document->pageIndexById(m_pageId);
+    const Spot spot = selectionSpot();
+    if (pageIndex < 0 || !spot.valid) {
+        reportError(tr("Select a drawing to renumber"));
+        return false;
+    }
+    if (number <= 0) {
+        reportError(tr("A drawing number is a positive whole number"));
+        return false;
+    }
+    const koma::doc::Page* page = m_document->pageAt(pageIndex);
+    const anim::Level* level = page && page->scene ? page->scene->levelAt(spot.level) : nullptr;
+    if (level == nullptr) return false;
+    const DrawingId drawing = level->cell(spot.row).drawingId();
+    if (drawing == 0) {
+        reportError(tr("That cell exposes no drawing"));
+        return false;
+    }
+    const anim::DrawingNumber wanted{number, {}};
+    if (!koma::doc::ops::drawingNumberAvailable(*level, drawing, wanted)) {
+        reportError(tr("Drawing %1 already exists in this column").arg(number));
+        return false;
+    }
+    if (!koma::doc::ops::renumberDrawing(*m_document, *m_history, pageIndex, spot.level, drawing,
+                                         wanted)) {
+        reportError(tr("The drawing could not be renumbered"));
+        return false;
+    }
+    reloadEverything();
+    return true;
+}
+
+void SheetController::reloadEverything() {
+    resync();
+    emit documentChanged();
+    emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
+                             {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
+                             {QStringLiteral("needsFullReload"), true}});
+}
+
 void SheetController::togglePlayback() {
     if (m_playTimer.isActive()) {
         stopPlayback();
