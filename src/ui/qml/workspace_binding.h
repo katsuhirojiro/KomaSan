@@ -31,11 +31,14 @@ inline void followCanvasPage(SheetController& sheet, CanvasController& canvas) {
     const auto bind = [&sheet, &canvas]() {
         koma::doc::Page* page = canvas.activePage();
         if (!page) return;
-        if (sheet.bound() && sheet.boundPageId() == page->id) return;
         if (!page->scene) {
             sheet.detach();
             return;
         }
+        // Re-attach on *every* change, not only when the page id changes: adding
+        // a drawing appends a page to the document's page list, which can move the
+        // scene in memory. `attach` re-binds without disturbing the frame or the
+        // selection when it is the same page (docs 21 §3).
         sheet.attach(&canvas.document(), &canvas.history(), page->id, /*createIfMissing=*/false);
     };
     QObject::connect(&canvas, &CanvasController::documentChanged, &sheet, bind);

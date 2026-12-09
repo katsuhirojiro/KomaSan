@@ -96,13 +96,26 @@ bool SheetController::attach(koma::doc::Document* document, koma::doc::History* 
         if (!page || !page->scene) return false;
     }
 
+    // Same page id means the same editing session, even if the scene moved in
+    // memory (a drawing was added, a page was inserted before it).
+    const bool samePage = bound() && m_pageId == pageId;
     m_document = document;
     m_history = history;
     m_pageId = pageId;
     // The engine edits the document's scene; it keeps no undo stack of its own,
     // because the document's history is the one the artist sees.
-    m_engine.bindScene(&*page->scene);
+    //
+    // Re-binding is deliberately *not* the same as re-opening: adding a drawing
+    // appends a page, which can move the scene in memory, and a rebind on every
+    // document change keeps that pointer honest without resetting the frame or
+    // the selection out from under the artist.
+    m_engine.rebindScene(&*page->scene);
     m_engine.setUndoTracking(false);
+    if (samePage) {
+        m_lastError.clear();
+        emit documentChanged();
+        return true;
+    }
     m_clipboard = koma::anim::CellClipboard{};
     m_playback.frame = 0;
     m_playback.rangeStart = 0;

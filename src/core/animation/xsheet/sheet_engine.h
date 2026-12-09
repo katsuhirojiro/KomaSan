@@ -37,6 +37,11 @@ public:
     //! there is one authoritative sheet, not a copy synced by hand. Passing
     //! nullptr returns the engine to the scene it owns.
     void bindScene(Scene* scene);
+    //! Re-point at the same logical scene without resetting selection, playback
+    //! or the frame: appending a page to a document can move the scene in memory,
+    //! and an editing session must survive that.
+    void rebindScene(Scene* scene) { m_scene = scene ? scene : &m_owned; }
+    const Scene* rawScene() const { return m_scene; }
     bool bound() const { return m_scene != &m_owned; }
 
     //! When false, edits mutate the scene but are not pushed onto the engine's

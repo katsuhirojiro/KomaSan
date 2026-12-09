@@ -194,7 +194,8 @@ void WorkspaceTest::workspacesShareOneDocument() {
     // A drawing, then a cell that exposes it.
     const int drawingNumber = rig.canvas.newDrawingOnSheet(0);
     QVERIFY2(drawingNumber > 0, "newDrawingOnSheet must create artwork and register it");
-    QVERIFY(rig.sheet.setCell(0, 0, drawingNumber));
+    QVERIFY2(rig.sheet.setCell(0, 0, drawingNumber),
+             qPrintable(QStringLiteral("setCell refused: %1").arg(rig.sheet.lastError())));
     const Page* sheetPage = rig.canvas.document().pageById(pageId);
     QVERIFY(sheetPage && sheetPage->scene);
     QVERIFY(!sheetPage->scene->levels.front().cell(0).empty());
@@ -298,7 +299,11 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
         QCOMPARE(static_cast<int>(templateLayer->raster.tileCount()), 0);  // no copied pixels
     }
 
-    // --- Draw independently on two pages, with the pointer.
+    // --- Draw independently on two pages, with the pointer. Drawing happens in
+    // the Illustration workspace, where the canvas is on screen: the same page
+    // objects the manager lists.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
+    QCOMPARE(root->property("workspace").toInt(), 0);
     const QPoint a0 = windowPointFor(rig.window(), rig.canvas, 200, 200);
     const QPoint a1 = windowPointFor(rig.window(), rig.canvas, 600, 400);
     dragStroke(rig.window(), a0, a1);
@@ -319,8 +324,9 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
              0);
 
     // --- Reorder, duplicate and delete through the manager.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
     rig.canvas.selectPage(0);
-    pump(40);
+    pump(60);
     QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDownButton")));
     QCOMPARE(rig.canvas.pageIndex(), 1);
     QCOMPARE(rig.canvas.activePage()->layers.front().raster.contentHash(), page0Ink);
@@ -339,6 +345,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
 
     // --- Save, reopen, compare: pages, artwork, the one asset and its links.
     const QString projectPath = dir.filePath(QStringLiteral("board.koma"));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
     QVERIFY2(rig.canvas.save(projectPath), qPrintable(rig.canvas.lastError()));
     CanvasController reopened;
     QVERIFY2(reopened.load(projectPath), qPrintable(reopened.lastError()));
