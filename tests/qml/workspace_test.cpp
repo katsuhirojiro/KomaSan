@@ -245,11 +245,17 @@ void WorkspaceTest::workspacesShareOneDocument() {
     // The X-sheet is still there, on the same page of the same document.
     QVERIFY(rig.canvas.document().pageById(pageId)->scene.has_value());
 
-    // Back to Illustration: the same artwork, still on the same page.
+    // Back to Illustration: the same artwork, still on the same page. The page
+    // the manager was left on may differ (add selects the new page, delete takes
+    // it away again), so the claim is about the *page*, by id, not about a cursor.
     QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
     QCOMPARE(root->property("workspace").toInt(), 0);
+    const Page* original = rig.canvas.document().pageById(pageId);
+    QVERIFY(original != nullptr);
+    QVERIFY(original->layers.front().raster.contentHash() == inkHash);
+    rig.canvas.selectPage(0);
+    pump(40);
     QCOMPARE(rig.canvas.activePage()->id, pageId);
-    QVERIFY(rig.canvas.activePage()->layers.front().raster.contentHash() == inkHash);
     QCOMPARE(rig.canvas.pageCount(), pagesBefore);
 }
 
