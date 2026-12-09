@@ -489,7 +489,10 @@ void CanvasTest::redoAndLongSequence() {
                 QVERIFY(controller.addRasterLayer());
                 break;
             case 1:
-                QVERIFY(controller.beginStroke(40.0 + i * 12.0, 60.0, 1.0));
+                QVERIFY2(controller.beginStroke(40.0 + i * 12.0, 60.0, 1.0),
+                         qPrintable(QStringLiteral("step %1: stroke refused: %2")
+                                        .arg(i)
+                                        .arg(controller.lastError())));
                 for (int step = 1; step <= 16; ++step) {
                     QVERIFY(controller.continueStroke(40.0 + i * 12.0 + step * 3.0,
                                                       60.0 + step * 1.5, 1.0));

@@ -956,7 +956,9 @@ bool CanvasController::handlePointer(const PointerState& state) {
         if (!repaint.isEmpty()) emit canvasDirty(repaint);
     }
     if (historyPushed) emit historyChanged();
-    if (refused) emit errorOccurred(refusal);
+    // Through reportError, so `lastError` and the error signal cannot disagree:
+    // a refusal a person cannot see is indistinguishable from a broken tool.
+    if (refused) reportError(refusal);
     (void)resultingMode;
     return ok;
 }
@@ -1154,7 +1156,7 @@ bool CanvasController::selectVectorAt(qreal x, qreal y) {
     if (!layer) {
         m_refusal = tr("Selection needs a vector layer");
         lock.unlock();
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     bool changed = false;
@@ -1323,7 +1325,7 @@ bool CanvasController::eraseVectorAt(qreal x, qreal y) {
     if (!layer) {
         m_refusal = tr("Vector erasure needs a vector layer");
         lock.unlock();
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     const koma::geom::Vec2 canvas =
@@ -1339,7 +1341,7 @@ bool CanvasController::eraseVectorAt(qreal x, qreal y) {
     if (found == 0) {
         m_refusal = tr("No vector stroke under the eraser");
         lock.unlock();
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     const bool ok = eraseStrokeAt(found);
@@ -1417,7 +1419,7 @@ bool CanvasController::nudgeSelectedVector(qreal dx, qreal dy) {
     if (!layer || !page || !m_hasSelection) {
         m_refusal = tr("Select a vector stroke first");
         lock.unlock();
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     const koma::doc::VectorStroke* before =
@@ -1452,7 +1454,7 @@ bool CanvasController::scaleSelectedVectorBy(qreal factor) {
     if (factor <= 0.0) {
         m_refusal = tr("The scale factor must be positive");
         lock.unlock();
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     const bool ok = transformSelected(TransformOp::Scale, static_cast<float>(factor));
@@ -1463,7 +1465,7 @@ bool CanvasController::scaleSelectedVectorBy(qreal factor) {
     m_overlayThisUpdate = false;
     lock.unlock();
     if (!ok) {
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     if (pushed) emit historyChanged();
@@ -1483,7 +1485,7 @@ bool CanvasController::rotateSelectedVectorBy(qreal degrees) {
     m_overlayThisUpdate = false;
     lock.unlock();
     if (!ok) {
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     if (pushed) emit historyChanged();
@@ -1498,7 +1500,7 @@ bool CanvasController::deleteSelectedVector() {
     if (!m_hasSelection) {
         m_refusal = tr("Select a vector stroke first");
         lock.unlock();
-        emit errorOccurred(m_refusal);
+        reportError(m_refusal);
         return false;
     }
     const bool ok = eraseStrokeAt(m_selectedStroke);
