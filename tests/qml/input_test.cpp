@@ -4,7 +4,7 @@
 //
 // These are interface tests, not unit tests: they load the real
 // IllustrationWindow.qml, drive the real CanvasInputArea with real Qt events -
-// QTabletEvent for a stylus, QTest::touchEvent for a finger, mouse events for a
+// QTabletEvent for a stylus, a hand-built QTouchEvent for a finger, mouse events for a
 // mouse - and then look at the document and at the window.
 //
 // What they can and cannot prove is worth stating, because the brief asks for
@@ -30,7 +30,6 @@
 #include <QQuickView>
 #include <QTabletEvent>
 #include <QtTest>
-#include <QtTest/qtesttouch.h>
 #include <qqml.h>
 
 using koma::ui::CanvasController;
@@ -154,6 +153,19 @@ private:
             pump(80);
         }
 
+        //! A touch event built by hand and sent to the window. `QTest::touchEvent`
+        //! is the obvious tool and the wrong one here: whether its queued sequence
+        //! reaches a QQuickItem depends on the delivery agent's targeting, which in
+        //! an offscreen window this test cannot observe or rely on. Sending the
+        //! event the window would receive is both deterministic and closer to what
+        //! the input item actually handles.
+        void touch(QEvent::Type type, QPoint at, QEventPoint::State state) {
+            const QPointF scene(at);
+            QEventPoint point(0, state, scene, scene);
+            QTouchEvent event(type, touchDevice(), Qt::NoModifier, {point});
+            QCoreApplication::sendEvent(static_cast<QQuickWindow*>(&view), &event);
+        }
+
         void mouseStroke(QPoint from, QPoint to, int steps = 8) {
             QTest::mousePress(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, from);
             for (int i = 1; i <= steps; ++i) {
@@ -232,21 +244,15 @@ void InputTest::fingerDrawsAndIsReportedAsAFinger() {
     const QPoint centre = f.centre();
     const int inkBefore = documentInk(f.controller);
 
-    QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
-        .press(0, centre)
-        .commit();
+    f.touch(QEvent::TouchBegin, centre, QEventPoint::Pressed);
     pump(10);
     qInfo("touch press: %d touch events, %d delivered, kind %s", f.input->touchEvents(),
           f.input->samplesDelivered(), qPrintable(f.input->lastPointerKind()));
     for (int i = 1; i <= 6; ++i) {
-        QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
-            .move(0, centre + QPoint(i * 12, i * 3))
-            .commit();
+        f.touch(QEvent::TouchUpdate, centre + QPoint(i * 12, i * 3), QEventPoint::Updated);
         pump(4);
     }
-    QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
-        .release(0, centre + QPoint(72, 18))
-        .commit();
+    f.touch(QEvent::TouchEnd, centre + QPoint(72, 18), QEventPoint::Released);
     pump(80);
 
     QCOMPARE(f.controller.pointerKind(), QStringLiteral("Finger"));
@@ -266,9 +272,7 @@ void InputTest::palmAndEmulatedMouseAreRefusedWhileTheStylusIsNear() {
     QVERIFY(f.input->stylusInProximity());
 
     // The heel of the hand lands while the pen is down: refused and counted.
-    QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
-        .press(0, centre + QPoint(120, 60))
-        .commit();
+    f.touch(QEvent::TouchBegin, centre + QPoint(120, 60), QEventPoint::Pressed);
     pump(20);
     qInfo("palm: %d rejections, %d finger samples, %d touch events",
           f.input->palmRejections(), f.controller.fingerSamples(), f.input->touchEvents());

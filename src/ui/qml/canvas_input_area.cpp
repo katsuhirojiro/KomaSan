@@ -183,7 +183,9 @@ bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
             auto* touch = static_cast<QTouchEvent*>(event);
             const QList<QEventPoint> points = touch->points();
             if (points.isEmpty()) return false;
-            const QPointF local = mapFromScene(points.first().position());
+            // Scene position, not position(): a point built for a window-level
+            // event carries the scene position, and that is the one that maps.
+            const QPointF local = mapFromScene(points.first().scenePosition());
             const bool inside = QRectF(0.0, 0.0, width(), height()).contains(local);
             // A finger that starts on the canvas belongs to the canvas; a finger
             // that starts on the layer panel belongs to the panel, which is why
@@ -352,7 +354,7 @@ void CanvasInputArea::touchEvent(QTouchEvent* event) {
     // touch delivery - if one happens first - still works and is not dropped.
     const QList<QEventPoint> points = event->points();
     const QPointF local =
-        points.isEmpty() ? QPointF() : mapFromScene(points.first().position());
+        points.isEmpty() ? QPointF() : mapFromScene(points.first().scenePosition());
     if (handleTouch(event, local)) {
         event->accept();
         return;
