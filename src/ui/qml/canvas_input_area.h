@@ -105,6 +105,9 @@ private:
     void cancelInput();
     bool stylusBlocking() const;
     bool handleTablet(QTabletEvent* event);
+    //! One touch event, already mapped into item coordinates. Returns true when it
+    //! belonged to the canvas.
+    bool handleTouch(QTouchEvent* event, const QPointF& local);
 
     CanvasController* m_controller = nullptr;
     QElapsedTimer m_clock;

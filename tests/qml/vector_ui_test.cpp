@@ -266,16 +266,26 @@ void VectorUiTest::selectionMoveScaleRotateAreUndoable() {
     QVERIFY(f.controller.undo());
     pump(20);
 
-    // Everything above was one entry each: undo to the start and count.
+    // Everything above was one entry each. Counted directly rather than by undoing
+    // to the start: the scale and the rotation were undone in place, so they are on
+    // the redo stack and a forward-only walk would not see them.
     int steps = 0;
     while (f.controller.canUndo()) {
         QVERIFY(f.controller.undo());
         ++steps;
         if (steps > 40) break;
     }
-    qInfo("vector history: %d steps after a stroke, a move, a scale and a rotation",
-          steps);
-    QVERIFY(steps >= 4);
+    int redoable = 0;
+    while (f.controller.canRedo()) {
+        QVERIFY(f.controller.redo());
+        ++redoable;
+    }
+    qInfo("vector history: %d undoable + %d redoable steps for a layer, a stroke, a "
+          "move, a scale and a rotation",
+          steps, redoable);
+    // layer + stroke + move were still undoable; scale and rotate were already undone.
+    QCOMPARE(steps, 3);
+    QCOMPARE(redoable, steps + 2);
 }
 
 void VectorUiTest::vectorEraserRemovesTheStrokeUnderThePointer() {

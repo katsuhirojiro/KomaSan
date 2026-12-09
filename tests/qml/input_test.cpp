@@ -236,6 +236,8 @@ void InputTest::fingerDrawsAndIsReportedAsAFinger() {
         .press(0, centre)
         .commit();
     pump(10);
+    qInfo("touch press: %d touch events, %d delivered, kind %s", f.input->touchEvents(),
+          f.input->samplesDelivered(), qPrintable(f.input->lastPointerKind()));
     for (int i = 1; i <= 6; ++i) {
         QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
             .move(0, centre + QPoint(i * 12, i * 3))
@@ -268,6 +270,8 @@ void InputTest::palmAndEmulatedMouseAreRefusedWhileTheStylusIsNear() {
         .press(0, centre + QPoint(120, 60))
         .commit();
     pump(20);
+    qInfo("palm: %d rejections, %d finger samples, %d touch events",
+          f.input->palmRejections(), f.controller.fingerSamples(), f.input->touchEvents());
     QCOMPARE(f.input->palmRejections(), 1);
     QCOMPARE(f.controller.fingerSamples(), 0);
 

@@ -176,6 +176,25 @@ bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
             }
             return false;
         }
+        case QEvent::TouchBegin:
+        case QEvent::TouchUpdate:
+        case QEvent::TouchEnd:
+        case QEvent::TouchCancel: {
+            auto* touch = static_cast<QTouchEvent*>(event);
+            const QList<QEventPoint> points = touch->points();
+            if (points.isEmpty()) return false;
+            const QPointF local = mapFromScene(points.first().position());
+            const bool inside = QRectF(0.0, 0.0, width(), height()).contains(local);
+            // A finger that starts on the canvas belongs to the canvas; a finger
+            // that starts on the layer panel belongs to the panel, which is why
+            // this filter consumes only what is inside the drawing area.
+            if (!inside && !m_touchActive) return false;
+            if (handleTouch(touch, local)) {
+                event->accept();
+                return true;
+            }
+            return false;
+        }
         case QEvent::TabletEnterProximity:
             m_stylusInProximity = true;
             emit sampleReceived();
@@ -263,12 +282,10 @@ void CanvasInputArea::mouseUngrabEvent() {
 
 // --- touch ----------------------------------------------------------------
 
-void CanvasInputArea::touchEvent(QTouchEvent* event) {
-    if (!m_controller) {
-        QQuickItem::touchEvent(event);
-        return;
-    }
+bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
+    if (!m_controller) return false;
     const QList<QEventPoint> points = event->points();
+    if (points.isEmpty()) return false;
     if (points.size() > 1) {
         // Two fingers is a navigation intent, not drawing. Cancelling instead of
         // picking a finger is what keeps a pinch from leaving a stray line behind.
@@ -276,55 +293,71 @@ void CanvasInputArea::touchEvent(QTouchEvent* event) {
             cancelInput();
             ++m_palmRejections;
         }
-        event->accept();
-        return;
-    }
-    if (points.isEmpty()) {
-        event->accept();
-        return;
+        return true;
     }
     if (event->type() == QEvent::TouchBegin && stylusBlocking()) {
         // The heel of the hand. Refused, counted, and never turned into a stroke.
         ++m_palmRejections;
-        event->accept();
-        return;
+        return true;
     }
 
     const QEventPoint& point = points.first();
     const QPointingDevice* device = event->pointingDevice();
     PointerState state;
-    state.x = static_cast<float>(point.position().x());
-    state.y = static_cast<float>(point.position().y());
+    state.x = static_cast<float>(local.x());
+    state.y = static_cast<float>(local.y());
     state.pressure = static_cast<float>(point.pressure());
     state.capabilities = capsForDevice(device, state.pressure);
     state.kind = koma::paint::PointerKind::Finger;
     state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
     state.pointerId = device ? device->uniqueId().numericId() : 0;
 
-    switch (point.state()) {
-        case QEventPoint::Pressed:
+    // The event type decides the phase, not `QEventPoint::state()`: a sequence
+    // built by a test harness (and some platforms) reports a press inside a
+    // TouchBegin whose point carries a different state, and relying on the point
+    // state alone meant a finger produced no samples at all.
+    switch (event->type()) {
+        case QEvent::TouchBegin:
             ++m_touchEvents;
             m_touchActive = true;
             state.phase = koma::paint::Phase::Press;
             deliver(state);
             break;
-        case QEventPoint::Updated:
-            if (!m_touchActive) break;
+        case QEvent::TouchUpdate:
+            if (!m_touchActive) return true;
             ++m_touchEvents;
             state.phase = koma::paint::Phase::Move;
             deliver(state);
             break;
-        case QEventPoint::Released:
-            if (!m_touchActive) break;
+        case QEvent::TouchEnd:
+            if (!m_touchActive) return true;
             ++m_touchEvents;
             m_touchActive = false;
             state.phase = koma::paint::Phase::Release;
             deliver(state);
             break;
+        case QEvent::TouchCancel:
+            ++m_touchEvents;
+            cancelInput();
+            break;
         default:
             break;
     }
-    event->accept();
+    return true;
+}
+
+void CanvasInputArea::touchEvent(QTouchEvent* event) {
+    // Touch is normally taken from the window filter (below), which is the only
+    // place that can also see tablet events; this override exists so an item-level
+    // touch delivery - if one happens first - still works and is not dropped.
+    const QList<QEventPoint> points = event->points();
+    const QPointF local =
+        points.isEmpty() ? QPointF() : mapFromScene(points.first().position());
+    if (handleTouch(event, local)) {
+        event->accept();
+        return;
+    }
+    QQuickItem::touchEvent(event);
 }
 
 }  // namespace koma::ui
