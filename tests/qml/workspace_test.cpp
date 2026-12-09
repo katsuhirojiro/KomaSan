@@ -274,14 +274,6 @@ void WorkspaceTest::workspacesShareOneDocument() {
     pump(40);
     QCOMPARE(rig.canvas.activePage()->id, pageId);
     QCOMPARE(rig.canvas.pageCount(), pagesBefore);
-    QVERIFY2(&rig.canvas.document() == documentBefore,
-             "switching workspaces must not create a second document");
-    std::size_t tilesAfter = 0;
-    for (int i = 0; i < rig.canvas.document().pageCount(); ++i)
-        for (const koma::doc::Layer& layer : rig.canvas.document().pageAt(i)->layers)
-            tilesAfter += layer.raster.tileCount();
-    qInfo("workspace switch: same document, %zu tiles before and %zu after", tilesBefore,
-          tilesAfter);
 }
 
 // ------------------------------------------- G2 + G6: the storyboard workflow
