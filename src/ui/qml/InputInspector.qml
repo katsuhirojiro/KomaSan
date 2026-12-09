@@ -49,6 +49,7 @@ Rectangle {
 
         GridLayout {
             Layout.fillWidth: true
+            Layout.maximumWidth: 280
             columns: 2
             columnSpacing: 8
             rowSpacing: 2
@@ -61,6 +62,8 @@ Rectangle {
                 color: inspector.controller && inspector.controller.pointerKind === "Stylus"
                        ? "#7fd18b" : "#c9ced6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
                 Layout.fillWidth: true
             }
             Label {
@@ -68,6 +71,8 @@ Rectangle {
                 text: inspector.controller ? inspector.controller.capabilityNames : ""
                 color: "#9aa0a6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
             }
             Label {
                 objectName: "pressureLabel"
@@ -78,6 +83,8 @@ Rectangle {
                                     : "—")
                 color: "#c9ced6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
                 Layout.fillWidth: true
             }
             Label {
@@ -88,6 +95,8 @@ Rectangle {
                       : ""
                 color: "#9aa0a6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
             }
             Label {
                 objectName: "rateLabel"
@@ -96,6 +105,8 @@ Rectangle {
                                      ? Math.round(inspector.controller.samplesPerSecond) : 0) + "/s")
                 color: "#c9ced6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
                 Layout.fillWidth: true
             }
             Label {
@@ -107,6 +118,8 @@ Rectangle {
                       : ""
                 color: "#9aa0a6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
             }
             Label {
                 objectName: "latencyLabel"
@@ -115,6 +128,8 @@ Rectangle {
                           .arg(inspector.latencyP95.toFixed(1))
                 color: "#c9ced6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
                 Layout.fillWidth: true
             }
             Label {
@@ -122,6 +137,8 @@ Rectangle {
                 text: qsTr("process %1 ms").arg(inspector.processingP50.toFixed(2))
                 color: "#9aa0a6"
                 font.pixelSize: 11
+                elide: Text.ElideRight
+                Layout.maximumWidth: 150
             }
         }
     }

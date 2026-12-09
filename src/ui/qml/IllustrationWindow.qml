@@ -132,6 +132,10 @@ Rectangle {
                 objectName: "canvasArea"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                // The canvas must never be squeezed to nothing by the side panel:
+                // a zero-width canvas is not a small canvas, it is no canvas, and
+                // every input coordinate then lands outside it.
+                Layout.minimumWidth: 240
 
                 CanvasItem {
                     objectName: "canvasItem"
@@ -218,7 +222,9 @@ Rectangle {
 
             // --- right panel: brush, input, layers ------------------------
             ColumnLayout {
+                objectName: "sidePanel"
                 Layout.preferredWidth: 300
+                Layout.maximumWidth: 340
                 Layout.fillHeight: true
                 spacing: 0
 

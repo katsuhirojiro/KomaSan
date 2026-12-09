@@ -191,6 +191,16 @@ void CanvasTest::windowLoadsWithCanvasAndPanel() {
     pump(120);
 
     QVERIFY(canvasItem(view) != nullptr);
+    // Sizes, printed: when a layout collapses the canvas to zero width, every
+    // later failure ("the drag did not reach the document") is a symptom and this
+    // line is the cause.
+    auto* area = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("canvasArea"));
+    auto* panel = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("sidePanel"));
+    qInfo("layout: window %dx%d root %gx%g canvasArea %gx%g canvasItem %gx%g sidePanel %gx%g",
+          view.width(), view.height(), view.rootObject()->width(), view.rootObject()->height(),
+          area ? area->width() : -1.0, area ? area->height() : -1.0,
+          canvasItem(view)->width(), canvasItem(view)->height(), panel ? panel->width() : -1.0,
+          panel ? panel->height() : -1.0);
     QVERIFY(view.rootObject()->findChild<QObject*>(QStringLiteral("layerList")) != nullptr);
     QVERIFY(view.rootObject()->findChild<QObject*>(QStringLiteral("addRasterButton")) != nullptr);
     QCOMPARE(controller.pageCount(), 1);
