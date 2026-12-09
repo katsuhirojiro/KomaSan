@@ -232,17 +232,17 @@ void InputTest::fingerDrawsAndIsReportedAsAFinger() {
     const QPoint centre = f.centre();
     const int inkBefore = documentInk(f.controller);
 
-    QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
+    QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
         .press(0, centre)
         .commit();
     pump(10);
     for (int i = 1; i <= 6; ++i) {
-        QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
+        QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
             .move(0, centre + QPoint(i * 12, i * 3))
             .commit();
         pump(4);
     }
-    QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
+    QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
         .release(0, centre + QPoint(72, 18))
         .commit();
     pump(80);
@@ -264,7 +264,7 @@ void InputTest::palmAndEmulatedMouseAreRefusedWhileTheStylusIsNear() {
     QVERIFY(f.input->stylusInProximity());
 
     // The heel of the hand lands while the pen is down: refused and counted.
-    QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
+    QTest::touchEvent(static_cast<QQuickWindow*>(&f.view), touchDevice())
         .press(0, centre + QPoint(120, 60))
         .commit();
     pump(20);
@@ -274,8 +274,8 @@ void InputTest::palmAndEmulatedMouseAreRefusedWhileTheStylusIsNear() {
     // Qt also emulates a mouse from the tablet; that must not start a second
     // stroke either.
     const int mouseBefore = f.controller.mouseSamples();
-    QTest::mousePress(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, centre + QPoint(40, 40));
-    QTest::mouseRelease(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier,
+    QTest::mousePress(static_cast<QQuickWindow*>(&f.view), Qt::LeftButton, Qt::NoModifier, centre + QPoint(40, 40));
+    QTest::mouseRelease(static_cast<QQuickWindow*>(&f.view), Qt::LeftButton, Qt::NoModifier,
                         centre + QPoint(40, 40));
     pump(20);
     QCOMPARE(f.controller.mouseSamples(), mouseBefore);

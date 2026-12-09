@@ -156,7 +156,7 @@ void VectorUiTest::addingAVectorLayerSelectsTheVectorPen() {
 
     QVERIFY(f.controller.isVectorLayer());
     QCOMPARE(f.controller.toolMode(), 3);  // VectorPen
-    QCOMPARE(f.controller.vectorStrokes(), 0);
+    QCOMPARE(f.controller.vectorStrokeCount(), 0);
     // The vector bar appears with the mode, so the transform controls are not
     // buttons that can do nothing.
     auto* bar = f.view.rootObject()->findChild<QObject*>(QStringLiteral("vectorBar"));
@@ -218,10 +218,10 @@ void VectorUiTest::selectionMoveScaleRotateAreUndoable() {
     const koma::doc::Rect original = koma::doc::strokeBounds(*stroke);
 
     // Select by clicking the stroke itself, through the input item.
-    f.controller.toolMode = 4;  // VectorSelect
+    f.controller.setToolMode(4);  // VectorSelect
     QPoint onStroke = f.windowPoint(400.0, 300.0);
-    QTest::mousePress(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
-    QTest::mouseRelease(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mousePress(static_cast<QQuickWindow*>(&f.view), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mouseRelease(static_cast<QQuickWindow*>(&f.view), Qt::LeftButton, Qt::NoModifier, onStroke);
     pump(40);
     QVERIFY(f.controller.hasVectorSelection());
     QVERIFY(f.controller.vectorSelectionLabel() != QStringLiteral("none"));
@@ -290,13 +290,13 @@ void VectorUiTest::vectorEraserRemovesTheStrokeUnderThePointer() {
                           koma::doc::strokeBounds(*stroke)) > 0);
 
     // Erase by pressing on the stroke in VectorErase mode.
-    f.controller.toolMode = 5;
+    f.controller.setToolMode(5);
     const QPoint onStroke = f.windowPoint(400.0, 320.0);
-    QTest::mousePress(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
-    QTest::mouseRelease(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mousePress(static_cast<QQuickWindow*>(&f.view), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mouseRelease(static_cast<QQuickWindow*>(&f.view), Qt::LeftButton, Qt::NoModifier, onStroke);
     pump(60);
     QCOMPARE(vectorStrokes(f.controller), 0);
-    QCOMPARE(f.controller.vectorStrokes(), 0);
+    QCOMPARE(f.controller.vectorStrokeCount(), 0);
 
     QVERIFY(f.controller.undo());
     pump(40);
@@ -308,7 +308,7 @@ void VectorUiTest::brushRefusesAVectorLayerWithAnExplanation() {
     QVERIFY(f.build());
     QVERIFY(f.controller.addVectorLayer());
     pump(40);
-    f.controller.toolMode = 0;  // Freehand brush
+    f.controller.setToolMode(0);  // Freehand brush
     const int strokesBefore = vectorStrokes(f.controller);
     f.drag(f.windowPoint(200.0, 200.0), f.windowPoint(400.0, 260.0), 6);
     QCOMPARE(vectorStrokes(f.controller), strokesBefore);
