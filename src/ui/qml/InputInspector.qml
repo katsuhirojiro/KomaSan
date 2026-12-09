@@ -56,8 +56,8 @@ Rectangle {
             Label {
                 objectName: "pointerKindLabel"
                 text: inspector.row(qsTr("pointer"),
-                                    (inspector.controller ? inspector.controller.pointerKind : "—")
-                                    + tiles)
+                                    inspector.controller ? inspector.controller.pointerKind
+                                                         : "—")
                 color: inspector.controller && inspector.controller.pointerKind === "Stylus"
                        ? "#7fd18b" : "#c9ced6"
                 font.pixelSize: 11

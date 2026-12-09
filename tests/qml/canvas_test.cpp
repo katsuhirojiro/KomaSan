@@ -7,7 +7,9 @@
 // real mouse events, and read the resulting pixels back out of the rendered
 // window. A core unit test cannot prove that the canvas item, the layer panel
 // and the document agree; this can.
+#include "brush_preview.h"
 #include "canvas_controller.h"
+#include "canvas_input_area.h"
 #include "canvas_item.h"
 
 #include <QGuiApplication>
@@ -130,6 +132,11 @@ private:
 
 void CanvasTest::initTestCase() {
     qmlRegisterType<CanvasItem>("Koma", 1, 0, "CanvasItem");
+    // The window's input item and the Brush Studio's sample stroke are C++ types
+    // too: without them the QML fails to load and every test in this file fails
+    // for a reason that has nothing to do with the canvas.
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
 }
 
 QPoint CanvasTest::canvasOrigin(QQuickView& view) {

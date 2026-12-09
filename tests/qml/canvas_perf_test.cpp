@@ -269,6 +269,11 @@ void CanvasPerfTest::latencyIsRecordedPerStroke() {
     QVERIFY(f.build());
     f.controller.resetLatency();
     f.stroke(f.windowPoint(200.0, 300.0), f.windowPoint(1200.0, 320.0), 20);
+    // A grab forces the frame that contains the last sample: without it an
+    // offscreen window may never be painted, and "no latency recorded" would be a
+    // statement about the harness rather than about the canvas.
+    (void)f.view.grabWindow();
+    pump(40);
 
     qInfo("latency over %d samples: p50 %.2f ms, p95 %.2f ms, max %.2f ms; "
           "processing p50 %.3f ms",
