@@ -85,6 +85,15 @@ void LayerListModel::refresh() {
 CanvasController::CanvasController(QObject* parent)
     : QObject(parent), m_layerModel(this) {
     m_clock.start();
+    // Every edit reports itself through `historyChanged`, including the ones that
+    // do not rebuild the layer list (a stroke, a shape, a vector move). The dirty
+    // dot is derived from that one signal instead of from nine call sites.
+    connect(this, &CanvasController::historyChanged, this, [this]() {
+        const bool nowDirty = dirty();
+        if (nowDirty == m_lastDirty) return;
+        m_lastDirty = nowDirty;
+        emit dirtyChanged();
+    });
     // One spec per tool, in the UI's canonical order. The pencil starts at 6 px
     // because that is the size the workspace has always opened with; the other
     // tools keep their preset radius, which is what makes them recognisable.
@@ -693,8 +702,13 @@ int CanvasController::pageId() const {
 }
 
 std::uint64_t CanvasController::pageArtworkRevision(std::uint32_t pageId) const {
+    // Two ingredients, both cheap: the page's own bump (a structural change to it)
+    // and the history's counter (any edit at all — an undo can restore tiles on a
+    // page that is not the active one). Never a hash of pixels: a scroll must not
+    // pay for the artwork it is not showing (docs 22 §3).
     const auto it = m_pageRevisions.find(pageId);
-    return it == m_pageRevisions.end() ? 0 : it->second;
+    const std::uint64_t own = it == m_pageRevisions.end() ? 0 : it->second;
+    return m_history.stateRevision() * 1000003ull + own;
 }
 
 bool CanvasController::renamePage(const QString& name) {

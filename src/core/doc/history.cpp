@@ -112,6 +112,7 @@ void History::setBudget(std::size_t bytes) {
 
 void History::push(Edit edit) {
     edit.sequence = ++m_nextSequence;
+    ++m_stateRevision;
     m_bytes += edit.byteSize();
     m_undo.push_back(std::move(edit));
     m_redo.clear();
@@ -418,6 +419,7 @@ bool History::undo(Document& document) {
     }
     m_bytes -= std::min(m_bytes, edit.byteSize());
     m_redo.push_back(std::move(edit));
+    ++m_stateRevision;
     return true;
 }
 
@@ -433,6 +435,7 @@ bool History::redo(Document& document) {
     m_bytes += edit.byteSize();
     m_undo.push_back(std::move(edit));
     trim();
+    ++m_stateRevision;
     return true;
 }
 

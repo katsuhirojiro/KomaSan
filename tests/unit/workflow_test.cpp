@@ -328,6 +328,17 @@ void testDirtyState() {
         cache.get(document, *document.pageAt(0), static_cast<std::uint64_t>(i));
     CHECK(history.isClean());
 
+    // The history's own revision moves with every edit in either direction: it is
+    // what a thumbnail cache keys on, so it must never depend on a caller
+    // remembering to invalidate.
+    const std::uint64_t revision = history.stateRevision();
+    koma::doc::ops::renumberDrawing(document, history, 0, 0,
+                                    document.pageAt(0)->scene->levelAt(0)->drawings.front().id,
+                                    DrawingNumber{11, {}});
+    CHECK(history.stateRevision() != revision);
+    CHECK(history.undo(document));
+    CHECK(history.stateRevision() != revision + 1);
+
     // A save marks the document clean, and only a successful one can.
     history.markClean();
     CHECK(history.isClean());

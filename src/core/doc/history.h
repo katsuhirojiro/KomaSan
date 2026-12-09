@@ -152,6 +152,10 @@ public:
     //! Number of entries dropped by the memory budget since construction. The
     //! clean comparison is only valid while this has not moved.
     std::size_t trimmedCount() const { return m_trimmed; }
+    //! Bumped by every push, undo and redo. This is the document's own "something
+    //! changed" counter, which is what a thumbnail cache needs: it must never
+    //! depend on a caller remembering to invalidate.
+    std::uint64_t stateRevision() const { return m_stateRevision; }
 
 private:
     //! Applies `edit` forward (redo direction) or backward (undo direction).
@@ -171,6 +175,7 @@ private:
     std::size_t m_cleanTrims = 0;
     std::size_t m_trimmed = 0;
     std::uint64_t m_nextSequence = 0;
+    std::uint64_t m_stateRevision = 0;
     //! Why the last undo/redo could not be applied (empty when it could). The UI
     //! reports this instead of silently skipping a step.
     std::string m_lastApplyError;

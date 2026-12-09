@@ -493,13 +493,14 @@ void WorkflowTest::drawingOperationsThroughTheSheet() {
     QVERIFY(clickButton(rig.window(), QStringLiteral("copyDrawingButton")));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
     const QVariantMap copied = rig.sheet.selectedDrawing();
-    qWarning("after copy: bound=%d boundPage=%u canvasPage=%d pages=%d scene=%d err=%s",
-             int(rig.sheet.bound()), rig.sheet.boundPageId(), rig.canvas.pageId(),
-             rig.canvas.pageCount(),
-             int(rig.canvas.document().pageById(std::uint32_t(sheetPageId)) != nullptr &&
-                 rig.canvas.document().pageById(std::uint32_t(sheetPageId))->scene.has_value()),
-             qPrintable(rig.sheet.lastError()));
-    QCOMPARE(copied.value(QStringLiteral("state")).toString(), QStringLiteral("drawn"));
+    QVERIFY2(copied.value(QStringLiteral("state")).toString() == QStringLiteral("drawn"),
+             qPrintable(QStringLiteral("state=%1 bound=%2 boundPage=%3 canvasPage=%4 pages=%5 err=%6")
+                            .arg(copied.value(QStringLiteral("state")).toString())
+                            .arg(int(rig.sheet.bound()))
+                            .arg(rig.sheet.boundPageId())
+                            .arg(rig.canvas.pageId())
+                            .arg(rig.canvas.pageCount())
+                            .arg(rig.sheet.lastError())));
     const int copiedNumber = copied.value(QStringLiteral("number")).toInt();
     QVERIFY(copiedNumber > number);
     QCOMPARE(copied.value(QStringLiteral("row")).toInt(), 0);
