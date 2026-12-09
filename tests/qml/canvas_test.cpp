@@ -112,6 +112,8 @@ private slots:
     void zoomAndRotationMapThroughTheItem();
     void pagesAreIndependent();
     void saveAndReopenFromTheUi();
+    void lineAndCurveToolsDrawStraightAndBowedStrokes();
+    void brushStudioChangesTheStroke();
 
 private:
     CanvasController* controller(QQuickView& view) {
@@ -659,6 +661,143 @@ void CanvasTest::saveAndReopenFromTheUi() {
     QCOMPARE(reopened.activePage()->layerCount(), 2);
     reopened.selectPage(1);
     QVERIFY(reopened.activePage()->layerCount() == 1);
+}
+
+
+//! A window position for a canvas point, the same mapping a hand goes through.
+static QPoint windowPointFor(QQuickView& view, CanvasController& controller, qreal canvasX,
+                            qreal canvasY) {
+    auto* item = view.rootObject()->findChild<CanvasItem*>(QStringLiteral("canvasItem"));
+    if (!item) return QPoint();
+    const QPointF itemPoint = controller.mapCanvasToItem(QPointF(canvasX, canvasY));
+    return (itemPoint + item->mapToScene(QPointF(0, 0))).toPoint();
+}
+
+void CanvasTest::lineAndCurveToolsDrawStraightAndBowedStrokes() {
+    qInfo("enter lineAndCurveToolsDrawStraightAndBowedStrokes");
+    CanvasController controller;
+    controller.newIllustration(800, 600);
+    QQuickView view;
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.setInitialProperties({{QStringLiteral("controller"),
+                                QVariant::fromValue<QObject*>(&controller)}});
+    view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
+    QCOMPARE(view.status(), QQuickView::Ready);
+    view.resize(1000, 720);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view) || true);
+    pump(120);
+
+    const qreal y = 280.0;
+    const QPoint from = windowPointFor(view, controller, 120.0, y);
+    const QPoint to = windowPointFor(view, controller, 680.0, y);
+    QVERIFY(from != to);
+
+    // Line: a straight rule between the press and the release, and nothing where
+    // the hand went but the line did not.
+    controller.setToolMode(1);  // Line
+    QCOMPARE(controller.toolMode(), 1);
+    drag(view, from, to, 8);
+    QVERIFY(controller.canUndo());
+    QCOMPARE(controller.undoLabel(), QStringLiteral("Line"));
+    QImage image = grab(view);
+    const int band = (to.y() - from.y());
+    const QRect onLine(std::min(from.x(), to.x()), from.y() - 6, std::abs(to.x() - from.x()), 12);
+    const QRect aboveLine(std::min(from.x(), to.x()), from.y() - 90,
+                          std::abs(to.x() - from.x()), 60);
+    qInfo("line: ink on the line %d, ink 90 px above it %d (band height offset %d)",
+          inkPixels(image, onLine), inkPixels(image, aboveLine), band);
+    QVERIFY(inkPixels(image, onLine) > 0);
+    QCOMPARE(inkPixels(image, aboveLine), 0);
+
+    // Curve: press, drag *off* the chord, release on it again. The curve must pass
+    // through where the hand bowed it.
+    QVERIFY(controller.undo());
+    pump(60);
+    controller.setToolMode(2);  // Curve
+    const QPoint mid = windowPointFor(view, controller, 400.0, y - 90.0);
+    QPoint bowed = mid;  // the point the drag passes through
+    QTest::mousePress(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 6; ++i) {
+        const QPoint at = from + (mid - from) * i / 6;
+        QTest::mouseMove(static_cast<QQuickWindow*>(&view), at);
+        pump(4);
+    }
+    for (int i = 1; i <= 6; ++i) {
+        const QPoint at = bowed + (to - bowed) * i / 6;
+        QTest::mouseMove(static_cast<QQuickWindow*>(&view), at);
+        pump(4);
+    }
+    QTest::mouseRelease(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, to);
+    pump(120);
+    QCOMPARE(controller.undoLabel(), QStringLiteral("Curve"));
+    image = grab(view);
+    const QRect atBow(bowed.x() - 8, bowed.y() - 8, 16, 16);
+    // Only the middle third: near the ends the curve returns to the chord, so a
+    // full-width "no ink" box would be false.
+    const QRect mirrored(from.x() + (to.x() - from.x()) * 2 / 5, bowed.y() + 70,
+                         (to.x() - from.x()) / 5, 40);
+    qInfo("curve: ink at the bow %d, ink on the mirrored side %d", inkPixels(image, atBow),
+          inkPixels(image, mirrored));
+    QVERIFY(inkPixels(image, atBow) > 0);
+    QCOMPARE(inkPixels(image, mirrored), 0);
+}
+
+void CanvasTest::brushStudioChangesTheStroke() {
+    qInfo("enter brushStudioChangesTheStroke");
+    CanvasController controller;
+    controller.newIllustration(800, 600);
+    QQuickView view;
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.setInitialProperties({{QStringLiteral("controller"),
+                                QVariant::fromValue<QObject*>(&controller)}});
+    view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
+    QCOMPARE(view.status(), QQuickView::Ready);
+    view.resize(1000, 720);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view) || true);
+    pump(120);
+
+    QVERIFY(view.rootObject()->findChild<QObject*>(QStringLiteral("sizeSlider")) != nullptr);
+    QVERIFY(view.rootObject()->findChild<QObject*>(QStringLiteral("opacitySlider")) != nullptr);
+    // Progressive disclosure: the advanced controls exist but are not shown until
+    // asked for, which is what keeps two sliders the first thing a person meets.
+    auto* spacing = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("spacingSlider"));
+    QVERIFY(spacing != nullptr);
+    QVERIFY2(!spacing->isVisible(), "advanced controls must not be shown before they are asked for");
+    auto* studio = view.rootObject()->findChild<QObject*>(QStringLiteral("brushStudio"));
+    QVERIFY(studio != nullptr);
+    studio->setProperty("advancedOpen", true);
+    pump(60);
+    QVERIFY2(spacing->isVisible(), "the advanced section must open when asked");
+
+    const QPoint from = windowPointFor(view, controller, 120.0, 240.0);
+    const QPoint to = windowPointFor(view, controller, 680.0, 240.0);
+
+    controller.setBrushIndex(0);  // Pencil
+    controller.setBrushSize(1.5);
+    drag(view, from, to, 10);
+    QImage thin = grab(view);
+    const QRect band(std::min(from.x(), to.x()), from.y() - 30, std::abs(to.x() - from.x()), 60);
+    const int thinInk = inkPixels(thin, band);
+
+    QVERIFY(controller.undo());
+    pump(60);
+    controller.setBrushSize(18.0);
+    QCOMPARE(qRound(controller.toolSize()), 18);
+    drag(view, from, to, 10);
+    QImage thick = grab(view);
+    const int thickInk = inkPixels(thick, band);
+    qInfo("brush size: 1.5 px -> %d ink samples, 18 px -> %d", thinInk, thickInk);
+    QVERIFY(thinInk > 0);
+    QVERIFY(thickInk > thinInk * 2);
+
+    // The setting belongs to the tool, not to the session: switching to the marker
+    // and back must return the pencil's own size.
+    controller.setBrushIndex(1);
+    QVERIFY(qAbs(controller.toolSize() - 18.0) > 1.0);
+    controller.setBrushIndex(0);
+    QCOMPARE(qRound(controller.toolSize()), 18);
 }
 
 QTEST_MAIN(CanvasTest)
