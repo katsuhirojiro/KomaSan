@@ -16,9 +16,9 @@
 #include "canvas_controller.h"
 #include "controller.h"
 
+#include <QCloseEvent>
 #include <QObject>
-#include <QQuickCloseEvent>
-#include <QQuickWindow>
+#include <QQuickView>
 
 namespace koma::ui {
 
@@ -47,19 +47,32 @@ inline void followCanvasPage(SheetController& sheet, CanvasController& canvas) {
     bind();
 }
 
-//! Refuse to close the window while the document has unsaved changes.
+//! A window that refuses to close while the document has unsaved changes.
 //!
-//! The guard lives here, next to the binding, because it needs both: the window
-//! that is closing and the controller that knows whether anything would be lost.
-//! It never *blocks* the artist: it ignores one close and asks the workspace to
-//! show the Save / Discard / Cancel dialog.
-inline void guardUnsavedWork(CanvasController& canvas, QQuickWindow& window) {
-    QObject::connect(&window, &QQuickWindow::closing, &canvas,
-                     [&canvas](QQuickCloseEvent* event) {
-                         if (!canvas.dirty()) return;
-                         event->ignore();
-                         canvas.notifyCloseRequested();
-                     });
-}
+//! The guard lives here, next to the binding, because it needs both sides: the
+//! window that is closing and the controller that knows whether anything would be
+//! lost. It never *blocks* the artist — it ignores one close and asks the
+//! workspace to show the Save / Discard / Cancel dialog, which is the only thing
+//! allowed to lose work.
+//!
+//! Subclassing is used rather than `QQuickWindow::closing` because that signal
+//! hands out `QQuickCloseEvent`, which Qt 6 no longer defines in a public header.
+class GuardedQuickView : public QQuickView {
+public:
+    using QQuickView::QQuickView;
+
+    //! The controller whose dirty state guards this window. May stay null.
+    CanvasController* guard = nullptr;
+
+protected:
+    void closeEvent(QCloseEvent* event) override {
+        if (guard != nullptr && guard->dirty()) {
+            event->ignore();
+            guard->notifyCloseRequested();
+            return;
+        }
+        QQuickView::closeEvent(event);
+    }
+};
 
 }  // namespace koma::ui

@@ -53,7 +53,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    QQuickView view;
+    koma::ui::GuardedQuickView view;
+    view.guard = &canvasController;  // no close without a decision about unsaved work
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     if (illustration) {
         const bool created = storyboardPages > 1
@@ -78,7 +79,6 @@ int main(int argc, char** argv) {
         });
         static koma::ui::WorkspaceBridge bridge(canvasController, controller);
         view.engine()->addImageProvider(QStringLiteral("koma-thumb"), thumbnails);
-        koma::ui::guardUnsavedWork(canvasController, view);
         view.setInitialProperties({{QStringLiteral("controller"),
                                     QVariant::fromValue<QObject*>(&canvasController)},
                                    {QStringLiteral("sheet"),

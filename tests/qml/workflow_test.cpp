@@ -139,10 +139,11 @@ private:
         SheetController sheet;
         WorkspaceBridge bridge{canvas, sheet};
         ThumbnailProvider* provider = nullptr;
-        QQuickView view;
+        koma::ui::GuardedQuickView view;
 
         bool open(int width = 1200, int height = 900) {
             if (!canvas.newIllustration(width, height)) return false;
+            view.guard = &canvas;
             koma::ui::followCanvasPage(sheet, canvas);
             // Previews: the sheet asks the canvas for a drawing's revision and
             // hands the rendered pixels to the provider (docs 22 §3).
@@ -166,7 +167,6 @@ private:
                     qWarning("%s", qPrintable(error.toString()));
                 return false;
             }
-            koma::ui::guardUnsavedWork(canvas, view);
             view.resize(1200, 860);
             view.show();
             pump(150);
@@ -174,7 +174,7 @@ private:
         }
 
         QObject* root() { return view.rootObject(); }
-        QQuickView& window() { return view; }
+        koma::ui::GuardedQuickView& window() { return view; }
 
         //! Enter Animate on the current page and give it one drawing exposed, held
         //! `hold` rows from `row`. Returns the drawing number, or 0.
