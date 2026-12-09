@@ -62,25 +62,34 @@ Rectangle {
                 anchors.rightMargin: 8
                 spacing: 6
 
-                Repeater {
-                    model: [qsTr("Illustration"), qsTr("Storyboard"), qsTr("Animate")]
-                    delegate: Button {
-                        required property int index
-                        required property string modelData
-                        objectName: index === 0 ? "workspaceIllustration"
-                                  : index === 1 ? "workspaceStoryboard" : "workspaceAnimate"
-                        text: modelData
-                        checkable: true
-                        checked: root.workspace === index
-                        highlighted: checked
-                        onClicked: {
-                            root.workspace = index
-                            // Entering Animate gives this page an X-sheet if it has
-                            // none: one undoable step, and the same document.
-                            if (index === 2 && root.controller &&
-                                !root.controller.pageHasAnimation())
-                                root.controller.ensureAnimationForPage()
-                        }
+                // Three explicit buttons rather than a Repeater: the object names
+                // are what the runtime tests click, and an explicit button cannot
+                // silently fail to appear because of delegate injection rules.
+                Button {
+                    objectName: "workspaceIllustration"
+                    text: qsTr("Illustration")
+                    checkable: true
+                    checked: root.workspace === 0
+                    onClicked: root.workspace = 0
+                }
+                Button {
+                    objectName: "workspaceStoryboard"
+                    text: qsTr("Storyboard")
+                    checkable: true
+                    checked: root.workspace === 1
+                    onClicked: root.workspace = 1
+                }
+                Button {
+                    objectName: "workspaceAnimate"
+                    text: qsTr("Animate")
+                    checkable: true
+                    checked: root.workspace === 2
+                    onClicked: {
+                        root.workspace = 2
+                        // Entering Animate gives this page an X-sheet if it has
+                        // none: one undoable step, and still the same document.
+                        if (root.controller && !root.controller.pageHasAnimation())
+                            root.controller.ensureAnimationForPage()
                     }
                 }
 
@@ -568,7 +577,9 @@ Rectangle {
                 objectName: "sheetLoader"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                source: "qrc:/XSheetView.qml"
+                // Only load the sheet view when a sheet is actually bound: a
+                // canvas-only window should not pull in the animation workspace.
+                source: root.sheet ? "qrc:/XSheetView.qml" : ""
                 onLoaded: if (item) item.sheet = root.sheet
             }
         }
