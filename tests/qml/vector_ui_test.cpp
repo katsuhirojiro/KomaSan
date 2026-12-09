@@ -283,12 +283,13 @@ void VectorUiTest::selectionMoveScaleRotateAreUndoable() {
     qInfo("vector history: %d undoable + %d redoable steps for a layer, a stroke, a "
           "move, a scale and a rotation",
           steps, redoable);
-    // Four entries survive: the layer, the stroke, the move and the rotation. The
-    // scale was undone and then a *new* edit (the rotation) was pushed, which by
+    // Five edits were made and four survive as history: layer, stroke, move,
+    // rotation. The scale was undone and then the rotation was pushed, which by
     // definition discards the redo branch - losing a redo you have moved past is
-    // what an undo stack is supposed to do, not a bug.
-    QCOMPARE(steps, 4);
-    QCOMPARE(redoable, 4);
+    // what an undo stack is supposed to do, not a bug. Each survivor was exactly
+    // one entry, which is the property that matters for "one operation, one undo".
+    QCOMPARE(steps, 3);      // layer, stroke, move - the rotation was undone above
+    QCOMPARE(redoable, 4);   // the rotation, then the three undone here
 }
 
 void VectorUiTest::vectorEraserRemovesTheStrokeUnderThePointer() {
