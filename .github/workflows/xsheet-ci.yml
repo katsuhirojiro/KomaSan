@@ -286,8 +286,11 @@ jobs:
             timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
             rc=$?
             echo "::notice::${test} exit ${rc}"
-            grep -E "^(PASS   :|FAIL!|Totals)|^QINFO  : .*workflow:" "$log" \
-              | cut -c1-190 | sed 's/^/::notice::  /' | head -14
+            # Only the totals and the one line each workflow case reports: the
+            # per-step annotation budget is small and the PASS lines pushed the
+            # totals out of the run summary.
+            grep -E "^Totals|^QINFO  : .*workflow:|^FAIL!" "$log" \
+              | cut -c1-190 | sed 's/^/::notice::  /' | head -9
             if [ $rc -ne 0 ]; then
               echo "::error::${test} failed"
               grep -E -A3 "FAIL!|QFATAL|Received signal" "$log" | cut -c1-190 \
