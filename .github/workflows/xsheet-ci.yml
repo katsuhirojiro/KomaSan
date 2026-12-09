@@ -213,6 +213,33 @@ jobs:
           fi
           exit 0
 
+      # The three new canvas tests, one step each so a failure is legible: the
+      # verdicts, then the tail as it was printed. ctest already runs them; this
+      # is the survival record and the numbers (pressure samples, paint ms,
+      # latency percentiles) that would otherwise be buried in LastTest.log.
+      - name: Canvas input, vector and performance tests (direct, verbose)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          for test in canvas_input_test vector_ui_test canvas_perf_test; do
+            log="/tmp/${test}.log"
+            timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
+            rc=$?
+            echo "::notice::${test} exit ${rc}"
+            grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout" \
+              | head -12 | cut -c1-200 | sed 's/^/::notice::  /'
+            if [ $rc -ne 0 ]; then
+              grep -E "FAIL!|Totals|QFATAL|Received signal" "$log" | cut -c1-220 | sed 's/^/::error::  /'
+              echo "::error::  ---- last lines ----"
+              tail -12 "$log" | cut -c1-220 | sed 's/^/::error::  /'
+            fi
+          done
+          exit 0
+
       # Canvas: rendering and memory, through the same Renderer the item uses.
       - name: Canvas rendering and memory benchmark (host numbers, no assertions)
         run: |
