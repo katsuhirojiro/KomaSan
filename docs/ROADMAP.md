@@ -51,6 +51,15 @@ are **not** done. No APK exists and none may be produced before the gates
       ~0.4–1 ms; an 8 MiB cache bounds an unbounded page by evicting
       ([`architecture/19`](./architecture/19-canvas-foundation.md)).
 
+## Canvas completion — landed
+
+The brief *Artist-Facing Drawing and Canvas Completion* is implemented and green in
+CI (run `48348781310`): stylus input at the document boundary, eight tools with a
+Brush Studio, vector strokes that display, edit and survive save/reopen, latency
+and processing time recorded apart, and the canvas measured rather than rewritten.
+The record, the numbers and the list of what still needs the tablet are in docs
+[`20`](./architecture/20-input-tools-vector.md).
+
 ## Next, in order
 
 1. **G0 — licence decision** (blocks distribution and module availability).
@@ -58,12 +67,18 @@ are **not** done. No APK exists and none may be produced before the gates
 2. **Step 4 — tools to artist level.** Expose the existing per-tool parameters
    (opacity, hardness, grain, pressure curve, size) through one settings
    contract; no new brush engine.
-3. **Step 8b — canvas presentation performance.** The canvas item paints whole
-   tiles through `QPainter`; the faster GPU path (one texture per tile, camera on
-   a scene-graph transform, uploads only for tiles whose revision changed) is the
-   next step, together with tablet pressure events. No device claim until then.
-4. **Spike 2 — input probe.** Log `QInputDevice` capabilities and sample
-   retention on 3 devices; add the native source if needed. Purpose: G1.
+3. **Step 8b — canvas presentation performance.** *Measured, not rewritten*: the
+   item paints whole tiles through `QPainter` at 0.7-1.6 ms per frame on the CI
+   host, and partial repaint was re-measured and is still correct but not worth
+   the class of bug it invites (docs `20` §6). The GPU path (one texture per tile,
+   camera on a scene-graph transform) stays the candidate for a device that
+   misses its frame budget; that number does not exist until the tablet does.
+4. **Spike 2 — input probe on real hardware.** The software side is done and
+   tested (docs `20` §2): tablet events reach the document with pressure, tilt,
+   rotation, identity and timestamps; palm rejection is counted; touch draws. What
+   remains is the device: which of those values the Redmi Pad SE's digitiser
+   actually reports, and what input→photon latency looks like there
+   (docs `20` §8 lists every hardware-gated question). Purpose: G1.
 5. **Spike 3 — format round-trip in the application.** Save/recover a real
    project through the container, fault-inject a save. Purpose: G4/G5.
 
