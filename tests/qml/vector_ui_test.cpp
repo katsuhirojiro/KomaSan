@@ -21,6 +21,7 @@
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <qqml.h>
@@ -300,6 +301,7 @@ void VectorUiTest::vectorEraserRemovesTheStrokeUnderThePointer() {
 
     QVERIFY(f.controller.undo());
     pump(40);
+    qInfo("after undo: %d vector strokes on the page", vectorStrokes(f.controller));
     QCOMPARE(vectorStrokes(f.controller), 1);
 }
 
@@ -332,12 +334,15 @@ void VectorUiTest::vectorArtworkSurvivesSaveAndReopen() {
     }
 
     CanvasController reopened;
+    qInfo("saved %lld bytes; reopening", static_cast<long long>(QFileInfo(path).size()));
     QVERIFY(reopened.load(path));
     pump(40);
     QCOMPARE(vectorStrokes(reopened), 1);
     const koma::doc::VectorStroke* stroke = firstVectorStroke(reopened);
     QVERIFY(stroke != nullptr);
     QVERIFY(stroke->points.size() >= 4);
+    qInfo("after reopen: %d vector strokes, %zu points", vectorStrokes(reopened),
+          firstVectorStroke(reopened) ? firstVectorStroke(reopened)->points.size() : 0u);
     // And it still displays through the compositor after a round trip.
     QVERIFY(compositedInk(reopened.document(), *reopened.document().pageAt(0),
                           koma::doc::strokeBounds(*stroke)) > 0);

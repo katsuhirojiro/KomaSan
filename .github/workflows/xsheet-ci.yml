@@ -233,9 +233,12 @@ jobs:
             grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout" \
               | head -12 | cut -c1-200 | sed 's/^/::notice::  /'
             if [ $rc -ne 0 ]; then
-              grep -E "FAIL!|Totals|QFATAL|Received signal" "$log" | cut -c1-220 | sed 's/^/::error::  /'
+              # QCOMPARE prints its actual and expected on the two lines after the
+              # verdict; without them a failure says only "not the same".
+              grep -E -A3 "FAIL!|QFATAL|Received signal" "$log" | cut -c1-200 \
+                | sed 's/^/::error::  /' | head -24
               echo "::error::  ---- last lines ----"
-              tail -12 "$log" | cut -c1-220 | sed 's/^/::error::  /'
+              tail -6 "$log" | cut -c1-200 | sed 's/^/::error::  /'
             fi
           done
           exit 0

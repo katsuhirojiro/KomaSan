@@ -855,11 +855,17 @@ void CanvasController::noteSample(const PointerState& state) {
     // Sampling rate over a quarter-second window: a stylus at 120 Hz and a mouse
     // at 60 Hz look identical per sample and completely different here, which is
     // how a person can tell their events are being coalesced.
+    // Rate over a rolling window: the mean rate since the window opened, which is
+    // both readable immediately (a short stroke already produces a number) and
+    // settled after a quarter second of drawing. Waiting for a full window meant a
+    // twenty-sample stroke reported nothing at all.
     if (m_rateWindowUs == 0) m_rateWindowUs = state.arrivalUs;
     ++m_rateCount;
     const std::int64_t span = state.arrivalUs - m_rateWindowUs;
-    if (span >= 250000) {
+    if (span > 0) {
         m_samplesPerSecond = static_cast<qreal>(m_rateCount) * 1.0e6 / static_cast<qreal>(span);
+    }
+    if (span >= 250000) {
         m_rateWindowUs = state.arrivalUs;
         m_rateCount = 0;
     }
