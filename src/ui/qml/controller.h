@@ -23,8 +23,6 @@
 
 namespace koma::ui {
 
-class CanvasController;
-
 class SheetController : public QObject {
     Q_OBJECT
     Q_PROPERTY(int rowCount READ rowCount NOTIFY documentChanged)
@@ -55,12 +53,9 @@ public:
     void detach();
     bool bound() const { return m_document != nullptr; }
 
-    //! Follow a canvas controller: whenever its active page changes, re-bind to
-    //! that page's X-sheet. This is what makes the Animate workspace mean "the
-    //! X-sheet of the page I am drawing", not a second document (docs 21 §6).
-    //! The controller does not take ownership and does not create a sheet; the
-    //! page must already have one (the canvas controller adds it, undoably).
-    void follow(CanvasController* canvas);
+    //! Bind to the active page of a canvas controller. Free-function glue lives in
+    //! `workspace_binding.h`, so the sheet controller does not have to know the
+    //! canvas controller and the two cannot disagree about who owns what.
     std::uint32_t boundPageId() const { return m_pageId; }
 
     Q_INVOKABLE bool newDocument(int levels, int drawingsPerLevel, int hold);

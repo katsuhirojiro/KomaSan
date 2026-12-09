@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "controller.h"
 
-#include "canvas_controller.h"
 #include "clipboard.h"
 #include "ops.h"
 #include "serialise.h"
@@ -126,21 +125,6 @@ void SheetController::detach() {
     m_clipboard = koma::anim::CellClipboard{};
     m_lastError.clear();
     emit documentChanged();
-}
-
-void SheetController::follow(CanvasController* canvas) {
-    if (!canvas) return;
-    const auto bindActivePage = [this, canvas]() {
-        koma::doc::Page* page = canvas->activePage();
-        if (!page) return;
-        if (bound() && boundPageId() == page->id) return;
-        if (page->scene)
-            attach(&canvas->document(), &canvas->history(), page->id, /*createIfMissing=*/false);
-        else
-            detach();
-    };
-    connect(canvas, &CanvasController::documentChanged, this, bindActivePage);
-    bindActivePage();
 }
 
 void SheetController::resync() {

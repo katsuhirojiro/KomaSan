@@ -20,6 +20,7 @@
 #include "canvas_input_area.h"
 #include "canvas_item.h"
 #include "controller.h"
+#include "workspace_binding.h"
 
 #include <QGuiApplication>
 #include <QImage>
@@ -118,7 +119,7 @@ private:
 
         bool open(int width = 1200, int height = 900) {
             if (!canvas.newIllustration(width, height)) return false;
-            sheet.follow(&canvas);
+            koma::ui::followCanvasPage(sheet, canvas);
             view.setResizeMode(QQuickView::SizeRootObjectToView);
             view.setInitialProperties({{QStringLiteral("controller"),
                                         QVariant::fromValue<QObject*>(&canvas)},

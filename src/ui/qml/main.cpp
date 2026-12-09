@@ -9,6 +9,7 @@
 #include "canvas_input_area.h"
 #include "canvas_item.h"
 #include "controller.h"
+#include "workspace_binding.h"
 
 #include <QGuiApplication>
 #include <QQmlEngine>
@@ -59,7 +60,7 @@ int main(int argc, char** argv) {
         }
         // One document, two views of it: the sheet controller follows whichever
         // page the canvas is on, and holds no document of its own (docs 21).
-        controller.follow(&canvasController);
+        koma::ui::followCanvasPage(controller, canvasController);
         view.setInitialProperties({{QStringLiteral("controller"),
                                     QVariant::fromValue<QObject*>(&canvasController)},
                                    {QStringLiteral("sheet"),
