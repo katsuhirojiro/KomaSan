@@ -30,6 +30,8 @@ be measured.
 | 17 | X-sheet interface: virtualised Qt Quick layer and core contract | [`17-xsheet-interface.md`](./17-xsheet-interface.md) |
 | 18 | Shared document, `.koma` container, input→pixels pipeline, measured tool costs | [`18-drawing-pipeline.md`](./18-drawing-pipeline.md) |
 | 19 | Canvas foundation: tiles, camera, cache, compositor, layers, undo, Qt item, measurements | [`19-canvas-foundation.md`](./19-canvas-foundation.md) |
+| 20 | Stylus input, tools, vector editing and the measured canvas | [`20-input-tools-vector.md`](./20-input-tools-vector.md) |
+| 21 | Shared document and workspace integration: one document, one history, three workspaces | [`21-shared-document-integration.md`](./21-shared-document-integration.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in

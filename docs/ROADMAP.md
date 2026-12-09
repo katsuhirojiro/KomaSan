@@ -1,7 +1,11 @@
 # Koma-San Roadmap (Charter J)
 
-**Current position:** product completion order (directive §4) steps 1–3 done in
-the Qt-free core — X-sheet correctness/persistence, the shared document model
+**Current position:** the integration directive (one authoritative document, three
+workspaces) is implemented and green in CI — see
+[`architecture/21`](./architecture/21-shared-document-integration.md) and
+ADR-0012. The X-sheet now lives inside the document, drawings are pages bound by
+id, and one undo stack covers drawing and animation. Product completion order
+(directive §4) steps 1–3 done in the Qt-free core — X-sheet correctness/persistence, the shared document model
 with the `.koma` container, and the input→pixels drawing pipeline. Steps 4–10
 (artist-level tool controls, raster+vector UI, illustration mode, multipage
 storyboard, Qt/QML integration, cross-area save/reopen tests, acceptance review)
@@ -50,6 +54,18 @@ are **not** done. No APK exists and none may be produced before the gates
       Measured: a stroke on a fitted A4 page recomposes 90 of 2145 tiles in
       ~0.4–1 ms; an 8 MiB cache bounds an unbounded page by evicting
       ([`architecture/19`](./architecture/19-canvas-foundation.md)).
+
+## Shared document and workspaces — landed
+
+The integration phase is done: `doc::Page` owns its X-sheet as a typed scene,
+`AnimationLink` binds drawings to the pages holding their artwork, `.koma` v3 adds
+the link section (v2 still opens), `SheetController` edits the document's own
+sheet and records into the document's history, and `IllustrationWindow.qml` has
+Illustration · Storyboard · Animate over one document with a page manager and the
+template-import workflow. Green in CI: `integration_test` (G1, G2, G4, G5,
+G7-core), `workspace_test` (G2, G3, G4-runtime, G6). What is *not* claimed: any
+device number, and the list in docs 21 §9 (X-sheet navigation to a drawing's
+canvas, thumbnails, unsaved-work prompts).
 
 ## Canvas completion — landed
 

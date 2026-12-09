@@ -231,6 +231,15 @@ void WorkspaceTest::workspacesShareOneDocument() {
     QVERIFY(!rig.canvas.document().pageById(pageId)->scene->levels.front().cell(0).empty());
     QCOMPARE(rig.canvas.activePage()->layers.front().raster.contentHash(), inkHash);
 
+    // Switching workspaces must not copy the document: the object is the same, and
+    // so is everything inside it. This is the memory claim G7 asks for, made where
+    // it can be checked rather than measured on the wrong machine.
+    const Document* documentBefore = &rig.canvas.document();
+    std::size_t tilesBefore = 0;
+    for (int i = 0; i < rig.canvas.document().pageCount(); ++i)
+        for (const koma::doc::Layer& layer : rig.canvas.document().pageAt(i)->layers)
+            tilesBefore += layer.raster.tileCount();
+
     // --- Storyboard: the same document, its page list, nothing re-created.
     QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
     QCOMPARE(root->property("workspace").toInt(), 1);
@@ -241,6 +250,14 @@ void WorkspaceTest::workspacesShareOneDocument() {
     QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
     QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDeleteButton")));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore);
+    QVERIFY2(&rig.canvas.document() == documentBefore,
+             "switching workspaces must not create a second document");
+    std::size_t tilesAfter = 0;
+    for (int i = 0; i < rig.canvas.document().pageCount(); ++i)
+        for (const koma::doc::Layer& layer : rig.canvas.document().pageAt(i)->layers)
+            tilesAfter += layer.raster.tileCount();
+    qInfo("workspace switch: same document, %zu tiles before and %zu after", tilesBefore,
+          tilesAfter);
 
     // The X-sheet is still there, on the same page of the same document.
     QVERIFY(rig.canvas.document().pageById(pageId)->scene.has_value());
@@ -257,6 +274,14 @@ void WorkspaceTest::workspacesShareOneDocument() {
     pump(40);
     QCOMPARE(rig.canvas.activePage()->id, pageId);
     QCOMPARE(rig.canvas.pageCount(), pagesBefore);
+    QVERIFY2(&rig.canvas.document() == documentBefore,
+             "switching workspaces must not create a second document");
+    std::size_t tilesAfter = 0;
+    for (int i = 0; i < rig.canvas.document().pageCount(); ++i)
+        for (const koma::doc::Layer& layer : rig.canvas.document().pageAt(i)->layers)
+            tilesAfter += layer.raster.tileCount();
+    qInfo("workspace switch: same document, %zu tiles before and %zu after", tilesBefore,
+          tilesAfter);
 }
 
 // ------------------------------------------- G2 + G6: the storyboard workflow

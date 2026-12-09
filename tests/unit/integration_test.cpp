@@ -21,6 +21,7 @@
 #include "animation/xsheet/model.h"
 #include "animation/xsheet/ops.h"
 #include "animation/xsheet/serialise.h"
+#include "animation/xsheet/view.h"
 #include "doc/document.h"
 #include "doc/history.h"
 #include "doc/koma_file.h"
@@ -737,6 +738,29 @@ static void testMeasurements() {
     std::printf("  distinct cells changed: %d, undo entries: %d\n", distinct, undone);
     CHECK(undone == distinct);
     CHECK(anim.validate(nullptr));
+
+    // X-sheet scrolling: the window the view asks for on every scroll step, over
+    // a 96-row, 3-column sheet. This is the cost the Animate workspace pays per
+    // frame while the artist drags the sheet.
+    {
+        koma::anim::ViewGeometry geometry;
+        geometry.rowCount = 24;
+        geometry.levelCount = 3;
+        geometry.firstRow = 0;
+        const int scrolls = 400;
+        const double start = nowMs();
+        std::size_t cellsQueried = 0;
+        for (int i = 0; i < scrolls; ++i) {
+            geometry.firstRow = i % 73;
+            const auto window = koma::anim::visibleCells(*anim.pageAt(0)->scene, geometry, 0, 2, 1);
+            cellsQueried += window.size();
+        }
+        const double perScroll = (nowMs() - start) / scrolls;
+        std::printf("  X-sheet scroll: %.4f ms per 24x3 window over %d scroll steps "
+                    "(%zu cells queried, no full-sheet enumeration)\n",
+                    perScroll, scrolls, cellsQueried);
+        CHECK(cellsQueried == static_cast<std::size_t>(scrolls) * 24 * 3);
+    }
 
     // History memory stays bounded under a small budget: the oldest entries go,
     // the newest survive, and the total never drifts past the budget.
