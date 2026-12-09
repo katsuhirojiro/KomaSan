@@ -23,7 +23,15 @@ int main(int argc, char** argv) {
     // `--illustration` opens the drawing workspace; the X-sheet stays the default
     // so the existing smoke test keeps its meaning.
     const QStringList arguments = app.arguments();
-    const bool illustration = arguments.contains(QStringLiteral("--illustration"));
+    // `--storyboard N`: the same drawing workspace, opened on an N-page board, so
+    // storyboard pages and illustration pages are the *same* document and the same
+    // canvas rather than two features that look alike.
+    const int storyboardIndex = arguments.indexOf(QStringLiteral("--storyboard"));
+    const int storyboardPages = storyboardIndex >= 0 && storyboardIndex + 1 < arguments.size()
+                                    ? arguments.at(storyboardIndex + 1).toInt()
+                                    : 0;
+    const bool illustration =
+        arguments.contains(QStringLiteral("--illustration")) || storyboardPages > 1;
 
     qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
     qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
@@ -42,7 +50,10 @@ int main(int argc, char** argv) {
     QQuickView view;
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     if (illustration) {
-        if (!canvasController.newIllustration(1600, 1200)) {
+        const bool created = storyboardPages > 1
+                                 ? canvasController.newStoryboard(storyboardPages, 1600, 1200)
+                                 : canvasController.newIllustration(1600, 1200);
+        if (!created) {
             qWarning("could not create the sample page");
             return 1;
         }

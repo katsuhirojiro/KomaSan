@@ -1620,11 +1620,18 @@ koma::paint::BrushSpec* specAt(std::vector<koma::paint::BrushSpec>& specs, int i
     if (index < 0 || index >= static_cast<int>(specs.size())) return nullptr;
     return &specs[static_cast<std::size_t>(index)];
 }
+//! The const overload the getters use: they are const members, so they may not
+//! hand out a mutable reference to the spec table.
+const koma::paint::BrushSpec* constSpecAt(const std::vector<koma::paint::BrushSpec>& specs,
+                                           int index) {
+    if (index < 0 || index >= static_cast<int>(specs.size())) return nullptr;
+    return &specs[static_cast<std::size_t>(index)];
+}
 }  // namespace
 
 qreal CanvasController::toolOpacity() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->alpha) : 1.0;
 }
 
@@ -1642,7 +1649,7 @@ void CanvasController::setToolOpacity(qreal opacity) {
 
 qreal CanvasController::toolHardness() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->hardness) : 0.8;
 }
 
@@ -1660,7 +1667,7 @@ void CanvasController::setToolHardness(qreal hardness) {
 
 qreal CanvasController::toolPressureWidth() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->pressureWidth) : 0.5;
 }
 
@@ -1678,7 +1685,7 @@ void CanvasController::setToolPressureWidth(qreal share) {
 
 qreal CanvasController::toolPressureAlpha() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->pressureAlpha) : 0.4;
 }
 
@@ -1696,7 +1703,7 @@ void CanvasController::setToolPressureAlpha(qreal share) {
 
 qreal CanvasController::toolSpacing() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->spacingRatio) : 0.2;
 }
 
@@ -1714,7 +1721,7 @@ void CanvasController::setToolSpacing(qreal ratio) {
 
 qreal CanvasController::toolStabilise() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->stabiliseWeight) : 0.25;
 }
 
@@ -1732,7 +1739,7 @@ void CanvasController::setToolStabilise(qreal weight) {
 
 qreal CanvasController::toolPredictMs() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->predictMs) : 0.0;
 }
 
@@ -1750,7 +1757,7 @@ void CanvasController::setToolPredictMs(qreal ms) {
 
 qreal CanvasController::toolTaperPx() const {
     QMutexLocker lock(&m_mutex);
-    koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
+    const koma::paint::BrushSpec* spec = constSpecAt(m_specs, m_brushIndex);
     return spec ? static_cast<qreal>(spec->taperEndsPx) : 0.0;
 }
 

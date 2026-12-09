@@ -21,7 +21,7 @@ constexpr std::int64_t kMouseSuppressionUs = 500 * 1000;
 
 koma::paint::PointerKind kindForDevice(const QPointingDevice* device) {
     if (!device) return koma::paint::PointerKind::Unknown;
-    switch (device->type()) {
+    switch (device->pointerType()) {
         case QPointingDevice::PointerType::Pen:
             return koma::paint::PointerKind::Stylus;
         case QPointingDevice::PointerType::Eraser:
