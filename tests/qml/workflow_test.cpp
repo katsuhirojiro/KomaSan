@@ -651,14 +651,23 @@ void WorkflowTest::fullWorkflow() {
     const Page* reopened = rig.canvas.document().pageById(std::uint32_t(sheetPage));
     QVERIFY2(reopened && reopened->scene, "the X-sheet must come back");
     const koma::anim::Level* level = reopened->scene->levelAt(0);
-    QCOMPARE(level->cell(0).drawingId(), level->cell(1).drawingId());
     const koma::anim::Drawing* reopenedFirst =
         level->findDrawingByNumber(koma::anim::DrawingNumber{first, {}});
     const koma::anim::Drawing* reopenedSecond =
         level->findDrawingByNumber(koma::anim::DrawingNumber{second, {}});
     QVERIFY(reopenedFirst && reopenedSecond);
+    // What must survive is the relationship the artist reads off the sheet: the
+    // first cell exposes drawing `first`, the second exposes `second`. Ids are
+    // internal and are checked where they are created, not across a file.
     QCOMPARE(level->cell(0).drawingId(), reopenedFirst->id);
-    QCOMPARE(level->cell(1).drawingId(), reopenedSecond->id);
+    QVERIFY2(level->cell(1).drawingId() == reopenedSecond->id,
+             qPrintable(QStringLiteral("cell 1 exposes %1, drawing %2 has id %3, id of the "
+                                       "drawing numbered %4 is %5")
+                            .arg(level->cell(1).drawingId())
+                            .arg(second)
+                            .arg(reopenedSecond->id)
+                            .arg(level->drawings.empty() ? 0 : level->drawings.front().number.value)
+                            .arg(level->drawings.empty() ? 0 : level->drawings.front().id)));
     const std::uint32_t reopenedArtwork = reopened->artworkPageFor(reopenedFirst->id);
     QVERIFY(reopenedArtwork != 0);
     QCOMPARE(int(reopenedArtwork), artworkPage);

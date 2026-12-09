@@ -946,7 +946,21 @@ bool SheetController::renumberSelectedDrawing(int number) {
 }
 
 void SheetController::reloadEverything() {
+    // `resync` re-binds the engine, and binding clears the selection. The artist's
+    // selection is view state that a copy or a renumber must not take away, so it
+    // is captured here and put back.
+    const Spot spot = selectionSpot();
+    const int frame = m_playback.frame;
     resync();
+    if (m_document != nullptr && spot.valid) {
+        const int rows = std::max(1, rowCount());
+        const int levels = std::max(1, levelCount());
+        m_playback.frame = std::clamp(frame, 0, std::max(0, rows - 1));
+        m_engine.selection().begin(CellPos{std::clamp(spot.row, 0, rows - 1),
+                                           std::clamp(spot.level, 0, levels - 1)});
+        emit selectionChanged();
+        emit frameChanged(m_playback.frame);
+    }
     emit documentChanged();
     emit changed(QVariantMap{{QStringLiteral("firstRow"), 0},
                              {QStringLiteral("lastRow"), std::max(0, rowCount() - 1)},
