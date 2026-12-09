@@ -47,7 +47,8 @@ function(add_canvas_test name source)
     qt_add_executable(${name} ${source} ${KOMA_CANVAS_SOURCES})
     target_include_directories(${name} PRIVATE ../../src/ui/qml)
     target_link_libraries(${name} PRIVATE
-        koma_core Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+        koma_core koma_anim_xsheet
+        Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
     qt_add_resources(${name} "${name}_qml"
         PREFIX "/"
         BASE ../../src/ui/qml
