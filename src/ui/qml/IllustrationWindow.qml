@@ -481,12 +481,14 @@ Rectangle {
                         Layout.topMargin: 8
                     }
                     TextField {
+                        id: templatePathField
                         objectName: "templatePathField"
                         Layout.fillWidth: true
                         placeholderText: qsTr("image path on this device")
                         text: ""
                     }
                     SpinBox {
+                        id: templatePageCount
                         objectName: "templatePageCount"
                         from: 1
                         to: 64

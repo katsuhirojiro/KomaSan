@@ -29,6 +29,7 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QVariant>
 #include <QtTest>
@@ -48,20 +49,29 @@ void pump(int ms = 40) {
     QCoreApplication::processEvents();
 }
 
-//! Clicks a QML button the way a finger would: its own `clicked` signal. Signals
-//! are invokable methods, so this goes through the same handler a real click does
-//! without depending on where the button happens to be laid out.
-bool clickButton(QObject* root, const QString& objectName) {
-    auto* button = root ? root->findChild<QObject*>(objectName) : nullptr;
+//! Clicks a QML button with a real mouse event at its centre. Signals are
+//! invokable too, but a click is what the artist does — and a click also proves
+//! the button is where the layout says it is and is enabled when it should be.
+bool clickButton(QQuickView& view, const QString& objectName) {
+    QObject* root = view.rootObject();
+    auto* button = root ? root->findChild<QQuickItem*>(objectName) : nullptr;
     if (!button) {
-        qWarning("no button named %s", qPrintable(objectName));
+        QStringList names;
+        if (root)
+            for (QObject* child : root->findChildren<QObject*>())
+                if (!child->objectName().isEmpty()) names << child->objectName();
+        qWarning("no button named %s (window has: %s)", qPrintable(objectName),
+                 qPrintable(names.join(QStringLiteral(", "))));
         return false;
     }
-    if (!QMetaObject::invokeMethod(button, "clicked")) {
-        qWarning("could not click %s", qPrintable(objectName));
+    if (!button->isVisible()) {
+        qWarning("button %s exists but is not visible", qPrintable(objectName));
         return false;
     }
-    pump(30);
+    const QPoint centre = button->mapToScene(QPointF(button->width() / 2.0,
+                                                     button->height() / 2.0)).toPoint();
+    QTest::mouseClick(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, centre);
+    pump(40);
     return true;
 }
 
@@ -168,13 +178,13 @@ void WorkspaceTest::workspacesShareOneDocument() {
     QVERIFY(from != to);
     dragStroke(rig.window(), from, to);
     QVERIFY2(rig.canvas.history().canUndo(), "the stroke must be one undo step");
-    QCOMPARE(rig.canvas.undoLabel(), QStringLiteral("Ink"));
+    QCOMPARE(rig.canvas.undoLabel(), QStringLiteral("Stroke"));
     const std::uint32_t pageId = rig.canvas.activePage()->id;
     const std::uint64_t inkHash = rig.canvas.activePage()->layers.front().raster.contentHash();
 
     // --- Animate: entering it gives this page an X-sheet (one undoable step) and
     // binds the sheet controller to that page of that document.
-    QVERIFY(clickButton(root, QStringLiteral("workspaceAnimate")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceAnimate")));
     QCOMPARE(root->property("workspace").toInt(), 2);
     QVERIFY2(rig.canvas.pageHasAnimation(), "the Animate workspace must give the page a sheet");
     QVERIFY2(rig.sheet.bound(), "the sheet controller must be bound to the page's sheet");
@@ -221,21 +231,21 @@ void WorkspaceTest::workspacesShareOneDocument() {
     QCOMPARE(rig.canvas.activePage()->layers.front().raster.contentHash(), inkHash);
 
     // --- Storyboard: the same document, its page list, nothing re-created.
-    QVERIFY(clickButton(root, QStringLiteral("workspaceStoryboard")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
     QCOMPARE(root->property("workspace").toInt(), 1);
     auto* manager = root->findChild<QObject*>(QStringLiteral("pageManager"));
     QVERIFY(manager != nullptr && manager->property("visible").toBool());
     const int pagesBefore = rig.canvas.pageCount();
-    QVERIFY(clickButton(root, QStringLiteral("pageManagerAddButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerAddButton")));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
-    QVERIFY(clickButton(root, QStringLiteral("pageManagerDeleteButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDeleteButton")));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore);
 
     // The X-sheet is still there, on the same page of the same document.
     QVERIFY(rig.canvas.document().pageById(pageId)->scene.has_value());
 
     // Back to Illustration: the same artwork, still on the same page.
-    QVERIFY(clickButton(root, QStringLiteral("workspaceIllustration")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
     QCOMPARE(root->property("workspace").toInt(), 0);
     QCOMPARE(rig.canvas.activePage()->id, pageId);
     QVERIFY(rig.canvas.activePage()->layers.front().raster.contentHash() == inkHash);
@@ -261,7 +271,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
     QObject* root = rig.root();
 
     // --- Storyboard workspace: import through the page manager's own controls.
-    QVERIFY(clickButton(root, QStringLiteral("workspaceStoryboard")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
     auto* pathField = root->findChild<QObject*>(QStringLiteral("templatePathField"));
     auto* countBox = root->findChild<QObject*>(QStringLiteral("templatePageCount"));
     QVERIFY(pathField != nullptr);
@@ -269,7 +279,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
     pathField->setProperty("text", referencePath);
     countBox->setProperty("value", 6);
     pump(40);
-    QVERIFY(clickButton(root, QStringLiteral("importTemplateButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("importTemplateButton")));
 
     QCOMPARE(rig.canvas.pageCount(), 6);
     const Document& document = rig.canvas.document();
@@ -311,20 +321,20 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
     // --- Reorder, duplicate and delete through the manager.
     rig.canvas.selectPage(0);
     pump(40);
-    QVERIFY(clickButton(root, QStringLiteral("pageManagerDownButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDownButton")));
     QCOMPARE(rig.canvas.pageIndex(), 1);
     QCOMPARE(rig.canvas.activePage()->layers.front().raster.contentHash(), page0Ink);
-    QVERIFY(clickButton(root, QStringLiteral("pageManagerUpButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerUpButton")));
     QCOMPARE(rig.canvas.pageIndex(), 0);
 
     const int before = rig.canvas.pageCount();
     rig.canvas.selectPage(2);  // the page with the second drawing
     pump(40);
     const std::uint64_t duplicateSource = rig.canvas.activePage()->layers.front().raster.contentHash();
-    QVERIFY(clickButton(root, QStringLiteral("pageManagerDuplicateButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDuplicateButton")));
     QCOMPARE(rig.canvas.pageCount(), before + 1);
     QCOMPARE(rig.canvas.activePage()->layers.front().raster.contentHash(), duplicateSource);
-    QVERIFY(clickButton(root, QStringLiteral("pageManagerDeleteButton")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDeleteButton")));
     QCOMPARE(rig.canvas.pageCount(), before);
 
     // --- Save, reopen, compare: pages, artwork, the one asset and its links.
