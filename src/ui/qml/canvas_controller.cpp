@@ -455,6 +455,12 @@ bool CanvasController::deletePage() {
     koma::doc::Page* page = activePage();
     if (!page) return false;
     const std::uint32_t id = page->id;
+    if (m_document.pageIsLinked(id)) {
+        lock.unlock();
+        reportError(tr("This page is a drawing an X-sheet uses; remove the exposure "
+                       "or the drawing first"));
+        return false;
+    }
     if (!koma::doc::ops::removePage(m_document, m_history, id)) {
         lock.unlock();
         reportError(tr("Could not delete the page"));

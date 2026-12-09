@@ -25,6 +25,7 @@
 #include "doc/document.h"
 #include "doc/history.h"
 #include "doc/koma_file.h"
+#include "doc/layer_ops.h"
 #include "doc/sheet_history.h"
 #include "paint/live_stroke.h"
 #include "paint/tools.h"
@@ -254,10 +255,18 @@ static void testUnifiedDocument() {
     CHECK(page->artworkPageFor(unlinked) == 0);  // registered, not drawn yet
     CHECK(document.validate(nullptr));
 
-    // A page that an X-sheet still exposes cannot be deleted: same rule as assets.
-    CHECK(!document.removePage(1));
+    // A page that an X-sheet still exposes cannot be deleted: same rule as assets,
+    // enforced in the document *and* in the operation layer the UI calls.
+    const std::uint32_t artworkId = page->artworkPageFor(drawing);
+    CHECK(artworkId != 0);
+    CHECK(document.pageIsLinked(artworkId));
+    CHECK(!document.removePage(document.pageIndexById(artworkId)));
+    {
+        koma::doc::History probe;
+        CHECK(!koma::doc::ops::removePage(document, probe, artworkId));
+        CHECK(probe.undoCount() == 0);  // a refused delete leaves no history entry
+    }
     CHECK(document.pageCount() == 2);
-    CHECK(document.linkAnimationDrawing(0, unlinked, 0) == false ? false : true);
     CHECK(document.linkAnimationDrawing(0, unlinked, page->id));
     CHECK(document.validate(nullptr));
 

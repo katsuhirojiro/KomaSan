@@ -122,10 +122,7 @@ bool Document::removePage(int index) {
     // A page that an X-sheet still exposes is artwork, not a spare page: the
     // same rule as assets, so a delete can never leave an exposure pointing at
     // nothing. The caller sees "no" and can unlink first.
-    const std::uint32_t id = pages[static_cast<std::size_t>(index)].id;
-    for (const Page& page : pages)
-        for (const AnimationLink& link : page.drawingLinks)
-            if (link.artworkPageId == id) return false;
+    if (pageIsLinked(pages[static_cast<std::size_t>(index)].id)) return false;
     pages.erase(pages.begin() + index);
     return true;
 }
@@ -293,6 +290,14 @@ anim::DrawingId Document::addAnimationDrawing(int pageIndex, int width, int heig
     page->scene->levelAt(levelIndex)->addDrawing(drawingEntry);
     page->drawingLinks.push_back(AnimationLink{drawing, artworkId});
     return drawing;
+}
+
+bool Document::pageIsLinked(std::uint32_t pageId) const {
+    if (pageId == 0) return false;
+    for (const Page& page : pages)
+        for (const AnimationLink& link : page.drawingLinks)
+            if (link.artworkPageId == pageId) return true;
+    return false;
 }
 
 const Page* Document::sheetPageForDrawing(anim::DrawingId drawing) const {

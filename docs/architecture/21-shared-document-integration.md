@@ -91,8 +91,11 @@ their distinctions"; the first four are separately asserted in
 
 Two rules keep the graph honest:
 
-* A page that an X-sheet still links **cannot be deleted** (`Document::removePage`
-  refuses) — the same rule as assets, so an exposure can never point at nothing.
+* A page that an X-sheet still links **cannot be deleted** — the same rule as
+  assets, so an exposure can never point at nothing. It is enforced in
+  `Document::removePage` *and* in the operation layer the UI calls
+  (`doc::ops::removePage`), because either one alone would have left a path that
+  skipped the rule (the UI's path did, until `integration_test` was written).
 * A link must name a drawing its own sheet has, and an existing page
   (`Document::validate`), so a corrupt or doctor-ed file is refused rather than
   loaded into a broken graph.

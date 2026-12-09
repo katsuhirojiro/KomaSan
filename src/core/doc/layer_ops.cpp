@@ -242,6 +242,10 @@ bool addPage(Document& document, History& history, int width, int height,
 bool removePage(Document& document, History& history, std::uint32_t pageId) {
     const int index = document.pageIndexById(pageId);
     if (index < 0) return false;
+    // The page may be the artwork of an X-sheet drawing. Deleting it would leave
+    // an exposure pointing at nothing, so it is refused here as well as in
+    // Document::removePage: there is no path that skips the rule.
+    if (document.pageIsLinked(pageId)) return false;
     Edit edit;
     edit.kind = EditKind::PageRemove;
     edit.label = "Delete page";

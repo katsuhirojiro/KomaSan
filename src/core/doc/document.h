@@ -146,6 +146,10 @@ public:
     //! Links (or, with 0, unlinks) the artwork page of `drawing`.
     bool linkAnimationDrawing(int pageIndex, anim::DrawingId drawing,
                               std::uint32_t artworkPageId);
+    //! True when any page's X-sheet links this page as a drawing's artwork.
+    //! Such a page cannot be deleted (same rule as a referenced asset).
+    bool pageIsLinked(std::uint32_t pageId) const;
+
     //! The first page whose sheet exposes `drawing`, or nullptr.
     const Page* sheetPageForDrawing(anim::DrawingId drawing) const;
 
