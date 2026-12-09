@@ -53,8 +53,11 @@ void CanvasItem::connectController() {
         }
         const QRectF itemRect = canvasRectToItem(koma::doc::Rect{rect.x(), rect.y(),
                                                                  rect.width(), rect.height()});
-        m_lastRepaintRequest = itemRect.adjusted(-1, -1, 1, 1);
-        update(itemRect.adjusted(-1, -1, 1, 1));
+        // `QQuickPaintedItem::update` takes a QRect, and a rounded rect would clip
+        // the last row of pixels of the dirty area, so the box is expanded.
+        const QRectF expanded = itemRect.adjusted(-1.0, -1.0, 1.0, 1.0);
+        m_lastRepaintRequest = expanded;
+        update(expanded.toAlignedRect());
     });
     // Overlays (the in-progress vector stroke, the selection box) are not tiles:
     // they live only in this item, so they ask for a repaint directly.
@@ -196,11 +199,11 @@ void CanvasItem::paint(QPainter* painter) {
     if (!preview.empty()) {
         painter->setPen(Qt::NoPen);
         painter->setBrush(QColor(30, 30, 34, 255));
-        const double zoom = std::max(0.02, m_controller->cameraCopy().zoom);
+        const float zoom = std::max(0.02f, m_controller->cameraCopy().zoom);
         for (const koma::doc::VectorPoint& point : preview) {
             const QPointF centre =
                 m_controller->mapCanvasToItem(QPointF(point.x, point.y));
-            const double radius = std::max(0.75, static_cast<double>(point.radius) * zoom);
+            const double radius = static_cast<double>(std::max(0.75f, point.radius * zoom));
             painter->drawEllipse(centre, radius, radius);
         }
     }
