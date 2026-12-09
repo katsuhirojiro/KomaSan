@@ -109,6 +109,10 @@ jobs:
           fi
           exit $rc
 
+      # The two suites this directive is judged by, in a step of their own, early
+      # enough that the per-check-run annotation budget still reaches them. What
+      # is printed is the runtime evidence: which cases ran and the numbers each
+      # one verified, plus the totals.
       - name: Workflow evidence (direct, verbose)
         if: always()
         env:
@@ -135,9 +139,6 @@ jobs:
           done
           exit 0
 
-      # Shared document and workspace integration (docs 21): the gate checks and
-      # the core measurements (page switching, multipage save/reopen, X-sheet
-      # edits, history budget). Direct so its numbers survive ctest's log.
       - name: Qt-free core, bridge and QML runtime tests
         env:
           QT_QPA_PLATFORM: offscreen
@@ -298,10 +299,9 @@ jobs:
           done
           exit 0
 
-      # The two suites this directive is judged by, in a step of their own: the
-      # annotation budget is per step, and in the loop above their lines were the
-      # last ones and got dropped. What is printed here is the runtime evidence:
-      # which cases ran, the numbers each one verified, and the totals.
+      # Shared document and workspace integration (docs 21): the gate checks and
+      # the core measurements (page switching, multipage save/reopen, X-sheet
+      # edits, history budget). Direct so its numbers survive ctest's log.
       - name: Shared document and workspace integration test (direct, verbose)
         if: always()
         run: |
