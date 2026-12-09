@@ -257,10 +257,6 @@ bool CanvasController::addRasterLayer() {
     m_activeLayerId = id;
     lock.unlock();
     notifyDocumentChanged();
-    // A vector layer is only useful with a vector tool, so adding one puts the
-    // workspace into the mode it was added for instead of leaving the artist to
-    // discover that the brush now refuses to draw.
-    setToolMode(static_cast<int>(ToolMode::VectorPen));
     return true;
 }
 
@@ -320,10 +316,6 @@ bool CanvasController::duplicateActiveLayer() {
     m_activeLayerId = id;
     lock.unlock();
     notifyDocumentChanged();
-    // A vector layer is only useful with a vector tool, so adding one puts the
-    // workspace into the mode it was added for instead of leaving the artist to
-    // discover that the brush now refuses to draw.
-    setToolMode(static_cast<int>(ToolMode::VectorPen));
     return true;
 }
 
