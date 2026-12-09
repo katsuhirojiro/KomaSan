@@ -124,9 +124,9 @@ private:
         PaintStats stroke(QPoint from, QPoint to, int steps = 24) {
             PaintStats stats;
             if (stats.frames == 0) stats.frames = 0;
-            QTest::mousePress(view.window(), Qt::LeftButton, Qt::NoModifier, from);
+            QTest::mousePress(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, from);
             for (int i = 1; i <= steps; ++i) {
-                QTest::mouseMove(view.window(), from + (to - from) * i / steps);
+                QTest::mouseMove(static_cast<QQuickWindow*>(&view), from + (to - from) * i / steps);
                 QTest::qWait(2);
                 QCoreApplication::processEvents();
                 const double ms = canvas->lastPaintMs();
@@ -137,7 +137,7 @@ private:
                     stats.tiles += canvas->tilesDrawn();
                 }
             }
-            QTest::mouseRelease(view.window(), Qt::LeftButton, Qt::NoModifier, to);
+            QTest::mouseRelease(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, to);
             pump(40);
             return stats;
         }

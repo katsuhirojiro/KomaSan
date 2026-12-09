@@ -137,13 +137,13 @@ private:
     Q_PROPERTY(qreal toolTaperPx READ toolTaperPx WRITE setToolTaperPx NOTIFY toolChanged)
 
     // --- pointer inspector (what the hand is actually reporting) ---------
-    Q_PROPERTY(QString pointerKind READ lastPointerKindName NOTIFY pointerStatsChanged)
-    Q_PROPERTY(qreal pressure READ lastPressure NOTIFY pointerStatsChanged)
-    Q_PROPERTY(qreal tiltX READ lastTiltX NOTIFY pointerStatsChanged)
-    Q_PROPERTY(qreal tiltY READ lastTiltY NOTIFY pointerStatsChanged)
-    Q_PROPERTY(qreal orientation READ lastOrientation NOTIFY pointerStatsChanged)
-    Q_PROPERTY(int capabilities READ lastCapabilities NOTIFY pointerStatsChanged)
-    Q_PROPERTY(QString capabilityNames READ lastCapabilityNames NOTIFY pointerStatsChanged)
+    Q_PROPERTY(QString pointerKind READ pointerKind NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal pressure READ pressure NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal tiltX READ tiltX NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal tiltY READ tiltY NOTIFY pointerStatsChanged)
+    Q_PROPERTY(qreal orientation READ orientation NOTIFY pointerStatsChanged)
+    Q_PROPERTY(int capabilities READ capabilities NOTIFY pointerStatsChanged)
+    Q_PROPERTY(QString capabilityNames READ capabilityNames NOTIFY pointerStatsChanged)
     Q_PROPERTY(int stylusSamples READ stylusSamples NOTIFY pointerStatsChanged)
     Q_PROPERTY(int fingerSamples READ fingerSamples NOTIFY pointerStatsChanged)
     Q_PROPERTY(int mouseSamples READ mouseSamples NOTIFY pointerStatsChanged)
@@ -267,13 +267,17 @@ public:
     QStringList toolModeNames() const;
 
     // --- pointer inspector / latency --------------------------------------
-    QString lastPointerKindName() const { return pointerKindName(m_lastPointer.kind); }
-    qreal lastPressure() const { return static_cast<qreal>(m_lastPointer.pressure); }
-    qreal lastTiltX() const { return static_cast<qreal>(m_lastPointer.tiltX); }
-    qreal lastTiltY() const { return static_cast<qreal>(m_lastPointer.tiltY); }
-    qreal lastOrientation() const { return static_cast<qreal>(m_lastPointer.orientation); }
-    int lastCapabilities() const { return static_cast<int>(m_lastPointer.capabilities); }
-    QString lastCapabilityNames() const { return capabilityNames(m_lastPointer.capabilities); }
+    // The getter names match the QML property names exactly: a C++ test and a QML
+    // binding should not have to remember two spellings of the same number.
+    QString pointerKind() const { return koma::ui::pointerKindName(m_lastPointer.kind); }
+    qreal pressure() const { return static_cast<qreal>(m_lastPointer.pressure); }
+    qreal tiltX() const { return static_cast<qreal>(m_lastPointer.tiltX); }
+    qreal tiltY() const { return static_cast<qreal>(m_lastPointer.tiltY); }
+    qreal orientation() const { return static_cast<qreal>(m_lastPointer.orientation); }
+    int capabilities() const { return static_cast<int>(m_lastPointer.capabilities); }
+    QString capabilityNames() const {
+        return koma::ui::capabilityNames(m_lastPointer.capabilities);
+    }
     int stylusSamples() const { return m_stylusSamples; }
     int fingerSamples() const { return m_fingerSamples; }
     int mouseSamples() const { return m_mouseSamples; }

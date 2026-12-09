@@ -155,12 +155,12 @@ private:
         }
 
         void mouseStroke(QPoint from, QPoint to, int steps = 8) {
-            QTest::mousePress(view.window(), Qt::LeftButton, Qt::NoModifier, from);
+            QTest::mousePress(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, from);
             for (int i = 1; i <= steps; ++i) {
-                QTest::mouseMove(view.window(), from + (to - from) * i / steps);
+                QTest::mouseMove(static_cast<QQuickWindow*>(&view), from + (to - from) * i / steps);
                 pump(2);
             }
-            QTest::mouseRelease(view.window(), Qt::LeftButton, Qt::NoModifier, to);
+            QTest::mouseRelease(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, to);
             pump(80);
         }
     };
@@ -217,7 +217,7 @@ void InputTest::mouseIsNotAStylus() {
     // The whole point: no capabilities, so nothing downstream can invent pressure.
     QCOMPARE(f.controller.capabilities(), 0);
     QVERIFY(!f.controller.pressureActive());
-    QCOMPARE(f.controller.lastCapabilityNames(), QStringLiteral("position only"));
+    QCOMPARE(f.controller.capabilityNames(), QStringLiteral("position only"));
     QVERIFY(f.controller.mouseSamples() > 3);
     QCOMPARE(f.controller.stylusSamples(), 0);
     // ... and it still draws, at full pressure, because a person without a tablet
@@ -232,17 +232,17 @@ void InputTest::fingerDrawsAndIsReportedAsAFinger() {
     const QPoint centre = f.centre();
     const int inkBefore = documentInk(f.controller);
 
-    QTest::touchEvent(f.view.window(), touchDevice())
+    QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
         .press(0, centre)
         .commit();
     pump(10);
     for (int i = 1; i <= 6; ++i) {
-        QTest::touchEvent(f.view.window(), touchDevice())
+        QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
             .move(0, centre + QPoint(i * 12, i * 3))
             .commit();
         pump(4);
     }
-    QTest::touchEvent(f.view.window(), touchDevice())
+    QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
         .release(0, centre + QPoint(72, 18))
         .commit();
     pump(80);
@@ -264,7 +264,7 @@ void InputTest::palmAndEmulatedMouseAreRefusedWhileTheStylusIsNear() {
     QVERIFY(f.input->stylusInProximity());
 
     // The heel of the hand lands while the pen is down: refused and counted.
-    QTest::touchEvent(f.view.window(), touchDevice())
+    QTest::touchEvent(f.static_cast<QQuickWindow*>(&view), touchDevice())
         .press(0, centre + QPoint(120, 60))
         .commit();
     pump(20);
@@ -274,8 +274,8 @@ void InputTest::palmAndEmulatedMouseAreRefusedWhileTheStylusIsNear() {
     // Qt also emulates a mouse from the tablet; that must not start a second
     // stroke either.
     const int mouseBefore = f.controller.mouseSamples();
-    QTest::mousePress(f.view.window(), Qt::LeftButton, Qt::NoModifier, centre + QPoint(40, 40));
-    QTest::mouseRelease(f.view.window(), Qt::LeftButton, Qt::NoModifier,
+    QTest::mousePress(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, centre + QPoint(40, 40));
+    QTest::mouseRelease(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier,
                         centre + QPoint(40, 40));
     pump(20);
     QCOMPARE(f.controller.mouseSamples(), mouseBefore);

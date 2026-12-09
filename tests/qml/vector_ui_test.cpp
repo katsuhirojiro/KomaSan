@@ -127,12 +127,12 @@ private:
         }
 
         void drag(QPoint from, QPoint to, int steps = 10) {
-            QTest::mousePress(view.window(), Qt::LeftButton, Qt::NoModifier, from);
+            QTest::mousePress(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, from);
             for (int i = 1; i <= steps; ++i) {
-                QTest::mouseMove(view.window(), from + (to - from) * i / steps);
+                QTest::mouseMove(static_cast<QQuickWindow*>(&view), from + (to - from) * i / steps);
                 pump(3);
             }
-            QTest::mouseRelease(view.window(), Qt::LeftButton, Qt::NoModifier, to);
+            QTest::mouseRelease(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, to);
             pump(80);
         }
     };
@@ -220,8 +220,8 @@ void VectorUiTest::selectionMoveScaleRotateAreUndoable() {
     // Select by clicking the stroke itself, through the input item.
     f.controller.toolMode = 4;  // VectorSelect
     QPoint onStroke = f.windowPoint(400.0, 300.0);
-    QTest::mousePress(f.view.window(), Qt::LeftButton, Qt::NoModifier, onStroke);
-    QTest::mouseRelease(f.view.window(), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mousePress(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mouseRelease(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
     pump(40);
     QVERIFY(f.controller.hasVectorSelection());
     QVERIFY(f.controller.vectorSelectionLabel() != QStringLiteral("none"));
@@ -292,8 +292,8 @@ void VectorUiTest::vectorEraserRemovesTheStrokeUnderThePointer() {
     // Erase by pressing on the stroke in VectorErase mode.
     f.controller.toolMode = 5;
     const QPoint onStroke = f.windowPoint(400.0, 320.0);
-    QTest::mousePress(f.view.window(), Qt::LeftButton, Qt::NoModifier, onStroke);
-    QTest::mouseRelease(f.view.window(), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mousePress(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
+    QTest::mouseRelease(f.static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier, onStroke);
     pump(60);
     QCOMPARE(vectorStrokes(f.controller), 0);
     QCOMPARE(f.controller.vectorStrokes(), 0);
