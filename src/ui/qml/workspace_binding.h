@@ -31,7 +31,12 @@ namespace koma::ui {
 //! structure behind the artist's back.
 inline void followCanvasPage(SheetController& sheet, CanvasController& canvas) {
     const auto bind = [&sheet, &canvas]() {
-        koma::doc::Page* page = canvas.activePage();
+        // In Animate the canvas may be open on a drawing's artwork page, which
+        // carries no X-sheet of its own. The sheet must stay bound to the *sheet*
+        // page there: otherwise opening a drawing detaches the sheet, and the
+        // playhead it owns is lost the moment the artist starts to draw.
+        const koma::doc::Page* page = canvas.animateSheetPage();
+        if (page == nullptr) page = canvas.activePage();
         if (!page) return;
         if (!page->scene) {
             sheet.detach();

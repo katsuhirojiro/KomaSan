@@ -221,6 +221,12 @@ public:
     qreal pageWidth() const;
     qreal pageHeight() const;
 
+    //! The page whose X-sheet Animate is showing. In drawing mode the canvas may be
+    //! open on a drawing's *artwork* page, which has no sheet of its own: the
+    //! identity line, the frame queries and the sheet's own binding must read the
+    //! sheet page, not the page the brush is on.
+    const koma::doc::Page* animateSheetPage() const;
+
     // --- layers ---------------------------------------------------------
     QObject* layerModel();
     int activeLayerRow() const;
@@ -402,11 +408,6 @@ public:
     void setAnimateLevel(int level);
     bool animateDrawing() const { return m_animateDrawing; }
     void setAnimateDrawing(bool on);
-    //! The page whose X-sheet Animate is showing. In drawing mode the canvas may
-    //! be open on a drawing's *artwork* page, which has no sheet of its own: the
-    //! identity line and the frame queries must read the sheet page, not the page
-    //! the brush is on.
-    const koma::doc::Page* animateSheetPage() const;
     QString drawingIdentity() const;
     bool creatingDrawing() const { return m_pendingCreate.has_value(); }
     //! The cell (frame, level) is blank and a stroke would create a drawing.

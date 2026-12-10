@@ -958,15 +958,20 @@ void CanvasController::setAnimateDrawing(bool on) {
 }
 
 const koma::doc::Page* CanvasController::animateSheetPage() const {
+    const koma::doc::Page* active = const_cast<CanvasController*>(this)->activePage();
+    // Outside Animate drawing mode the open page *is* the sheet (or there is none).
+    if (!m_animateDrawing) return active;
+    // Inside it, an open page that owns a sheet wins: switching pages in Animate
+    // must switch the frames being read.
+    if (active && active->scene) return active;
     if (m_animateSheetPageId != 0) {
         const koma::doc::Page* remembered = m_document.pageById(m_animateSheetPageId);
         if (remembered && remembered->scene) return remembered;
     }
-    const koma::doc::Page* active = const_cast<CanvasController*>(this)->activePage();
     if (!active) return nullptr;
-    if (active->scene) return active;
-    // The open page is an artwork page: find the sheet that links it, so Animate
-    // keeps reporting the frame even while the brush is inside a drawing.
+    // The open page is an artwork page with no remembered sheet: find the sheet
+    // that links it, so the frame line never goes blank while the brush is inside
+    // a drawing.
     for (int i = 0; i < m_document.pageCount(); ++i) {
         const koma::doc::Page* candidate = m_document.pageAt(i);
         if (!candidate || !candidate->scene) continue;
