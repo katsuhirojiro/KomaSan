@@ -118,12 +118,11 @@ struct ViewCounts {
 ViewCounts countView(QObject* sheetView) {
     ViewCounts counts;
     if (sheetView == nullptr) return counts;
-    const QVariantList cellData = sheetView->property("cellData").toList();
-    counts.cells = int(cellData.size());
-    for (const QVariant& cell : cellData) {
-        const QString thumb = cell.toMap().value(QStringLiteral("thumb")).toString();
-        if (!thumb.isEmpty()) ++counts.previews;
-    }
+    // The view holds no window-wide cell array any more (rows fetch their own cells
+    // and cache them), so the count of *live* cell items is the honest measure of
+    // what the window is holding.
+    counts.cells = sheetView->property("cellItemsCreated").toInt();
+    counts.previews = sheetView->property("cellsFetched").toInt();
     // Virtualisation proof: the view is a ListView, so the number of live cell
     // previews is bounded by the window, not by the row count.
     const auto images = sheetView->findChildren<QQuickItem*>(QStringLiteral("cellThumb"));
@@ -144,6 +143,7 @@ private slots:
     void horizontalScroll();
     void playheadAndSelectionDuringScroll();
     void freshPreviewCost();
+    void twoThousandRowScroll();
     void cleanupTestCase();
 };
 
@@ -207,6 +207,10 @@ void SheetPerfTest::thousandRowScroll() {
     std::vector<double> frameMs;
     std::size_t rendersDuringScroll = 0;
     int maxRendersInAStep = 0;
+    int maxCellsCreatedInAStep = 0;
+    int cellsBeforeStep = startCounts.cells;
+    int maxFetchesInAStep = 0;
+    int fetchesBeforeStep = sheetView->property("cellsFetched").toInt();
     double worstModelStep = 0.0;
     int rowsSeen = 0;
     const int maxFirstRow = std::max(0, kRows - int(sheetView->property("visibleRows").toInt()));
@@ -224,6 +228,12 @@ void SheetPerfTest::thousandRowScroll() {
         rendersDuringScroll = renders - rendersAfterOpen;
         maxRendersInAStep = std::max(maxRendersInAStep, delta);
         rowsSeen = std::max(rowsSeen, sheetView->property("firstRow").toInt());
+        const int created = sheetView->property("cellItemsCreated").toInt();
+        maxCellsCreatedInAStep = std::max(maxCellsCreatedInAStep, created - cellsBeforeStep);
+        cellsBeforeStep = created;
+        const int fetched = sheetView->property("cellsFetched").toInt();
+        maxFetchesInAStep = std::max(maxFetchesInAStep, fetched - fetchesBeforeStep);
+        fetchesBeforeStep = fetched;
         // Every tenth step, force a real frame: synchronise the scene graph and
         // render the window with the software rasteriser.
         if (modelMs.size() % 10 == 1) {
@@ -244,6 +254,10 @@ void SheetPerfTest::thousandRowScroll() {
                 openMs, endCounts.cells, endCounts.previews);
     report("scroll model step", model);
     report("frame (grabWindow)", frame);
+    std::printf("  cell items created: %d in total, at most %d in one %d-row step; "
+                "row queries per step: at most %d\n",
+                endCounts.cells - startCounts.cells, maxCellsCreatedInAStep, kStepRows,
+                maxFetchesInAStep);
     std::printf("  renders: %zu at open, %zu after scrolling %d rows (max %d in one step)\n",
                 rendersAfterOpen, rig.sheet.thumbnailCache().renders(), rowsSeen,
                 maxRendersInAStep);
@@ -293,8 +307,18 @@ void SheetPerfTest::thousandRowScroll() {
                             .arg(qulonglong(rendersDuringScroll))
                             .arg(drawings)));
     QVERIFY(rig.sheet.thumbnailCache().byteSize() <= rig.sheet.thumbnailCache().budget());
-    QVERIFY2(endCounts.cells == startCounts.cells,
-             "the window's cell count must not grow with the sheet");
+    // Virtualisation, measured per step: a six-row step may create items only for
+    // the rows that entered the window (six rows x three columns, plus slack). It
+    // must not re-create the window, and it must not depend on the sheet's length.
+    QVERIFY2(maxCellsCreatedInAStep <= (kStepRows + 3) * 3,
+             qPrintable(QStringLiteral("one %1-row scroll step created %2 cell items")
+                            .arg(kStepRows)
+                            .arg(maxCellsCreatedInAStep)));
+    const int rowsInWindow = sheetView->property("visibleRows").toInt();
+    QVERIFY2(endCounts.visibleImages <= (rowsInWindow + 2 * 4 + 2) * 3,
+             qPrintable(QStringLiteral("%1 live previews for a %2-row window")
+                            .arg(endCounts.visibleImages)
+                            .arg(rowsInWindow)));
 
     rig.view.close();
 }
@@ -339,7 +363,7 @@ void SheetPerfTest::horizontalScroll() {
         QCoreApplication::processEvents();
         steps.push_back(step.nsecsElapsed() / 1e6);
         levelsSeen = std::max(levelsSeen, sheetView->property("firstLevel").toInt());
-        maxCells = std::max(maxCells, int(sheetView->property("cellData").toList().size()));
+        maxCells = std::max(maxCells, sheetView->property("cellItemsCreated").toInt());
     }
     // And back again: horizontal scrolling must be as reversible as vertical.
     for (int level = kColumns - 1; level >= 0; --level) {
@@ -399,6 +423,11 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     const std::size_t rendersBefore = rig.sheet.thumbnailCache().renders();
     std::vector<double> steps;
     int framesSeen = 0;
+    // Three runs of the same 60 steps: a single number from a shared runner cannot
+    // tell a real cost from a busy minute, and the mandate asks for repeats.
+    std::vector<Stats> runs;
+    for (int run = 0; run < 3; ++run) {
+    steps.clear();
     for (int step = 0; step < 60; ++step) {
         const int row = 200 + step * 3;
         QElapsedTimer timer;
@@ -411,7 +440,21 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
         steps.push_back(timer.nsecsElapsed() / 1e6);
         framesSeen = std::max(framesSeen, rig.sheet.frame());
     }
-    const Stats stats = summarise(steps);
+    const Stats runStats = summarise(steps);
+    runs.push_back(runStats);
+    std::printf("  run %d: p50 %.2f p95 %.2f max %.2f ms (%d over 16.7 ms)\n", run + 1,
+                runStats.p50, runStats.p95, runStats.max, runStats.overBudget);
+    rig.sheet.setFrame(0);
+    pump(40);
+    }
+    Stats stats{};
+    for (const Stats& run : runs) {
+        stats.p50 = std::min(stats.p50 == 0.0 ? run.p50 : stats.p50, run.p50);
+        stats.p95 = std::max(stats.p95, run.p95);
+        stats.max = std::max(stats.max, run.max);
+        stats.overBudget = std::max(stats.overBudget, run.overBudget);
+        stats.count = run.count;
+    }
     const std::size_t rendersAfter = rig.sheet.thumbnailCache().renders();
     std::printf("== sheet perf: playhead and selection during 60 scroll steps\n");
     report("scroll + frame step", stats);
@@ -433,12 +476,15 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     const QVariantMap after = rig.sheet.selection();
     QCOMPARE(after.value(QStringLiteral("row")).toInt(), 10);
     QCOMPARE(rig.sheet.frame(), 60);
-    // A jump is not a scroll: every step here moves the *window* as well, because
-    // the playhead was 200 rows away from the scroll position and the view follows
-    // it. A ListView has to build the delegates for the new window, so this budget
-    // is the jump's, not the scroll's (the scroll case above keeps the tight one).
-    QVERIFY2(stats.p95 < 90.0,
-             qPrintable(QStringLiteral("a scroll+frame jump cost p95 %1 ms").arg(stats.p95)));
+    // The 60 FPS target for the normal interaction path: a step of three rows with
+    // the playhead advancing. Measured as the *worst* p95 of three runs, so a lucky
+    // run cannot make the suite pass.
+    QVERIFY2(stats.p95 < 16.7,
+             qPrintable(QStringLiteral("a scroll+frame step cost p95 %1 ms over three runs "
+                                       "(p50 %2, max %3)")
+                            .arg(stats.p95, 0, 'f', 2)
+                            .arg(stats.p50, 0, 'f', 2)
+                            .arg(stats.max, 0, 'f', 2)));
 
     // The incremental path, measured on its own: once the playhead is inside the
     // window, stepping it must not rebuild the model at all. That is the property
@@ -472,6 +518,85 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     QVERIFY2(innerStats.p95 < 10.0,
              qPrintable(QStringLiteral("a frame step inside the window cost p95 %1 ms")
                             .arg(innerStats.p95)));
+    rig.view.close();
+}
+
+
+// -------------------------------------------------------- vertical, 2,000 rows
+//
+// The mandated sizes are 200, 1,200 and 2,000 rows. 200 is covered by the playhead
+// case (a 400-row window), 1,200 by `thousandRowScroll`; this is the long one, and
+// its point is that the *shape* of the cost does not change with the row count: a
+// scroll step creates items for the rows that entered, not for the sheet.
+void SheetPerfTest::twoThousandRowScroll() {
+    koma::tests::SheetRig rig;
+    QVERIFY(rig.canvas.newIllustration(640, 480));
+    QVERIFY(rig.canvas.ensureAnimationForPage());
+    koma::ui::followCanvasPage(rig.sheet, rig.canvas);
+
+    constexpr int kRows = 2000;
+    constexpr int kHold = 6;
+    koma::doc::Page* page = rig.canvas.document().pageAt(0);
+    QVERIFY(page && page->scene);
+    QCOMPARE(addColumn(page, "Level 2"), 1);
+    page = rig.canvas.document().pageAt(0);
+    QCOMPARE(addColumn(page, "Level 3"), 2);
+    QVERIFY(fillColumn(rig, 0, kRows, kHold) > 0);
+    QVERIFY(fillColumn(rig, 1, 400, kHold) > 0);
+    QVERIFY(fillColumn(rig, 2, 400, kHold) > 0);
+
+    QVERIFY(rig.attach());
+    QVERIFY(rig.showSheet());
+    QObject* root = rig.root();
+    QObject* sheetView = sheetViewOf(root);
+    QVERIFY(sheetView != nullptr);
+    auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
+    QVERIFY(flick != nullptr);
+    const double rowHeight = sheetView->property("rowHeight").toDouble();
+    QVERIFY(rowHeight > 0);
+    pump(80);
+
+    const int startItems = sheetView->property("cellItemsCreated").toInt();
+    std::vector<double> modelMs;
+    int maxCreated = 0;
+    int previousItems = startItems;
+    int rowsSeen = 0;
+    constexpr int kStepRows = 6;
+    const int maxFirstRow = std::max(0, kRows - int(sheetView->property("visibleRows").toInt()));
+    for (int row = 0; row <= maxFirstRow; row += kStepRows) {
+        QElapsedTimer step;
+        step.start();
+        flick->setProperty("contentY", double(row) * rowHeight);
+        QCoreApplication::processEvents();
+        modelMs.push_back(step.nsecsElapsed() / 1e6);
+        const int items = sheetView->property("cellItemsCreated").toInt();
+        maxCreated = std::max(maxCreated, items - previousItems);
+        previousItems = items;
+        rowsSeen = std::max(rowsSeen, sheetView->property("firstRow").toInt());
+    }
+    const Stats stats = summarise(modelMs);
+    std::printf("== sheet perf: %d rows, 3 columns\n", kRows);
+    report("scroll model step", stats);
+    std::printf("  cell items created in total: %d, at most %d in one step\n",
+                previousItems - startItems, maxCreated);
+    std::fflush(stdout);
+    qInfo().noquote() << QStringLiteral("sheet-perf: %1 rows: scroll p50 %2 p95 %3 max %4 ms; "
+                                        "at most %5 cell items created per 6-row step")
+                             .arg(kRows)
+                             .arg(stats.p50, 0, 'f', 2)
+                             .arg(stats.p95, 0, 'f', 2)
+                             .arg(stats.max, 0, 'f', 2)
+                             .arg(maxCreated);
+    QVERIFY2(rowsSeen >= maxFirstRow - kStepRows,
+             qPrintable(QStringLiteral("the sheet only reached row %1 of %2")
+                            .arg(rowsSeen)
+                            .arg(maxFirstRow)));
+    QVERIFY2(stats.p95 < 16.7,
+             qPrintable(QStringLiteral("a scroll step on %1 rows cost p95 %2 ms")
+                            .arg(kRows)
+                            .arg(stats.p95, 0, 'f', 2)));
+    QVERIFY2(maxCreated <= (kStepRows + 3) * 3,
+             qPrintable(QStringLiteral("one step created %1 cell items").arg(maxCreated)));
     rig.view.close();
 }
 

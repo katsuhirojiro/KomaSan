@@ -42,16 +42,22 @@ Rectangle {
     //! Rows rendered beyond the viewport, so a short drag does not show a gap.
     property int rowMargin: 4
 
-    property var rowData: []
-    //! Cells bucketed by absolute row, so a row delegate looks its cells up instead
-    //! of filtering the whole window for every row (that filter was O(rows x cells)
-    //! on every refresh, which is what a stepped playhead paid for each frame).
-    property var cellRows: ({})
+    //! Per-row caches. A row delegate reads *its own* row and nothing else, so a
+    //! scroll only costs the rows that entered the window: the previous design
+    //! rebuilt a bucket table for the whole window and every delegate's Repeater
+    //! re-created its cells with it, which is what a three-row scroll step paid for.
+    property var rowCellCache: ({})
+    property var rowStateCache: ({})
+    //! Bumped when the level window changes: cached cell arrays hold specific levels.
+    property int levelRevision: 0
+    //! Instrumentation for sheet_perf_test: how many per-row queries and how many
+    //! cell items have been created since the last reset.
+    property int cellsFetched: 0
+    property int cellItemsCreated: 0
     //! The frame the playhead is on. Kept as its own property so moving the playhead
     //! repaints two rows instead of rebuilding the window's model.
     property int playheadRow: 0
     property var assignable: []
-    property var cellData: []
     property int revisionCount: 0
     property var selectionInfo: ({ row: 0, level: 0, width: 1, height: 1 })
     property string notice: ""
@@ -88,36 +94,68 @@ Rectangle {
     }
 
     // ---------------------------------------------------------- data window
-    function windowStart() {
-        return Math.max(0, root.firstRow - root.rowMargin);
+    //! The levels the window holds: one column of margin on each side.
+    function windowLevelRange() {
+        const levelStart = Math.max(0, root.firstLevel - 1);
+        const levelCount = root.sheet
+                ? Math.min(root.sheet.levelCount - levelStart, root.visibleLevels + 2) : 0;
+        return { start: levelStart, count: Math.max(0, levelCount) };
     }
 
-    function windowCount() {
-        return Math.min(root.sheet ? root.sheet.rowCount - windowStart() : 0,
-                        root.visibleRows + root.rowMargin * 2);
+    //! One row's cells, fetched at most once per (row, level window). A delegate
+    //! calls this for its own index, so scrolling pays for the rows that entered.
+    function cellsForRow(row) {
+        if (!root.sheet || row < 0 || row >= root.sheet.rowCount)
+            return [];
+        const cached = root.rowCellCache[row];
+        if (cached !== undefined)
+            return cached;
+        const levels = windowLevelRange();
+        const cells = levels.count > 0
+                ? root.sheet.cells(row, 1, levels.start, levels.count,
+                                   root.onionBefore, root.onionAfter)
+                : [];
+        root.cellsFetched++;
+        root.rowCellCache[row] = cells;
+        return cells;
     }
 
+    //! One row's state (frame number, whether it holds a drawing).
+    function rowState(row) {
+        if (!root.sheet || row < 0 || row >= root.sheet.rowCount)
+            return { row: row, number: row + 1, hasDrawing: false, onPlayhead: false,
+                     onionDistance: 0 };
+        const cached = root.rowStateCache[row];
+        if (cached !== undefined)
+            return cached;
+        const rows = root.sheet.rows(row, 1, 0, 0);
+        const state = rows.length > 0 ? rows[0] : { row: row, number: row + 1, hasDrawing: false };
+        root.rowStateCache[row] = state;
+        return state;
+    }
+
+    //! Drop rows that left the window (plus the margin). The cache stays bounded by
+    //! the window, so a long session cannot grow it without limit.
+    function pruneRowCaches() {
+        const low = root.firstRow - root.rowMargin - 1;
+        const high = root.firstRow + root.visibleRows + root.rowMargin + 1;
+        for (const key in root.rowCellCache) {
+            const row = +key;
+            if (row < low || row > high) delete root.rowCellCache[key];
+        }
+        for (const key in root.rowStateCache) {
+            const row = +key;
+            if (row < low || row > high) delete root.rowStateCache[key];
+        }
+    }
+
+    //! A structural change (an edit, an undo, a new document): every row's data may
+    //! be different, so the caches go and the delegates are told to re-read.
     function refreshAll() {
         if (!root.sheet)
             return;
-        const start = windowStart();
-        const count = Math.max(0, windowCount());
-        const levelStart = Math.max(0, root.firstLevel - 1);
-        const levels = Math.min(root.sheet ? root.sheet.levelCount - levelStart : 0,
-                                root.visibleLevels + 2);
-        root.rowData = count > 0
-                ? root.sheet.rows(start, count, root.onionBefore, root.onionAfter) : [];
-        root.cellData = (count > 0 && levels > 0)
-                ? root.sheet.cells(start, count, levelStart, levels,
-                                   root.onionBefore, root.onionAfter) : [];
-        const buckets = {};
-        for (let i = 0; i < root.cellData.length; ++i) {
-            const cell = root.cellData[i];
-            if (!cell) continue;
-            const bucket = buckets[cell.row];
-            if (bucket) bucket.push(cell); else buckets[cell.row] = [cell];
-        }
-        root.cellRows = buckets;
+        root.rowCellCache = ({});
+        root.rowStateCache = ({});
         root.playheadRow = root.sheet.frame;
         root.assignable = root.sheet.drawingChoices();
         root.revisionCount++;
@@ -126,17 +164,12 @@ Rectangle {
             root.selectionInfo = selection;
     }
 
-    function rowInfo(row) {
-        const index = row - windowStart();
-        return (index >= 0 && index < root.rowData.length) ? root.rowData[index] : null;
-    }
+    function rowInfo(row) { return rowState(row); }
 
     function cellInfo(row, level) {
-        for (let i = 0; i < root.cellData.length; ++i) {
-            const cell = root.cellData[i];
-            if (cell && cell.row === row && cell.level === level)
-                return cell;
-        }
+        const cells = cellsForRow(row);
+        for (let i = 0; i < cells.length; ++i)
+            if (cells[i] && cells[i].level === level) return cells[i];
         return null;
     }
 
@@ -161,14 +194,21 @@ Rectangle {
     function updateViewport() {
         const firstVisibleRow = Math.floor(flick.contentY / root.rowHeight);
         const firstVisibleLevel = Math.floor(flick.contentX / root.levelWidth);
-        let changed = false;
-        if (firstVisibleRow !== root.firstRow) { root.firstRow = firstVisibleRow; changed = true; }
-        if (firstVisibleLevel !== root.firstLevel) { root.firstLevel = firstVisibleLevel; changed = true; }
-        if (changed && root.sheet) {
+        let rowChanged = false;
+        let levelChanged = false;
+        if (firstVisibleRow !== root.firstRow) { root.firstRow = firstVisibleRow; rowChanged = true; }
+        if (firstVisibleLevel !== root.firstLevel) { root.firstLevel = firstVisibleLevel; levelChanged = true; }
+        if ((rowChanged || levelChanged) && root.sheet) {
             root.sheet.setViewport(root.firstRow, root.visibleRows, root.firstLevel,
                                    root.visibleLevels, root.rowHeight, root.levelWidth,
                                    root.headerWidth);
-            refreshAll();
+            // A scroll is not an edit. Rows that stayed in the window keep their
+            // cells; the ones that entered fetch their own. Nothing is rebuilt.
+            if (levelChanged) {
+                root.rowCellCache = ({});
+                root.levelRevision++;
+            }
+            root.pruneRowCaches();
         }
     }
 
@@ -634,7 +674,9 @@ Rectangle {
             width: Math.max(flick.width, flick.contentWidth)
             height: root.rowHeight
 
-            property var info: root.rowInfo(index)
+            // Bound to `revisionCount` and to this delegate's own index: a scroll
+            // that does not change either costs this row nothing.
+            readonly property var info: { root.revisionCount; return root.rowState(index) }
             readonly property bool onPlayhead: index === root.playheadRow
             readonly property bool hasDrawing: info ? info.hasDrawing : false
             //! Onion tint, computed from the playhead rather than stored in the
@@ -649,8 +691,11 @@ Rectangle {
             // One cell per level that the window actually fetched. Cells are drawn
             // at their absolute x, so horizontal scrolling needs no re-layout.
             Repeater {
-                model: root.cellRows[index] || []
+                // The row asks for its own cells (cached), so a scroll step creates
+                // items only for the rows that entered the window.
+                model: { root.revisionCount; root.levelRevision; return root.cellsForRow(index) }
                 delegate: Item {
+                    Component.onCompleted: root.cellItemsCreated++
                     required property var modelData
                     readonly property var cell: modelData
                     x: cell.level * root.levelWidth
@@ -719,19 +764,24 @@ Rectangle {
             y: -flick.contentY
             height: flick.contentHeight
 
+            // One item per row in view plus the margin. The items are created once
+            // and only their `y` and text change as the sheet scrolls: the row
+            // numbers are the frame indices, which the view already knows.
             Repeater {
-                model: root.rowData
+                model: root.visibleRows + root.rowMargin * 2 + 2
                 delegate: Rectangle {
-                    required property var modelData
-                    y: modelData.row * root.rowHeight
+                    required property int index
+                    readonly property int row: root.firstRow - root.rowMargin + index
+                    y: row * root.rowHeight
                     width: root.headerWidth
                     height: root.rowHeight
-                    color: modelData.onPlayhead ? "#3a3216" : "#1c1c1e"
+                    visible: row >= 0 && row < (root.sheet ? root.sheet.rowCount : 0)
+                    color: row === root.playheadRow ? "#3a3216" : "#1c1c1e"
                     Label {
                         anchors.centerIn: parent
-                        color: modelData.onionDistance !== 0 ? "#8a8a94" : "#cfcfd4"
+                        color: row !== root.playheadRow ? "#cfcfd4" : "#e8d9a8"
                         font.pixelSize: 12
-                        text: modelData.number
+                        text: row + 1
                     }
                 }
             }
