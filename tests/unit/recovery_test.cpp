@@ -211,9 +211,12 @@ void testDiscard(const std::string& dir) {
     CHECK(!store.pending());
     CHECK(!std::filesystem::exists(store.path()));
     CHECK(!store.info().exists);
-    // And it can capture again afterwards, from scratch.
+    // And it can capture again afterwards. The sequence keeps counting: it is a
+    // journal identity, not a per-session count, and a monotonic number is what
+    // makes two snapshots distinguishable.
     CHECK(store.capture(document, 5000, nullptr));
-    CHECK(store.info().sequence == 1);
+    CHECK(store.info().sequence == 2);
+    CHECK(store.info().takenAtMs == 5000);
 }
 
 void testThrottle(const std::string& dir) {
@@ -279,8 +282,14 @@ void testEmptyTargetIsRefused() {
 
 void testScanAndLeftovers(const std::string& dir) {
     std::printf("== start-up scan\n");
+    // A directory of its own: the other cases leave their snapshots behind, and a
+    // scan is about what one directory holds.
+    const std::string scanDir = dir + "/scan";
+    std::error_code scanError;
+    std::filesystem::create_directories(scanDir, scanError);
+    CHECK(!scanError);
     // A leftover from an interrupted write must never be offered as a snapshot.
-    RecoveryStore stale(dir + "/stale.koma");
+    RecoveryStore stale(scanDir + "/stale.koma");
     std::FILE* file = std::fopen((stale.path() + ".tmp").c_str(), "wb");
     CHECK(file != nullptr);
     if (file != nullptr) {
@@ -289,19 +298,19 @@ void testScanAndLeftovers(const std::string& dir) {
         std::fclose(file);
     }
 
-    RecoveryStore older(dir + "/older.koma");
-    RecoveryStore newer(dir + "/newer.koma");
+    RecoveryStore older(scanDir + "/older.koma");
+    RecoveryStore newer(scanDir + "/newer.koma");
     const Document document = animationDocument();
     CHECK(older.capture(document, 9000, nullptr));
     CHECK(newer.capture(document, 9500, nullptr));
 
-    const auto found = RecoveryStore::scan(dir);
+    const auto found = RecoveryStore::scan(scanDir);
     CHECK(found.size() == 2);
     if (found.size() == 2) {
         CHECK(found[0].takenAtMs == 9500);
         CHECK(found[1].takenAtMs == 9000);
         CHECK(found[0].payloadValid);
-        CHECK(found[0].targetPath == dir + "/newer.koma");
+        CHECK(found[0].targetPath == scanDir + "/newer.koma");
     }
 }
 
@@ -335,7 +344,8 @@ void testProcessDeathRecovery(const std::string& dir) {
     CHECK(restored.ok);
     const Document& document = restored.document;
     CHECK(document.validate(nullptr));
-    CHECK(document.pageCount() == 2);
+    // The sheet page and one artwork page per drawing (two drawings).
+    CHECK(document.pageCount() == 3);
     auto* sheetPage = document.pageAt(0);
     CHECK(sheetPage != nullptr && sheetPage->scene.has_value());
     if (sheetPage != nullptr && sheetPage->scene.has_value()) {

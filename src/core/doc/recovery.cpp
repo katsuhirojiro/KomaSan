@@ -142,7 +142,7 @@ bool RecoveryStore::capture(const Document& document, std::int64_t nowMs, std::s
     if (!encoded.ok) {
         // Never flatten a snapshot over a document that does not validate: the
         // previous snapshot may be the last good copy of the artist's work.
-        if (error) *error = "document does not validate: " + encoded.error;
+        if (error) *error = encoded.error;  // already says what is wrong
         return false;
     }
 
