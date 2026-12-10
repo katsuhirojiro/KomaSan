@@ -363,12 +363,12 @@ Rectangle {
                 objectName: "copyDrawingButton"
                 text: qsTr("Copy drawing")
                 onClicked: {
-                    if (!root.bridge) return;
                     const number = root.sheet.copySelectedDrawing();
                     if (number > 0) root.showNotice(qsTr("Drawing copied as %1").arg(number));
                 }
             }
             TextField {
+                id: renumberField
                 objectName: "renumberField"
                 width: 64
                 height: 30
