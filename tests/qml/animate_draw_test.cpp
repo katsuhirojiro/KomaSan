@@ -508,10 +508,15 @@ void AnimateDrawTest::discardingRecoverableWorkChangesNothing() {
     QVERIFY(second.canvas.hasRecoverableWork());
     QVERIFY(second.attach());
     pump(40);
+    // The window may already have put a blank document on screen; what matters is
+    // that declining changes nothing at all.
+    const int pagesBefore = second.canvas.pageCount();
+    const std::uint32_t pageIdBefore = second.canvas.pageId();
     QVERIFY(clickButton(second.view, QStringLiteral("recoveryDiscardButton")));
     pump(60);
     QVERIFY2(!second.canvas.hasRecoverableWork(), "the offer must not return");
-    QVERIFY2(second.canvas.pageCount() == 0, "discarding must not adopt the snapshot");
+    QCOMPARE(second.canvas.pageCount(), pagesBefore);
+    QCOMPARE(second.canvas.pageId(), pageIdBefore);
     QVERIFY(!QFile::exists(dir + QStringLiteral("/koma-session.koma.recover")));
 }
 

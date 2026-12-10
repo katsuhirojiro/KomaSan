@@ -32,7 +32,9 @@ void check(bool ok, const char* what, int line) {
     ++g_checks;
     if (ok) return;
     ++g_failures;
-    std::printf("  FAIL %s:%d  %s\n", __FILE__, line, what);
+    // stderr so the line survives an abnormal end (stdout is block-buffered).
+    std::fprintf(stderr, "  FAIL %s:%d  %s\n", __FILE__, line, what);
+    std::fflush(stderr);
 }
 
 #define CHECK(expr) check((expr), #expr, __LINE__)
@@ -131,10 +133,17 @@ void testTruncationIsRefused(const std::string& dir) {
     // Cut the tail off: a torn write, or a file system that lost the last block.
     const std::string path = store.path();
     const std::size_t size = fileSize(path);
+    std::fprintf(stderr, "  section: snapshot is %zu bytes\n", size);
     CHECK(size > 64);
-    std::filesystem::resize_file(path, size - 7);
+    std::error_code resizeError;
+    std::filesystem::resize_file(path, size - 7, resizeError);
+    std::fprintf(stderr, "  section: truncated by 7 (%s), now %zu bytes\n",
+                 resizeError ? resizeError.message().c_str() : "ok", fileSize(path));
+    CHECK(!resizeError);
 
     const auto restored = store.restore();
+    std::fprintf(stderr, "  section: restore returned ok=%d error=%s\n", int(restored.ok),
+                 restored.error.c_str());
     CHECK(!restored.ok);
     CHECK(!restored.error.empty());
     const RecoveryInfo info = store.info();
@@ -391,17 +400,26 @@ void testCaptureCost(const std::string& dir) {
 
 int main() {
     const std::string root = scratchDir("suite");
-    testCaptureAndRestore(root);
-    testTruncationIsRefused(root);
-    testCorruptionIsRefused(root);
-    testBadHeaderIsRefused(root);
-    testDiscard(root);
-    testThrottle(root);
-    testInvalidDocumentNeverOverwritesGoodWork(root);
+    // The breadcrumbs go to stderr, which is unbuffered: if a case crashes, the
+    // last line printed is the case that crashed.
+    const auto run = [&root](const char* name, void (*fn)(const std::string&)) {
+        std::fprintf(stderr, "recovery: running %s\n", name);
+        std::fflush(stderr);
+        fn(root);
+        std::fflush(stdout);
+    };
+    run("capture and restore", testCaptureAndRestore);
+    run("truncation", testTruncationIsRefused);
+    run("corruption", testCorruptionIsRefused);
+    run("bad header", testBadHeaderIsRefused);
+    run("discard", testDiscard);
+    run("throttle", testThrottle);
+    run("invalid document guard", testInvalidDocumentNeverOverwritesGoodWork);
+    run("scan", testScanAndLeftovers);
+    run("process death", testProcessDeathRecovery);
+    run("capture cost", testCaptureCost);
+    std::fprintf(stderr, "recovery: running empty target\n");
     testEmptyTargetIsRefused();
-    testScanAndLeftovers(root);
-    testProcessDeathRecovery(root);
-    testCaptureCost(root);
 
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
