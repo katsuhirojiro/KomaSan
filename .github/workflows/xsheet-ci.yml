@@ -506,7 +506,7 @@ jobs:
           fi
           echo "::notice::Gradle build finished"
 
-      - name: Verify the package was built, then delete it
+      - name: Verify the package
         run: |
           set -eu
           APK=$(find build-android -name '*.apk' -type f | head -1)
@@ -515,12 +515,26 @@ jobs:
             find build-android -name '*.apk' -o -name '*.aab' | head
             exit 1
           fi
-          SIZE=$(stat -c%s "$APK")
-          LIBS=$(unzip -l "$APK" | grep -c 'lib/arm64-v8a/.*\.so' || true)
-          echo "::notice::Android package built: $(basename "$APK"), $SIZE bytes, $LIBS native libraries (engineering verification only; not delivered)"
+          mkdir -p dist
+          cp "$APK" dist/koma-san-qualification.apk
+          SIZE=$(stat -c%s dist/koma-san-qualification.apk)
+          LIBS=$(unzip -l dist/koma-san-qualification.apk | grep -c 'lib/arm64-v8a/.*\.so' || true)
+          echo "::notice::Android package built: koma-san-qualification.apk, $SIZE bytes, $LIBS native libraries"
           test "$SIZE" -gt 1000000 || { echo "::error::package is implausibly small"; exit 1; }
           test "$LIBS" -ge 2 || { echo "::error::package carries fewer native libraries than Qt needs"; exit 1; }
-          # No artifact is uploaded and no release is attached: the APK exists only
-          # long enough to be counted (docs/architecture/24-android-build.md).
-          rm -rf build-android
-          echo "::notice::package deleted after verification; nothing to install was delivered"
+          # The package is a *qualification* artifact: it exists so a person with the
+          # target device can test this exact build. It is uploaded as a CI artifact
+          # (retained 30 days) and is not published as a release.
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+
+      - name: Upload the qualification APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: koma-san-qualification-apk
+          path: dist/koma-san-qualification.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Qualification notes
+        run: |
+          echo "::notice::qualification APK: artifact 'koma-san-qualification-apk' ($APK_SIZE bytes, arm64-v8a, debug). Physical-device qualification status: pending (no device attached to CI)."

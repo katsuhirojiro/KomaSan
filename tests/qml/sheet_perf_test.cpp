@@ -427,6 +427,10 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     // tell a real cost from a busy minute, and the mandate asks for repeats.
     std::vector<Stats> runs;
     for (int run = 0; run < 3; ++run) {
+    // Re-anchor the caret each run: `setFrame` moves the selection's active end,
+    // and a range whose anchor is left at row 0 is a different selection.
+    rig.sheet.selectCell(10, 0);
+    pump(20);
     steps.clear();
     for (int step = 0; step < 60; ++step) {
         const int row = 200 + step * 3;
@@ -444,8 +448,6 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     runs.push_back(runStats);
     std::printf("  run %d: p50 %.2f p95 %.2f max %.2f ms (%d over 16.7 ms)\n", run + 1,
                 runStats.p50, runStats.p95, runStats.max, runStats.overBudget);
-    rig.sheet.setFrame(0);
-    pump(40);
     }
     Stats stats{};
     for (const Stats& run : runs) {
@@ -475,7 +477,7 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     // do not move the caret, and the playhead moved 60 frames.
     const QVariantMap after = rig.sheet.selection();
     QCOMPARE(after.value(QStringLiteral("row")).toInt(), 10);
-    QCOMPARE(rig.sheet.frame(), 60);
+    QCOMPARE(rig.sheet.frame(), 60 * 3);  // three runs of sixty steps
     // The 60 FPS target for the normal interaction path: a step of three rows with
     // the playhead advancing. Measured as the *worst* p95 of three runs, so a lucky
     // run cannot make the suite pass.
