@@ -43,6 +43,13 @@ Rectangle {
     property int rowMargin: 4
 
     property var rowData: []
+    //! Cells bucketed by absolute row, so a row delegate looks its cells up instead
+    //! of filtering the whole window for every row (that filter was O(rows x cells)
+    //! on every refresh, which is what a stepped playhead paid for each frame).
+    property var cellRows: ({})
+    //! The frame the playhead is on. Kept as its own property so moving the playhead
+    //! repaints two rows instead of rebuilding the window's model.
+    property int playheadRow: 0
     property var assignable: []
     property var cellData: []
     property int revisionCount: 0
@@ -103,6 +110,15 @@ Rectangle {
         root.cellData = (count > 0 && levels > 0)
                 ? root.sheet.cells(start, count, levelStart, levels,
                                    root.onionBefore, root.onionAfter) : [];
+        const buckets = {};
+        for (let i = 0; i < root.cellData.length; ++i) {
+            const cell = root.cellData[i];
+            if (!cell) continue;
+            const bucket = buckets[cell.row];
+            if (bucket) bucket.push(cell); else buckets[cell.row] = [cell];
+        }
+        root.cellRows = buckets;
+        root.playheadRow = root.sheet.frame;
         root.assignable = root.sheet.drawingChoices();
         root.revisionCount++;
         const selection = root.sheet.selection();
@@ -239,7 +255,9 @@ Rectangle {
         target: root.sheet
         function onChanged(span) { root.refreshAll(); }
         function onDocumentChanged() { root.revisionCount++; root.refreshAll(); }
-        function onFrameChanged(frame) { root.followPlayhead(); root.refreshAll(); }
+        // Moving the playhead is a repaint of two rows, not a rebuild: set the row,
+        // and let the window scroll only if the playhead left it.
+        function onFrameChanged(frame) { root.playheadRow = frame; root.followPlayhead(); }
         function onScrollToRow(row) { flick.contentY = Math.max(0, row - 2) * root.rowHeight; }
         function onSelectionChanged() {
             if (root.sheet) root.selectionInfo = root.sheet.selection();
@@ -617,18 +635,21 @@ Rectangle {
             height: root.rowHeight
 
             property var info: root.rowInfo(index)
-            readonly property bool onPlayhead: info ? info.onPlayhead : false
+            readonly property bool onPlayhead: index === root.playheadRow
             readonly property bool hasDrawing: info ? info.hasDrawing : false
+            //! Onion tint, computed from the playhead rather than stored in the
+            //! model: the playhead moves every frame and the model must not.
+            readonly property int onionDistance: index - root.playheadRow
 
             color: onPlayhead ? "#2a2413"
-                 : (info && info.onionDistance < 0) ? "#101a24"
-                 : (info && info.onionDistance > 0) ? "#241416"
+                 : (onionDistance < 0 && onionDistance >= -root.onionBefore) ? "#101a24"
+                 : (onionDistance > 0 && onionDistance <= root.onionAfter) ? "#241416"
                  : hasDrawing ? "#1b1b1f" : "#141416"
 
             // One cell per level that the window actually fetched. Cells are drawn
             // at their absolute x, so horizontal scrolling needs no re-layout.
             Repeater {
-                model: root.cellData.filter(function (cell) { return cell && cell.row === index; })
+                model: root.cellRows[index] || []
                 delegate: Item {
                     required property var modelData
                     readonly property var cell: modelData
@@ -670,7 +691,7 @@ Rectangle {
                             verticalCenter: parent.verticalCenter
                         }
                         color: cell.state === "missing" ? "#c98792"
-                             : cell.onPlayhead ? "#e8d9a8" : "#cfcfd4"
+                             : index === root.playheadRow ? "#e8d9a8" : "#cfcfd4"
                         font.pixelSize: root.density ? 14 : 12
                         text: cell.number
                     }
