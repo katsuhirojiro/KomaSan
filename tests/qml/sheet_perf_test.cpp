@@ -510,11 +510,10 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     const Stats innerStats = summarise(inner);
     const int revisionAfter = sheetView->property("revisionCount").toInt();
     report("frame step inside the window", innerStats);
-    qInfo().noquote() << QStringLiteral("sheet-perf: frame step inside the window: p50 %1 ms "
-                                        "p95 %2 ms, model rebuilds %3")
-                             .arg(innerStats.p50, 0, 'f', 2)
-                             .arg(innerStats.p95, 0, 'f', 2)
-                             .arg(revisionAfter - revisionBefore);
+    std::printf("sheet-perf: frame step inside the window: p50 %.2f ms p95 %.2f ms, "
+                "model rebuilds %d\n", innerStats.p50, innerStats.p95,
+                revisionAfter - revisionBefore);
+    std::fflush(stdout);
     QCOMPARE(revisionAfter, revisionBefore);
     QVERIFY2(innerStats.p95 < 10.0,
              qPrintable(QStringLiteral("a frame step inside the window cost p95 %1 ms")
@@ -581,13 +580,10 @@ void SheetPerfTest::twoThousandRowScroll() {
     std::printf("  cell items created in total: %d, at most %d in one step\n",
                 previousItems - startItems, maxCreated);
     std::fflush(stdout);
-    qInfo().noquote() << QStringLiteral("sheet-perf: %1 rows: scroll p50 %2 p95 %3 max %4 ms; "
-                                        "at most %5 cell items created per 6-row step")
-                             .arg(kRows)
-                             .arg(stats.p50, 0, 'f', 2)
-                             .arg(stats.p95, 0, 'f', 2)
-                             .arg(stats.max, 0, 'f', 2)
-                             .arg(maxCreated);
+    std::printf("sheet-perf: %d rows: scroll p50 %.2f p95 %.2f max %.2f ms; "
+                "at most %d cell items created per step\n",
+                kRows, stats.p50, stats.p95, stats.max, maxCreated);
+    std::fflush(stdout);
     QVERIFY2(rowsSeen >= maxFirstRow - kStepRows,
              qPrintable(QStringLiteral("the sheet only reached row %1 of %2")
                             .arg(rowsSeen)
@@ -641,11 +637,9 @@ void SheetPerfTest::playheadJumpCost() {
     }
     const Stats stats = summarise(steps);
     report("jump back to the playhead", stats);
-    qInfo().noquote() << QStringLiteral("sheet-perf: jumping back to the playhead: p50 %1 "
-                                        "p95 %2 max %3 ms")
-                             .arg(stats.p50, 0, 'f', 2)
-                             .arg(stats.p95, 0, 'f', 2)
-                             .arg(stats.max, 0, 'f', 2);
+    std::printf("sheet-perf: jumping back to the playhead: p50 %.2f p95 %.2f max %.2f ms\n",
+                stats.p50, stats.p95, stats.max);
+    std::fflush(stdout);
     QVERIFY2(stats.p95 < 60.0,
              qPrintable(QStringLiteral("a jump back to the playhead cost p95 %1 ms")
                             .arg(stats.p95)));
