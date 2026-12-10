@@ -344,3 +344,34 @@ answered here.
   measurement attached, not a claim.
 * **Per-tool settings are not persisted.** They live with the session; the document
   format does not carry them yet.
+
+## Tool differentiation is rendered output, not parameter values
+
+`tests/unit/tools_render_test.cpp` renders **the same hand** — one path, one pressure
+ramp from 0.15 to 1.0, one sample clock — through every brush and asserts the design
+intent on the pixels. Passing a path to the binary also writes the contact sheet
+(committed at `docs/evidence/tool-differentiation.png`, 1x, greyscale, 282 KB):
+
+| tool | coverage | mean alpha | edge softness | width @20 % | width @90 % |
+| --- | --- | --- | --- | --- | --- |
+| pencil | 0.0105 | 188.7 | 0.815 | 3 px | 3 px |
+| sketch pencil | 0.0153 | 167.4 | 0.978 | 3 px | 4 px |
+| ink pen | 0.0155 | 249.2 | 0.033 | 4 px | 4 px |
+| technical pen | 0.0099 | 255.0 | 0.000 | 3 px | 2 px |
+| marker | 0.0709 | 227.5 | 0.369 | 18 px | 18 px |
+| shading | 0.0787 | 72.7 | 1.000 | 15 px | 20 px |
+| vector pen | 0 | 0 | 0 | 0 | 0 |
+
+What the assertions pin down:
+
+* an ink pen's edge is harder than a pencil's (0.033 against 0.815 partial-coverage
+  pixels), and a pencil's width answers pressure while a technical pen's does not;
+* shading is the lightest mark in the set and lighter than a marker, which is denser
+  than either pencil;
+* no two raster tools produce the same image (pairwise hash comparison);
+* **the vector pen paints no pixels at all.** It used to: `LiveStroke::begin` accepted
+  a `spec.vector` brush and rendered it, producing a line indistinguishable from the
+  ink pen (coverage 0.0170 against 0.0155). It now refuses the brush outright, so an
+  editable stroke cannot be silently flattened into a raster one by a caller that
+  mixes the two up. Its cell in the contact sheet is blank on purpose;
+* the eraser removes 6,815 of 25,600 inked pixels crossing a band, and adds none.

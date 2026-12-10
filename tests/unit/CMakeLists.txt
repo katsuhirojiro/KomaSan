@@ -76,3 +76,13 @@ if(NOT MSVC)
     target_compile_options(recovery_test PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 add_test(NAME recovery_test COMMAND recovery_test)
+
+# Tool differentiation as rendered output (docs 20): the same hand through every
+# brush, with the design intent asserted on the pixels. Pass a path to also write a
+# contact sheet PNG for a human to look at.
+add_executable(tools_render_test tools_render_test.cpp)
+target_link_libraries(tools_render_test PRIVATE koma_core)
+if(NOT MSVC)
+    target_compile_options(tools_render_test PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME tools_render_test COMMAND tools_render_test)

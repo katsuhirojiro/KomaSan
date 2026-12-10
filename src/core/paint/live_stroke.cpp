@@ -48,6 +48,11 @@ bool LiveStroke::begin(doc::RasterImage& target, const BrushSpec& spec,
                        const InputSample& sample, doc::Rgba colour,
                        doc::TileRecorder* recorder) {
     if (target.empty()) return false;
+    // A vector pen does not paint pixels. It is not an ink pen with a different
+    // label: its strokes belong to a vector layer, where they are editable, and the
+    // renderer draws them from the geometry. Accepting it here would silently
+    // flatten an editable line into pixels - which is what it used to do.
+    if (spec.vector) return false;
     m_target = &target;
     m_recorder = recorder;
     m_colour = colour;
