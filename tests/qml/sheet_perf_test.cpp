@@ -522,6 +522,85 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     rig.view.close();
 }
 
+
+// -------------------------------------------------------- vertical, 2,000 rows
+//
+// The mandated sizes are 200, 1,200 and 2,000 rows: 1,200 is `thousandRowScroll`,
+// this is the long one. Its point is the *shape* of the cost - a scroll step creates
+// items for the rows that entered, not for the sheet - so it is asserted on item
+// creation as well as on time.
+void SheetPerfTest::twoThousandRowScroll() {
+    koma::tests::SheetRig rig;
+    QVERIFY(rig.canvas.newIllustration(640, 480));
+    QVERIFY(rig.canvas.ensureAnimationForPage());
+    koma::ui::followCanvasPage(rig.sheet, rig.canvas);
+
+    constexpr int kRows = 2000;
+    constexpr int kHold = 6;
+    koma::doc::Page* page = rig.canvas.document().pageAt(0);
+    QVERIFY(page && page->scene);
+    QCOMPARE(addColumn(page, "Level 2"), 1);
+    page = rig.canvas.document().pageAt(0);
+    QCOMPARE(addColumn(page, "Level 3"), 2);
+    QVERIFY(fillColumn(rig, 0, kRows, kHold) > 0);
+    QVERIFY(fillColumn(rig, 1, 400, kHold) > 0);
+    QVERIFY(fillColumn(rig, 2, 400, kHold) > 0);
+
+    QVERIFY(rig.attach());
+    QVERIFY(rig.showSheet());
+    QObject* root = rig.root();
+    QObject* sheetView = sheetViewOf(root);
+    QVERIFY(sheetView != nullptr);
+    auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
+    QVERIFY(flick != nullptr);
+    const double rowHeight = sheetView->property("rowHeight").toDouble();
+    QVERIFY(rowHeight > 0);
+    pump(80);
+
+    const int startItems = sheetView->property("cellItemsCreated").toInt();
+    std::vector<double> modelMs;
+    int maxCreated = 0;
+    int previousItems = startItems;
+    int rowsSeen = 0;
+    constexpr int kStepRows = 6;
+    const int maxFirstRow = std::max(0, kRows - int(sheetView->property("visibleRows").toInt()));
+    for (int row = 0; row <= maxFirstRow; row += kStepRows) {
+        QElapsedTimer step;
+        step.start();
+        flick->setProperty("contentY", double(row) * rowHeight);
+        QCoreApplication::processEvents();
+        modelMs.push_back(step.nsecsElapsed() / 1e6);
+        const int items = sheetView->property("cellItemsCreated").toInt();
+        maxCreated = std::max(maxCreated, items - previousItems);
+        previousItems = items;
+        rowsSeen = std::max(rowsSeen, sheetView->property("firstRow").toInt());
+    }
+    const Stats stats = summarise(modelMs);
+    std::printf("== sheet perf: %d rows, 3 columns\n", kRows);
+    report("scroll model step", stats);
+    std::printf("  cell items created in total: %d, at most %d in one step\n",
+                previousItems - startItems, maxCreated);
+    std::fflush(stdout);
+    qInfo().noquote() << QStringLiteral("sheet-perf: %1 rows: scroll p50 %2 p95 %3 max %4 ms; "
+                                        "at most %5 cell items created per 6-row step")
+                             .arg(kRows)
+                             .arg(stats.p50, 0, 'f', 2)
+                             .arg(stats.p95, 0, 'f', 2)
+                             .arg(stats.max, 0, 'f', 2)
+                             .arg(maxCreated);
+    QVERIFY2(rowsSeen >= maxFirstRow - kStepRows,
+             qPrintable(QStringLiteral("the sheet only reached row %1 of %2")
+                            .arg(rowsSeen)
+                            .arg(maxFirstRow)));
+    QVERIFY2(stats.p95 < 40.0,
+             qPrintable(QStringLiteral("a scroll step on %1 rows cost p95 %2 ms")
+                            .arg(kRows)
+                            .arg(stats.p95, 0, 'f', 2)));
+    QVERIFY2(maxCreated <= (kStepRows + 3) * 3,
+             qPrintable(QStringLiteral("one step created %1 cell items").arg(maxCreated)));
+    rig.view.close();
+}
+
 // ------------------------------------------------- stepping far from the window
 //
 // Not the scroll path: if the artist has scrolled a thousand rows away and then steps
