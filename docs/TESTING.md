@@ -98,7 +98,7 @@ skin.
 | G2 | Rendering budgets met on the reference tablet | bench report (median/p95, RSS, fps) | **not started** |
 | G3 | Signed AAB installs from internal testing; 16 KB page compliance; size budget | Play console + `apkanalyzer` output | **not started** |
 | G4 | Save/recovery survives process death and power loss | fault-injection report | **not started** |
-| G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **not started** (the sheet *section* round-trips; the `.koma` container does not exist yet — see `architecture/16` §7) |
+| G5 | Format v1 round-trips all fixtures and migrates cleanly | format test log | **partly done** — the `.koma` container exists and round-trips (save/reopen in `canvas_ui_test`, `workflow_ui_test`, `integration_test`, including X-sheet links and vector strokes); migrations are not exercised because there is only one version (`architecture/16` §7) |
 | G6 | Ported X-sheet ops verified against a real OpenToonz build | signed S8 checklist (`architecture/12` §5) | **not started** — parity is derived from source reading only; engine fixtures pass but they are derived, not observed |
 
 **Reference device:** Redmi Pad SE, 6 GB RAM (Charter G.4). Additional

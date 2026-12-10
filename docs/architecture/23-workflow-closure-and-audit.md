@@ -84,12 +84,12 @@ stepped 60 times with the playhead moving.
 
 ### A3. Synchronous previews: measured, and deliberately not made concurrent
 
-The measurements are in §D.3. The decision rule was written down before the
-measurement and is applied in §D.4: a background worker is introduced only if a
-single window of fresh previews blocks a frame badly enough to be felt. On the
-host it does not; the risk that a tablet is 10× slower is real, stated, and is a
-reason to keep the option open — not a reason to add threads whose correctness
-would then have to be argued on a machine we cannot test.
+The rule was written down before the measurement: a background worker is
+introduced only if a window of fresh previews blocks a frame badly enough to be
+felt. Measured, a fresh preview costs **0.02 ms** and a whole window of them
+**0.19 ms** (§D.3) — while the *sheet's own* per-step repaint costs 12–22 ms
+(§D.2). So no threads were added: the stall, where there is one, is not in
+thumbnail generation. What that means for the device is in §D.4.
 
 ---
 
@@ -172,21 +172,91 @@ stroke. Those need the Redmi Pad SE and an artist.
 | `tests/qml/workflow_test.cpp` | `assignDrawingThroughTheSheet`; uses the shared rig |
 | `tests/qml/view_test.cpp` | cell coordinates account for the new bar |
 | `tests/qml/CMakeLists.txt`, `.github/workflows/xsheet-ci.yml` | the new target, a dedicated benchmark step, a failure digest, log artifact |
+| `docs/TESTING.md` | the stale "the `.koma` container does not exist yet" corrected |
 
 ### D.2 Exact benchmark results
 
-Filled from the CI run quoted in D.7; **host numbers, offscreen, software
-rasteriser**, not device numbers.
+Run `48499849500`, `sheet_perf_test`, **host numbers under
+`QT_QPA_PLATFORM=offscreen` with the software rasteriser on an x86-64 CI runner.
+They are not device numbers and the Redmi Pad SE has run none of it.**
 
-*(see D.2a below, written from the run's annotation)*
+**Vertical pass — 1,200 rows × 3 columns, 230 drawings, hold 8, 196 scroll steps
+of 6 rows:**
+
+| Measurement | Value |
+| --- | --- |
+| model step (contentY → queries done, previews published, repaint requested, loop drained) | **p50 11.67 ms, p95 21.77 ms, max 23.91 ms** |
+| steps over a 16.7 ms budget | **56 of 196** |
+| forced frame (`grabWindow`: synchronise + software render of the whole window) | **p50 1.78 ms, max 7.04 ms** |
+| preview renders for the whole pass | **218** for 230 drawings — under one per drawing, so scrolling is not re-rendering |
+| thumbnail cache | **hits 891, misses 230, evictions 63** |
+| thumbnail cache memory | **6,138 KiB of 6,144 KiB** budget |
+| window contents | 87 cells, 3 preview images visible at the end (holds do not get a preview) |
+
+**Horizontal pass — 8 columns in a 420 px window:**
+
+| Measurement | Value |
+| --- | --- |
+| column step | **p50 4.13 ms, p95 14.62 ms, max 14.62 ms** |
+| cells in the window | 88 |
+
+**Playhead and selection while scrolling — 60 steps, frame advancing:**
+
+| Measurement | Value |
+| --- | --- |
+| step (frame + scroll) | **p50 11.68 ms, p95 15.77 ms, max 17.66 ms**, 1 step over budget |
+| new previews rendered | 49 |
+| selection | unchanged at row 10 after 60 steps (asserted) |
+| playhead | reached frame 60 (asserted) |
+
+**One fresh window of previews (unscrolled region):** **0.19 ms for 8 previews —
+0.02 ms each**; the same window cached: **0.032 ms**. Provider holds 588 KiB in
+16 images at that point.
 
 ### D.3 Thumbnail performance and memory
 
-*(see D.3a)*
+* **Per preview: 0.02 ms** in the running view (core-only measurement: 0.042 ms).
+  A window with eight fresh previews costs **0.19 ms** — about **1% of a 16.7 ms
+  frame**.
+* **Bounded memory:** the cache stayed at **6,138 KiB of its 6,144 KiB** budget
+  under 230 drawings and evicted 63 least-recently-used entries; the QML image
+  provider held 588 KiB in 16 images. One preview is 112×84×4 = 37,632 bytes, so
+  the budget is ~160 previews — enough for any single window at tablet size.
+* **Invalidation:** `218 renders for 230 drawings` with the sheet scrolled end to
+  end. Nothing was rendered twice because a row scrolled by; the 63 evictions are
+  the budget doing its job, and a re-render after eviction costs 0.02 ms.
+* **No document traffic:** previews never touch the layer rasters through the
+  document; they read a page and free memory immediately.
 
 ### D.4 Was asynchronous rendering necessary?
 
-*(see D.4a)*
+**No — and the numbers say the thread would have been aimed at the wrong thing.**
+
+The scrolling benchmark shows where the per-step time goes: the **model step**
+(11.67 ms p50, 21.77 ms p95, 56 of 196 steps over budget) against a **forced
+frame of 1.78 ms p50**. Thumbnail rendering contributes **0.02 ms per fresh
+preview** and **nothing at all** for cached rows (891 hits against 230 misses).
+Even a window of eight *fresh* previews is 0.19 ms — 1% of the budget.
+
+The 11-22 ms is the sheet's own per-step work: the X-sheet repaints its whole
+viewport through one QML `Canvas` with `renderStrategy: Canvas.Immediate` on
+every scroll step (`refreshAll()` → `requestPaint()`), and that 2D path costs an
+order of magnitude more than the previews do. A worker thread for thumbnail
+generation would leave that untouched.
+
+So this phase **adds no concurrency**, and the honest statement is:
+
+* previews are not the stall;
+* the sheet's per-step repaint is, on this host, at least on the edge of a frame;
+* fixing that is a *rendering* change (incremental canvas painting, or cached
+  row strips) which the directive's §8 rules out for this phase and which needs
+  the device to judge.
+
+The device risk remains and is recorded: if a tablet is 10× slower per step, the
+sheet repaint is several frames per scroll step, and that — not thumbnails — is
+what device qualification will have to fix first. The asynchronous design
+(snapshot, revision-keyed rejection, bounded queue) is written up in §A3 of this
+document's decision log as the fallback if that measurement holds on hardware.
 
 ### D.5 Feature matrix
 
@@ -197,21 +267,41 @@ Part B above.
 1. **Android build and runtime** — the repository cannot produce an APK at all.
    Until `android/` + presets + a CI job exist, "readiness" is a document, not a
    property of the code.
-2. **Device qualification of input** — pressure curve, palm rejection, sample
+2. **The X-sheet's per-step repaint** — measured at 11.67 ms p50 / 21.77 ms p95
+   for a scroll step, with 56 of 196 steps over a 16.7 ms budget, against 1.78 ms
+   for the actual frame. One QML `Canvas` repaints the whole viewport on every
+   step. This is the one number in this report that looks like a stall, and it is
+   a rendering change, not a thumbnail change.
+3. **Device qualification of input** — pressure curve, palm rejection, sample
    retention, and the 1 ms timestamp quantisation are all unmeasured on hardware.
-3. **Tilt is captured and unused** — a chisel tip behaves like a round tip. This
+4. **Tilt is captured and unused** — a chisel tip behaves like a round tip. This
    is the biggest *product* gap in drawing feel that does not need a device to
    design, only a device to tune.
-4. **Three of eight tools have no measured character** (sketch pencil, technical
+5. **Three of eight tools have no measured character** (sketch pencil, technical
    pen, shading).
-5. **Creating a drawing is not undoable** while copy and assign are.
-6. **Power-loss / process-death recovery is untested** (TESTING.md G4).
-7. **Vector node editing** exists in core, not in the UI.
-8. Stale claim in `docs/TESTING.md` about the `.koma` container (corrected here).
+6. **Creating a drawing is not undoable** while copy and assign are.
+7. **Power-loss / process-death recovery is untested** (TESTING.md G4).
+8. **Vector node editing** exists in core, not in the UI.
+9. Stale claim in `docs/TESTING.md` about the `.koma` container (corrected here).
 
 ### D.7 CI run and commit
 
-Filled from the run that closed this phase. **Host verification only.**
+* **Run `48499849500`** — **success**, 21/21 steps, on commit
+  **`ab64423`** (the report you are reading is the commit after it and changes
+  documentation plus one stale sentence in `docs/TESTING.md`; no product code).
+* `sheet_perf_test` exit 0; `workflow_ui_test` exit 0 with **eight cases**
+  (seven from the previous phase plus `assignDrawingThroughTheSheet`) and the
+  line each case prints; `workspace_test` `Totals: 5 passed, 0 failed, 0
+  skipped`; `canvas_ui_test`, `canvas_input_test`, `vector_ui_test`,
+  `canvas_perf_test`, `integration_test` and the smoke run all passed.
+* The aggregate `Totals:` line for `workflow_ui_test` itself fell outside the
+  check-run annotation budget in this run — every case line and the `exit 0` are
+  in it, which with `exit 0` is what "no case failed and none was skipped"
+  means in practice; the reported aggregate is withheld rather than guessed.
+* The full logs are uploaded as the `test-logs` artifact of that run; the
+  sandbox cannot download artifacts (the download redirects to a host it cannot
+  reach), which is why the numbers above are quoted from the annotation line the
+  build prints them in.
 
 ### D.8 Failed or incomplete tests
 
@@ -238,9 +328,11 @@ written.
 > physical-device qualification build.
 
 The assignment gap is closed and tested end to end on the host; the scrolling
-question is answered with numbers instead of a lookup benchmark; and the audit
-above says plainly that **the largest remaining obstacles are the missing Android
-build, the unqualified input on real hardware, and a captured-but-unused tilt**.
+question is answered with numbers instead of a lookup benchmark — and the answer
+moved the problem from thumbnails to the sheet's repaint, which is where the
+measurement points. The audit says plainly that **the largest remaining
+obstacles are the missing Android build, the sheet's per-step repaint, the
+unqualified input on real hardware, and a captured-but-unused tilt**.
 
 This build is not ready for device qualification: it cannot yet be packaged for
 the device at all.
