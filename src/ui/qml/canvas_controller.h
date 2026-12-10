@@ -402,6 +402,11 @@ public:
     void setAnimateLevel(int level);
     bool animateDrawing() const { return m_animateDrawing; }
     void setAnimateDrawing(bool on);
+    //! The page whose X-sheet Animate is showing. In drawing mode the canvas may
+    //! be open on a drawing's *artwork* page, which has no sheet of its own: the
+    //! identity line and the frame queries must read the sheet page, not the page
+    //! the brush is on.
+    const koma::doc::Page* animateSheetPage() const;
     QString drawingIdentity() const;
     bool creatingDrawing() const { return m_pendingCreate.has_value(); }
     //! The cell (frame, level) is blank and a stroke would create a drawing.
@@ -587,6 +592,8 @@ private:
     //! The creation edit, built at press and pushed at commit so it can carry the
     //! stroke's own ink and still be one undo step (decision D-7).
     std::optional<koma::doc::Edit> m_pendingCreate;
+    //! Which page's X-sheet Animate reads (see `animateSheetPage`).
+    std::uint32_t m_animateSheetPageId = 0;
     //! The pending edit's artwork page, kept so a cancelled stroke can be rolled
     //! back without guessing.
     std::uint32_t m_pendingArtworkId = 0;

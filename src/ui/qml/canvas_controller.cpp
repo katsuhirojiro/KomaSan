@@ -933,13 +933,39 @@ void CanvasController::setAnimateDrawing(bool on) {
     {
         QMutexLocker lock(&m_mutex);
         m_animateDrawing = on;
+        if (on) {
+            // Entering Animate on a page that owns a sheet: that page is the one
+            // the frame queries read, even after the canvas moves to an artwork.
+            const koma::doc::Page* page = activePage();
+            m_animateSheetPageId = (page && page->scene) ? page->id : 0;
+        }
     }
     emit animateDrawingChanged();
     emit frameChanged();
 }
 
+const koma::doc::Page* CanvasController::animateSheetPage() const {
+    if (m_animateSheetPageId != 0) {
+        const koma::doc::Page* remembered = m_document.pageById(m_animateSheetPageId);
+        if (remembered && remembered->scene) return remembered;
+    }
+    const koma::doc::Page* active = const_cast<CanvasController*>(this)->activePage();
+    if (!active) return nullptr;
+    if (active->scene) return active;
+    // The open page is an artwork page: find the sheet that links it, so Animate
+    // keeps reporting the frame even while the brush is inside a drawing.
+    for (int i = 0; i < m_document.pageCount(); ++i) {
+        const koma::doc::Page* candidate = m_document.pageAt(i);
+        if (!candidate || !candidate->scene) continue;
+        for (const koma::doc::AnimationLink& link : candidate->drawingLinks) {
+            if (link.artworkPageId == active->id) return candidate;
+        }
+    }
+    return nullptr;
+}
+
 bool CanvasController::frameHasDrawing() const {
-    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    const koma::doc::Page* page = animateSheetPage();
     if (!page || !page->scene) return false;
     const koma::anim::Level* level = page->scene->levelAt(m_animateLevel);
     if (!level || m_frame < 0) return false;
@@ -947,7 +973,7 @@ bool CanvasController::frameHasDrawing() const {
 }
 
 int CanvasController::currentDrawingNumber() const {
-    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    const koma::doc::Page* page = animateSheetPage();
     if (!page || !page->scene) return 0;
     const koma::anim::Level* level = page->scene->levelAt(m_animateLevel);
     if (!level || m_frame < 0) return 0;
@@ -958,7 +984,7 @@ int CanvasController::currentDrawingNumber() const {
 }
 
 int CanvasController::currentHold() const {
-    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    const koma::doc::Page* page = animateSheetPage();
     if (!page || !page->scene) return 0;
     const koma::anim::Level* level = page->scene->levelAt(m_animateLevel);
     if (!level || m_frame < 0) return 0;
@@ -975,7 +1001,7 @@ int CanvasController::currentHold() const {
 }
 
 QString CanvasController::drawingIdentity() const {
-    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    const koma::doc::Page* page = animateSheetPage();
     if (!page || !page->scene)
         return tr("frame %1 · no X-sheet on this page").arg(m_frame + 1);
     const int rows = page->scene->rowCount();
@@ -995,6 +1021,7 @@ bool CanvasController::ensureAnimateTargetLocked() {
     koma::doc::Page* sheet = activePage();
     if (!sheet || !sheet->scene) return true;  // no sheet yet: an ordinary page
 
+    m_animateSheetPageId = sheet->id;
     koma::anim::Level* level = sheet->scene->levelAt(m_animateLevel);
     if (!level) return true;
     const koma::anim::Exposure cell = level->cell(m_frame);
