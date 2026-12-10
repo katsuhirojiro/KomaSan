@@ -364,6 +364,15 @@ jobs:
             done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # One warning per budget line. A warning is an annotation, which is the only
+          # channel this sandbox can read back; they are measurements, not failures.
+          for key in "playhead during scroll" "jumping back to the playhead" \
+                     "frame step inside the window" "2000 rows" "1200 rows" "horizontal"; do
+            line=$(grep -o "sheet-perf: ${key}[^\"]*" /tmp/sheet-perf.log | head -1)
+            [ -n "$line" ] && echo "::warning::${line}"
+          done
+          # And the tail, so a truncated log names the test it stopped in.
+          echo "::notice::sheet-perf log tail: $(tail -c 300 /tmp/sheet-perf.log | tr '\n' '|')"
           if [ $rc -ne 0 ]; then
             grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
               | sed 's/^/::error::  /' | head -24
