@@ -128,6 +128,20 @@ Rectangle {
         return Math.max(0, Math.floor((x + flick.contentX) / root.levelWidth));
     }
 
+    //! Is this cell inside the current block selection? A drag that starts inside
+    //! it moves the cells; anywhere else the drag scrolls the sheet.
+    function cellInSelection(row, level) {
+        if (!root.sheet) return false;
+        const sel = root.sheet.selection();
+        return row >= sel.row && row < sel.row + sel.height
+            && level >= sel.level && level < sel.level + sel.width;
+    }
+
+    //! Shift+press: extend the block to the pressed cell (anchor stays put).
+    function extendSelectionAt(row, level) {
+        if (root.sheet) root.sheet.extendSelection(row, level);
+    }
+
     function updateViewport() {
         const firstVisibleRow = Math.floor(flick.contentY / root.rowHeight);
         const firstVisibleLevel = Math.floor(flick.contentX / root.levelWidth);
