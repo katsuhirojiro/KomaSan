@@ -105,6 +105,8 @@ private slots:
     void insertingInsteadOfExtendingIsASeparateEdit();
     void playbackAdvancesAndStops();
     void firstStrokeSurvivesAProcessDeath();
+    void columnNavigationStaysInBounds();
+    void handednessSwapsTheInspectorSide();
     void discardingRecoverableWorkChangesNothing();
 
 private:
@@ -518,6 +520,88 @@ void AnimateDrawTest::discardingRecoverableWorkChangesNothing() {
     QCOMPARE(second.canvas.pageCount(), pagesBefore);
     QCOMPARE(second.canvas.pageId(), pageIdBefore);
     QVERIFY(!QFile::exists(dir + QStringLiteral("/koma-session.koma.recover")));
+}
+
+// ------------------------------------------- the two axes of an animation bar
+//
+// The compact bar carries the sheet's second axis (which column the pen is on) and
+// the handedness switch. Neither is a desktop nicety: on a tablet the drawing area
+// must be reachable with one thumb, and a sheet with three levels that cannot be
+// navigated without opening it is not a compact presentation.
+
+void AnimateDrawTest::columnNavigationStaysInBounds() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+
+    auto* label = koma::tests::itemNamed(rig.root(), "animateLevelLabel");
+    QVERIFY(label != nullptr);
+    auto* next = koma::tests::itemNamed(rig.root(), "animateLevelNextButton");
+    auto* prev = koma::tests::itemNamed(rig.root(), "animateLevelPrevButton");
+    QVERIFY(next != nullptr && prev != nullptr);
+
+    // One column: the count comes from the document's sheet, the label names it, and
+    // there is nowhere to navigate to.
+    QCOMPARE(rig.canvas.animateLevelCount(), 1);
+    QCOMPARE(rig.canvas.animateLevel(), 0);
+    QVERIFY2(!label->property("text").toString().isEmpty(), "the column must be named");
+    QVERIFY2(label->property("text").toString() != QStringLiteral("no column"),
+             qPrintable(label->property("text").toString()));
+    QVERIFY2(!next->isEnabled(), "with one column there is nothing to step to");
+
+    // Stepping stays inside the sheet at both ends: no wrap, no negative column.
+    rig.canvas.stepAnimateLevel(1);
+    QCOMPARE(rig.canvas.animateLevel(), 0);
+    rig.canvas.stepAnimateLevel(-1);
+    QCOMPARE(rig.canvas.animateLevel(), 0);
+    // A column change is not a time change.
+    rig.sheet.setFrame(2);
+    pump(40);
+    const int frame = rig.canvas.frame();
+    rig.canvas.stepAnimateLevel(1);
+    pump(20);
+    QCOMPARE(rig.canvas.frame(), frame);
+}
+
+void AnimateDrawTest::handednessSwapsTheInspectorSide() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(clickButton(rig.view, QStringLiteral("workspaceIllustration")));
+    pump(60);
+
+    auto* panel = koma::tests::itemNamed(rig.root(), "sidePanel");
+    auto* area = koma::tests::itemNamed(rig.root(), "canvasArea");
+    auto* transport = koma::tests::itemNamed(rig.root(), "animatePrevButton");
+    auto* play = koma::tests::itemNamed(rig.root(), "animatePlayButton");
+    QVERIFY(panel != nullptr && area != nullptr);
+    QVERIFY(panel->isVisible());
+    const qreal panelRight = panel->mapToScene(QPointF(0, 0)).x();
+    const qreal canvasLeft = area->mapToScene(QPointF(0, 0)).x();
+    QVERIFY2(panelRight > canvasLeft,
+             qPrintable(QStringLiteral("right-handed: inspector at %1, canvas at %2")
+                            .arg(panelRight)
+                            .arg(canvasLeft)));
+
+    QVERIFY(clickButton(rig.view, QStringLiteral("handedButton")));
+    pump(140);
+    const qreal panelLeft = panel->mapToScene(QPointF(0, 0)).x();
+    const qreal canvasNow = area->mapToScene(QPointF(0, 0)).x();
+    QVERIFY2(panelLeft < canvasNow,
+             qPrintable(QStringLiteral("left-handed: inspector at %1, canvas at %2")
+                            .arg(panelLeft)
+                            .arg(canvasNow)));
+    // The canvas keeps its size: swapping sides is not squeezing the drawing area.
+    QVERIFY2(area->width() > 240.0,
+             qPrintable(QStringLiteral("canvas width %1").arg(area->width())));
+
+    // The transport moves with it, and the controls keep their meaning: the same
+    // button still steps back one frame.
+    QVERIFY(transport != nullptr && play != nullptr);
+    if (transport != nullptr && play != nullptr) {
+        const bool mirrored =
+            transport->mapToScene(QPointF(0, 0)).x() > play->mapToScene(QPointF(0, 0)).x();
+        QVERIFY2(mirrored, "left-handed: the transport must be mirrored, not reordered by hand");
+    }
 }
 
 QTEST_MAIN(AnimateDrawTest)

@@ -101,6 +101,10 @@ private:
     Q_PROPERTY(int frame READ frame WRITE setFrame NOTIFY frameChanged)
     //! Which column a new drawing lands in, and which drawing columns show.
     Q_PROPERTY(int animateLevel READ animateLevel WRITE setAnimateLevel NOTIFY animateLevelChanged)
+    //! How many columns the sheet has, and what the current one is called: the
+    //! compact bar needs both to offer column navigation without opening the sheet.
+    Q_PROPERTY(int animateLevelCount READ animateLevelCount NOTIFY animateLevelChanged)
+    Q_PROPERTY(QString animateLevelName READ animateLevelName NOTIFY animateLevelChanged)
     //! True while the Animate workspace is in drawing mode: the first stroke on an
     //! empty frame creates the drawing, its page and its exposure as one edit.
     Q_PROPERTY(bool animateDrawing READ animateDrawing WRITE setAnimateDrawing NOTIFY animateDrawingChanged)
@@ -425,6 +429,11 @@ public:
     int frame() const { return m_frame; }
     void setFrame(int frame);
     int animateLevel() const { return m_animateLevel; }
+    int animateLevelCount() const;
+    QString animateLevelName() const;
+    //! Column navigation for the compact bar: clamped, never wrapped, and it keeps
+    //! the frame (a column change is not a time change).
+    Q_INVOKABLE void stepAnimateLevel(int delta);
     void setAnimateLevel(int level);
     bool animateDrawing() const { return m_animateDrawing; }
     void setAnimateDrawing(bool on);

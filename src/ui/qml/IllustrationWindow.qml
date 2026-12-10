@@ -363,11 +363,24 @@ Rectangle {
                     text: qsTr("Fit")
                     onClicked: root.controller.zoomToFit()
                 }
+                // Handedness swaps reach, never meaning: the inspector and the
+                // transport move to the other side, the tools keep their order.
+                Button {
+                    objectName: "handedButton"
+                    text: qsTr("Left-handed")
+                    checkable: true
+                    checked: root.leftHanded
+                    onClicked: root.leftHanded = checked
+                }
             }
         }
 
         RowLayout {
             objectName: "canvasRow"
+            // Left-handed layout mirrors the *row*, not the things in it: the
+            // inspector changes side and no control changes meaning.
+            LayoutMirroring.enabled: root.leftHanded
+            LayoutMirroring.childrenInherit: false
             // The canvas is present in all three workspaces: Storyboard draws on a
             // page and Animate draws on a drawing. Only Illustration keeps the
             // side inspector, which is why it is hidden below for the others.
@@ -850,6 +863,8 @@ Rectangle {
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
                 spacing: 6
+                LayoutMirroring.enabled: root.leftHanded
+                LayoutMirroring.childrenInherit: false
 
                 Button {
                     objectName: "animatePrevButton"
@@ -924,6 +939,33 @@ Rectangle {
                     text: qsTr("X-sheet")
                     onClicked: root.sheetOpen = true
                 }
+                // Column navigation: the sheet's other axis. A frame step is time;
+                // this is which column the pen is on, and it does not move time.
+                RowLayout {
+                    spacing: 2
+                    Button {
+                        objectName: "animateLevelPrevButton"
+                        text: "\u25C0"
+                        enabled: root.controller && root.controller.animateLevelCount > 1
+                        onClicked: if (root.controller) root.controller.stepAnimateLevel(-1)
+                    }
+                    Label {
+                        objectName: "animateLevelLabel"
+                        color: "#bcd2ee"
+                        font.pixelSize: 12
+                        text: root.controller
+                              ? (root.controller.animateLevelName.length > 0
+                                     ? root.controller.animateLevelName
+                                     : qsTr("no column"))
+                              : ""
+                    }
+                    Button {
+                        objectName: "animateLevelNextButton"
+                        text: "\u25B6"
+                        enabled: root.controller && root.controller.animateLevelCount > 1
+                        onClicked: if (root.controller) root.controller.stepAnimateLevel(1)
+                    }
+                }
                 Button {
                     objectName: "animateMoreButton"
                     text: qsTr("\u22EF")
@@ -937,7 +979,10 @@ Rectangle {
                             onTriggered: {
                                 if (!root.sheet) return;
                                 const row = root.sheet.frame;
-                                if (!root.sheet.extendExposure(0, row, 1))
+                                // The doorway the artist is looking through: the
+                                // column the pen is on, not a hard-coded first one.
+                                const level = root.controller ? root.controller.animateLevel : 0;
+                                if (!root.sheet.extendExposure(level, row, 1))
                                     root.errorText(root.sheet.lastError);
                                 else
                                     root.errorText(qsTr("Hold extended"));
@@ -948,7 +993,8 @@ Rectangle {
                             text: qsTr("Insert a frame instead")
                             onTriggered: {
                                 if (!root.sheet) return;
-                                if (!root.sheet.insertInsteadOfExtend(0, root.sheet.frame, 1))
+                                const level = root.controller ? root.controller.animateLevel : 0;
+                                if (!root.sheet.insertInsteadOfExtend(level, root.sheet.frame, 1))
                                     root.errorText(root.sheet.lastError);
                             }
                         }

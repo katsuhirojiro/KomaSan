@@ -1102,6 +1102,26 @@ void CanvasController::setAnimateLevel(int level) {
     emit frameChanged();
 }
 
+int CanvasController::animateLevelCount() const {
+    const koma::doc::Page* page = animateSheetPage();
+    if (!page || !page->scene) return 0;
+    return page->scene->levelCount();
+}
+
+QString CanvasController::animateLevelName() const {
+    const koma::doc::Page* page = animateSheetPage();
+    if (!page || !page->scene) return {};
+    const auto& levels = page->scene->levels;
+    if (m_animateLevel < 0 || m_animateLevel >= static_cast<int>(levels.size())) return {};
+    return QString::fromStdString(levels[static_cast<std::size_t>(m_animateLevel)].name);
+}
+
+void CanvasController::stepAnimateLevel(int delta) {
+    const int count = animateLevelCount();
+    if (count <= 0 || delta == 0) return;
+    setAnimateLevel(std::clamp(m_animateLevel + delta, 0, count - 1));
+}
+
 void CanvasController::setAnimateDrawing(bool on) {
     if (on == m_animateDrawing) return;
     {
