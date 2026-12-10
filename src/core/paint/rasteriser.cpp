@@ -28,10 +28,31 @@ float grainFactor(const BrushSpec& spec, const Dab& dab, int x, int y) {
 }  // namespace
 
 doc::Rect dabBounds(const Dab& dab) {
-    const int r = static_cast<int>(std::ceil(dab.radius)) + 1;
+    // A chisel's long axis is `stretch` times the radius: the bound is the long
+    // axis in every direction, so the ellipse is always fully covered.
+    const float reach = dab.radius * std::max(1.0f, dab.stretch);
+    const int r = static_cast<int>(std::ceil(reach)) + 1;
     return {static_cast<int>(std::floor(dab.x)) - r, static_cast<int>(std::floor(dab.y)) - r,
             r * 2 + 1, r * 2 + 1};
 }
+
+namespace {
+
+//! Distance in the dab's own space: the ellipse of a chisel tip becomes a circle
+//! of the same radius, so one coverage function serves both shapes. Area is kept,
+//! so tilt changes the shape of the mark and not how much ink it lays down.
+inline float dabDistance(float dx, float dy, const Dab& dab) {
+    const float stretch = dab.stretch;
+    if (!(stretch > 1.0001f)) return std::sqrt(dx * dx + dy * dy);
+    const float c = std::cos(dab.azimuth);
+    const float s = std::sin(dab.azimuth);
+    const float along = dx * c + dy * s;
+    const float across = -dx * s + dy * c;
+    return std::sqrt((along / stretch) * (along / stretch) +
+                     (across * stretch) * (across * stretch));
+}
+
+}  // namespace
 
 float dabCoverage(float distancePx, float radiusPx, float hardness) {
     if (radiusPx <= 0.0f) return 0.0f;
@@ -104,7 +125,7 @@ void StrokeMask::stamp(const Dab& dab, float hardness) {
         for (int x = area.x; x < area.right(); ++x) {
             const float dx = static_cast<float>(x) + 0.5f - dab.x;
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
-            const float distance = std::sqrt(dx * dx + dy * dy);
+            const float distance = dabDistance(dx, dy, dab);
             const float coverage = dabCoverage(distance, radius, hardness);
             if (coverage <= 0.0f) continue;
             const auto value = static_cast<std::uint8_t>(
@@ -133,7 +154,7 @@ void rasteriseDab(doc::RasterImage& target, const Dab& dab, const BrushSpec& spe
         for (int x = area.x; x < area.right(); ++x) {
             const float dx = static_cast<float>(x) + 0.5f - dab.x;
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
-            const float distance = std::sqrt(dx * dx + dy * dy);
+            const float distance = dabDistance(dx, dy, dab);
             float coverage = dabCoverage(distance, radius, spec.hardness);
             if (coverage <= 0.0f) continue;
             coverage *= grainFactor(spec, dab, x, y);

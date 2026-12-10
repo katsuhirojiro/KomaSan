@@ -21,8 +21,10 @@ doc::Rect padded(const doc::Rect& rect) {
     return {rect.x - 1, rect.y - 1, rect.width + 2, rect.height + 2};
 }
 
-//! The dab a press leaves before the hand moves: a tap must be a dot.
-Dab dotDab(const BrushSpec& spec, geom::Vec2 at, float pressure, std::uint32_t seed) {
+//! The dab a press leaves before the hand moves: a tap must be a dot. With the pen
+//! laid over, "a dot" is the shape of the tip, not a circle.
+Dab dotDab(const BrushSpec& spec, geom::Vec2 at, float pressure, std::uint32_t seed,
+           float tiltX = 0.0f, float tiltY = 0.0f) {
     Dab dab;
     dab.x = at.x;
     dab.y = at.y;
@@ -30,6 +32,13 @@ Dab dotDab(const BrushSpec& spec, geom::Vec2 at, float pressure, std::uint32_t s
     dab.alpha = alphaForPressure(spec, pressure);
     dab.arc = 0.0f;
     dab.seed = seed;
+    if (spec.tiltWidth > 0.0f) {
+        const float degrees = std::sqrt(tiltX * tiltX + tiltY * tiltY);
+        if (degrees > 1.0f) {
+            dab.stretch = 1.0f + spec.tiltWidth * 2.0f * std::clamp(degrees / 60.0f, 0.0f, 1.0f);
+            dab.azimuth = std::atan2(tiltY, tiltX);
+        }
+    }
     return dab;
 }
 
@@ -73,7 +82,8 @@ bool LiveStroke::begin(doc::RasterImage& target, const BrushSpec& spec,
     const Dab dot = dotDab(spec, stabilised, sample.pressure,
                            geom::hash2d(static_cast<int>(stabilised.x * 8.0f),
                                         static_cast<int>(stabilised.y * 8.0f),
-                                        static_cast<std::uint32_t>(sample.timeUs)));
+                                        static_cast<std::uint32_t>(sample.timeUs)),
+                           sample.tiltX, sample.tiltY);
     drawPreview({dot});
     return true;
 }
@@ -203,7 +213,7 @@ LiveStroke::Update LiveStroke::addSample(const InputSample& sample, std::int64_t
     const geom::Vec2 stabilised = m_stabiliser.push(raw);
     m_predictor.push(stabilised, sample.timeUs);
     m_builder.addPoint(stabilised, sample.pressure, m_sampler.lastSpeedPxPerS(),
-                       m_sampler.pathLengthPx());
+                       m_sampler.pathLengthPx(), sample.tiltX, sample.tiltY);
     m_stats.lengthPx = m_builder.lengthPx();
 
     // 4. Burn the dabs that became final.

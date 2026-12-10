@@ -28,6 +28,8 @@ BrushSpec brushSpec(BrushId id) {
         spec.taperEndsPx = 0.0f;
         spec.stabiliseWeight = 0.25f;
         spec.predictMs = 0.0f;
+        // Graphite has an edge, but a pencil is barely ever laid flat.
+        spec.tiltWidth = 0.30f;
         break;
     case BrushId::SketchPencil:
         // Softer, wider, heavier grain, more taper: construction drawing.
@@ -45,6 +47,10 @@ BrushSpec brushSpec(BrushId id) {
         spec.taperEndsPx = 6.0f;
         spec.stabiliseWeight = 0.35f;
         spec.predictMs = 4.0f;
+        // Construction drawing is done with the pencil on its side: the widest
+        // tilt response of any tool, so shading and blocking read differently
+        // from a line.
+        spec.tiltWidth = 0.90f;
         break;
     case BrushId::InkPen:
         // Ink: hard edge, near-opaque, width barely moves with pressure, speed
@@ -82,6 +88,8 @@ BrushSpec brushSpec(BrushId id) {
         spec.stabiliseWeight = 0.20f;
         spec.predictMs = 6.0f;
         spec.blend = doc::BlendMode::Multiply;
+        // A marker is a chisel: turn it and the stroke changes width.
+        spec.tiltWidth = 0.60f;
         break;
     case BrushId::Eraser:
         // Eraser: hard round, removes coverage rather than painting white.
@@ -119,6 +127,8 @@ BrushSpec brushSpec(BrushId id) {
         spec.taperEndsPx = 0.0f;
         spec.stabiliseWeight = 0.10f;
         spec.predictMs = 4.0f;
+        // A ruling pen's nib points at the paper: tilt must change nothing.
+        spec.tiltWidth = 0.0f;
         break;
     case BrushId::Shading:
         // Shading: wide, soft, very translucent, multiply, and slow to build up.
@@ -139,6 +149,8 @@ BrushSpec brushSpec(BrushId id) {
         spec.stabiliseWeight = 0.30f;
         spec.predictMs = 6.0f;
         spec.blend = doc::BlendMode::Multiply;
+        // Broad side-of-the-lead shading is the whole point of the tool.
+        spec.tiltWidth = 0.75f;
         break;
     case BrushId::VectorPen:
         // Same curve mathematics as ink, but the stroke stays editable: fewer

@@ -47,7 +47,7 @@ float StrokeBuilder::spacingAt(float pressure) const {
 }
 
 void StrokeBuilder::addPoint(geom::Vec2 position, float pressure, float speedPxPerS,
-                             float arcFromStart) {
+                             float arcFromStart, float tiltX, float tiltY) {
     if (m_points.empty()) return;
     const geom::Vec2 last = m_points.back().pos;
     const float moved = geom::distance(last, position);
@@ -58,9 +58,11 @@ void StrokeBuilder::addPoint(geom::Vec2 position, float pressure, float speedPxP
     if (moved < 0.05f) {
         m_points.back().pressure = pressure;
         m_points.back().speed = speedPxPerS;
+        m_points.back().tiltX = tiltX;
+        m_points.back().tiltY = tiltY;
         return;
     }
-    m_points.push_back({position, pressure, arcFromStart, speedPxPerS});
+    m_points.push_back({position, pressure, arcFromStart, speedPxPerS, tiltX, tiltY});
 
     // With n points, segments 0..n-3 have full look-ahead and are final.
     const int n = static_cast<int>(m_points.size());
@@ -126,6 +128,20 @@ float StrokeBuilder::emitSegment(int index, float carry, std::vector<Dab>& out) 
                 dab.radius *= std::clamp(thin, 0.25f, 1.0f);
             }
             dab.arc = a.arc + travelled * (b.arc - a.arc) / segmentLength;
+            // A chisel tip: laying the pen over stretches the footprint along the
+            // direction it leans and shrinks it across, at constant area. A round
+            // tip (tiltWidth 0, or no tilt reported) keeps stretch 1 and the dab
+            // loop is exactly what it was.
+            if (m_spec.tiltWidth > 0.0f) {
+                const float tiltX = a.tiltX + (b.tiltX - a.tiltX) * t;
+                const float tiltY = a.tiltY + (b.tiltY - a.tiltY) * t;
+                const float degrees = std::sqrt(tiltX * tiltX + tiltY * tiltY);
+                if (degrees > 1.0f) {
+                    const float laid = std::clamp(degrees / 60.0f, 0.0f, 1.0f);
+                    dab.stretch = 1.0f + m_spec.tiltWidth * 2.0f * laid;
+                    dab.azimuth = std::atan2(tiltY, tiltX);
+                }
+            }
             dab.seed = geom::hash2d(static_cast<int>(dab.x * 16.0f),
                                     static_cast<int>(dab.y * 16.0f), m_strokeSeed);
             dab.alpha *= taperFactor(dab.arc, m_arcFromStart);

@@ -22,6 +22,7 @@
 #include "paint/tools.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -873,6 +874,78 @@ void testToolCharacter() {
     CHECK(std::string(paint::brushName(paint::BrushId::InkPen)) == "Ink pen");
 }
 
+
+// ------------------------------------------------------------------ stylus tilt
+
+//! Height of the inked band for a horizontal stroke. The stroke path is fixed, so
+//! this is the footprint measured across the stroke: what a chisel tip changes.
+struct TiltProbe {
+    int height = 0;
+    std::uint64_t hash = 0;
+    int ink = 0;
+};
+
+TiltProbe probeTilt(paint::BrushId id, float tiltX, float tiltY) {
+    RasterImage image(240, 160);
+    std::vector<paint::InputSample> samples;
+    for (int i = 0; i < 40; ++i) {
+        paint::InputSample sample = sampleAt(40.0f + i * 4.0f, 80.0f, 1000 + i * 8000, 1.0f,
+                                             i == 0 ? paint::Phase::Press : paint::Phase::Move);
+        sample.tiltX = tiltX;
+        sample.tiltY = tiltY;
+        sample.capabilities = paint::CapPressure | paint::CapTilt;
+        samples.push_back(sample);
+    }
+    runStroke(image, paint::brushSpec(id), samples, kInk);
+    int minY = image.height();
+    int maxY = -1;
+    int ink = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            if (image.pixel(x, y).a < 8) continue;
+            ++ink;
+            minY = std::min(minY, y);
+            maxY = std::max(maxY, y);
+        }
+    }
+    TiltProbe probe;
+    probe.height = maxY >= 0 ? maxY - minY + 1 : 0;
+    probe.ink = ink;
+    probe.hash = image.contentHash();
+    return probe;
+}
+
+void testTiltFootprint() {
+    // A chisel tip: laid along the stroke it draws a narrow band, laid across the
+    // stroke it draws a broad one. Same brush, same path, same pressure - only the
+    // angle of the pen changed, and the mark changed with it.
+    for (paint::BrushId id : {paint::BrushId::SketchPencil, paint::BrushId::Shading,
+                              paint::BrushId::Marker}) {
+        const TiltProbe upright = probeTilt(id, 0.0f, 0.0f);
+        const TiltProbe along = probeTilt(id, 55.0f, 0.0f);
+        const TiltProbe across = probeTilt(id, 0.0f, 55.0f);
+        CHECK(upright.height > 0);
+        CHECK(along.height < upright.height);   // narrow edge, not a fatter point
+        CHECK(across.height > upright.height);  // broadside
+        CHECK(along.hash != upright.hash);
+        CHECK(across.hash != along.hash);
+        CHECK(upright.ink > 0);
+    }
+
+    // The ruling pen's nib points at the paper: tilt must change nothing at all,
+    // so a technical line is the same line however the artist holds the pen.
+    const TiltProbe penUpright = probeTilt(paint::BrushId::TechnicalPen, 0.0f, 0.0f);
+    const TiltProbe penAlong = probeTilt(paint::BrushId::TechnicalPen, 55.0f, 0.0f);
+    const TiltProbe penAcross = probeTilt(paint::BrushId::TechnicalPen, 0.0f, 55.0f);
+    CHECK(penUpright.hash == penAlong.hash);
+    CHECK(penUpright.hash == penAcross.hash);
+
+    // Ink is a round nib as well; the two chisel tools above are what make the set
+    // read as different tools rather than as one brush with different numbers.
+    CHECK(paint::brushSpec(paint::BrushId::InkPen).tiltWidth == 0.0f);
+    CHECK(paint::brushSpec(paint::BrushId::SketchPencil).tiltWidth > 0.5f);
+}
+
 // ----------------------------------------------------------- live pipeline
 
 void testLiveStrokePipeline() {
@@ -1011,6 +1084,8 @@ int main() {
     testStrokeBuilder();
     std::printf("== tool character\n");
     testToolCharacter();
+    std::printf("== stylus tilt\n");
+    testTiltFootprint();
     std::printf("== live pipeline\n");
     testLiveStrokePipeline();
     std::printf("== performance\n");

@@ -36,6 +36,11 @@ struct BrushSpec {
     float pressureAlpha = 0.4f;   //!< 0..1 share of the coverage controlled by pressure
     float hardness = 0.8f;        //!< 0 = fully soft edge, 1 = hard edge
     float spacingRatio = 0.2f;    //!< dab spacing as a fraction of the radius
+    //! How much laying the pen over lengthens the dab: 0 means a round tip that
+    //! never changes shape (an ink pen's nib points at the paper), 1 means a very
+    //! pronounced chisel. The footprint keeps its area, so tilt changes the
+    //! *shape* of the mark, not its weight.
+    float tiltWidth = 0.0f;
     float alpha = 0.6f;           //!< per-dab coverage at full pressure
     float grain = 0.0f;           //!< paper grain amplitude, 0..1
     float grainScalePx = 1.0f;    //!< grain cell size

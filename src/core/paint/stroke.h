@@ -32,6 +32,12 @@ struct Dab {
     float arc = 0.0f;
     //! Deterministic grain seed: identical output on every run and every device.
     std::uint32_t seed = 0;
+    //! Chisel footprint: the direction the pen is laid over (radians) and how far
+    //! the dab is stretched along it. 1/0 is a round tip, which is what every
+    //! stroke that reports no tilt keeps. An ellipse, not a circle: laying a
+    //! pencil over draws a broad edge, not a fatter point.
+    float azimuth = 0.0f;
+    float stretch = 1.0f;
 };
 
 class StrokeBuilder {
@@ -41,8 +47,10 @@ public:
 
     //! Adds a stabilised position. `speedPxPerS` drives ink thinning,
     //! `arcFromStart` is the distance the hand has travelled.
+    //! `tiltX`/`tiltY` are degrees from the surface normal, as the device reports
+    //! them; they only matter for brushes that declare a tilt width.
     void addPoint(geom::Vec2 position, float pressure, float speedPxPerS,
-                  float arcFromStart);
+                  float arcFromStart, float tiltX = 0.0f, float tiltY = 0.0f);
 
     //! Marks the stroke finished: the tail is folded into the stable list with
     //! the exit taper applied, and a stroke without movement becomes one dot.
@@ -66,6 +74,8 @@ private:
         float pressure = 1.0f;
         float arc = 0.0f;
         float speed = 0.0f;
+        float tiltX = 0.0f;
+        float tiltY = 0.0f;
     };
 
     //! Emits dabs for segment `index` (points[index] → points[index+1]).
