@@ -528,6 +528,38 @@ jobs:
             }
           echo "::notice::configure OK: $(grep -c . /tmp/android-configure.log) lines"
 
+      - name: Point Gradle at a Maven Central mirror
+        run: |
+          set -eu
+          # repo.maven.apache.org answers 429 to this address range often enough that
+          # three runs in a row lost the qualification package while resolving two
+          # benign artifacts (jsr305, javawriter - both pulled in by the Android
+          # plugin). Gradle applies init scripts from $GRADLE_USER_HOME/init.d to every
+          # build, so this rewrites the *existing* repository entries instead of
+          # asking the generated Android project to declare new ones.
+          INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$INIT_DIR"
+          printf '%s\n' \
+            'import org.gradle.api.artifacts.repositories.MavenArtifactRepository' \
+            '' \
+            "def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'" \
+            'def redirect = { repos ->' \
+            '    repos.withType(MavenArtifactRepository).configureEach { repo ->' \
+            "        if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {" \
+            '            repo.url = MIRROR' \
+            '        }' \
+            '    }' \
+            '}' \
+            'gradle.settingsEvaluated { settings ->' \
+            '    redirect(settings.buildscript.repositories)' \
+            '    redirect(settings.pluginManagement.repositories)' \
+            '    settings.gradle.allprojects { project ->' \
+            '        redirect(project.buildscript.repositories)' \
+            '        redirect(project.repositories)' \
+            '    }' \
+            '}' > "$INIT_DIR/maven-central-mirror.gradle"
+          echo "::notice::Gradle will resolve Maven Central through the mirror"
+
       - name: Build the APK (Gradle)
         run: |
           set -eu
@@ -543,6 +575,11 @@ jobs:
               break
             fi
             echo "::error::Android build attempt ${attempt} of 3 failed"
+            # If the mirror is the thing that failed, take it out and try Central again.
+            if grep -q "storage-download.googleapis.com" /tmp/android-build.log; then
+              echo "::warning::the mirror did not serve an artifact; going back to Maven Central"
+              rm -f "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.gradle"
+            fi
             if [ "$attempt" -ge 3 ] ||
                ! grep -qE "status code 429|Could not GET|Could not resolve" /tmp/android-build.log; then
               break
