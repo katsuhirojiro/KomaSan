@@ -100,16 +100,23 @@ void ViewTest::clickSelectsCell() {
 
     // Shift-click extends the range instead of moving the anchor.
     QTest::mouseClick(&view, Qt::LeftButton, Qt::ShiftModifier, cellCentre(9, 2));
+    QCoreApplication::processEvents();
+    qInfo("shift-click state: h=%d w=%d r=%d l=%d mods=%d shift=%d",
+          controller.selection().value(QStringLiteral("height")).toInt(),
+          controller.selection().value(QStringLiteral("width")).toInt(),
+          controller.selection().value(QStringLiteral("row")).toInt(),
+          controller.selection().value(QStringLiteral("level")).toInt(),
+          view.rootObject()->property("lastPressModifiers").toInt(),
+          int(Qt::ShiftModifier));
     QTRY_VERIFY2_WITH_TIMEOUT(
         controller.selection().value(QStringLiteral("height")).toInt() == 5,
-        qPrintable(QStringLiteral("shift-click did not extend: height=%1 width=%2 row=%3 "
-                                  "level=%4 shiftBit=%5 pressModifiers=%6")
+        qPrintable(QStringLiteral("h=%1 w=%2 r=%3 l=%4 mods=%5 shift=%6")
                        .arg(controller.selection().value(QStringLiteral("height")).toInt())
                        .arg(controller.selection().value(QStringLiteral("width")).toInt())
                        .arg(controller.selection().value(QStringLiteral("row")).toInt())
                        .arg(controller.selection().value(QStringLiteral("level")).toInt())
-                       .arg(int(Qt::ShiftModifier))
-                       .arg(view.rootObject()->property("lastPressModifiers").toInt())),
+                       .arg(view.rootObject()->property("lastPressModifiers").toInt())
+                       .arg(int(Qt::ShiftModifier))),
         2000);
     QCOMPARE(controller.selection().value(QStringLiteral("width")).toInt(), 2);
 }
