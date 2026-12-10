@@ -116,6 +116,14 @@ FocusScope {
         sheetArea.requestPaint()
     }
 
+    //! A sheet that is already bound when the view appears must show its rows at
+    //! once. Waiting for the controller's next signal leaves an empty grid until
+    //! the artist clicks something — and a benchmark that scrolls before the first
+    //! signal measures an empty window (docs 23 §A2).
+    onSheetChanged: if (sheet) refreshAll()
+
+    Component.onCompleted: if (sheet) refreshAll()
+
     onFirstRowChanged: refreshAll()
     onFirstLevelChanged: refreshAll()
     onVisibleRowsChanged: refreshAll()
