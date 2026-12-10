@@ -259,16 +259,27 @@ void SheetPerfTest::thousandRowScroll() {
                 rig.provider->byteSize());
     std::fflush(stdout);
     qInfo().noquote() << QStringLiteral("sheet-perf: %1 rows x 3 columns, %2 drawings: model step "
-                                        "p50 %3 ms p95 %4 ms max %5 ms; frame p50 %6 ms max %7 "
-                                        "ms; %8 renders for the whole pass")
+                                        "p50 %3 p95 %4 max %5 ms (%6 steps over 16.7 ms of %7); "
+                                        "frame p50 %8 max %9 ms; %10 renders, cache hits %11 "
+                                        "misses %12 evictions %13, %14 KiB of %15 KiB; %16 cells, "
+                                        "%17 preview items visible")
                              .arg(kRows)
                              .arg(drawings)
                              .arg(model.p50, 0, 'f', 2)
                              .arg(model.p95, 0, 'f', 2)
                              .arg(model.max, 0, 'f', 2)
+                             .arg(model.overBudget)
+                             .arg(model.count)
                              .arg(frame.p50, 0, 'f', 2)
                              .arg(frame.max, 0, 'f', 2)
-                             .arg(qulonglong(rendersDuringScroll));
+                             .arg(qulonglong(rendersDuringScroll))
+                             .arg(qulonglong(rig.sheet.thumbnailCache().hits()))
+                             .arg(qulonglong(rig.sheet.thumbnailCache().misses()))
+                             .arg(qulonglong(rig.sheet.thumbnailCache().evictions()))
+                             .arg(qulonglong((rig.sheet.thumbnailCache().byteSize() + 1023) / 1024))
+                             .arg(qulonglong((rig.sheet.thumbnailCache().budget() + 1023) / 1024))
+                             .arg(endCounts.cells)
+                             .arg(endCounts.visibleImages);
 
     // Regression guards, deliberately loose: a shared runner is not a phone, and
     // this suite must fail on a structural regression (a re-render per row, a
@@ -412,10 +423,12 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
                 rendersAfter);
     std::fflush(stdout);
     qInfo().noquote() << QStringLiteral("sheet-perf: playhead during scroll: p50 %1 ms p95 %2 ms "
-                                        "max %3 ms, frame reached %4, %5 new renders")
+                                        "max %3 ms (%4 steps over 16.7 ms), frame reached %5, "
+                                        "%6 new renders")
                              .arg(stats.p50, 0, 'f', 2)
                              .arg(stats.p95, 0, 'f', 2)
                              .arg(stats.max, 0, 'f', 2)
+                             .arg(stats.overBudget)
                              .arg(framesSeen)
                              .arg(qulonglong(rendersAfter - rendersBefore));
 
@@ -468,11 +481,14 @@ void SheetPerfTest::freshPreviewCost() {
     std::printf("  cached: %.3f ms for the same window\n", cachedMs);
     std::fflush(stdout);
     qInfo().noquote() << QStringLiteral("sheet-perf: fresh preview window %1 ms for %2 previews "
-                                        "(%3 ms each), cached %4 ms")
+                                        "(%3 ms each), cached %4 ms, provider holds %5 KiB "
+                                        "in %6 images")
                              .arg(freshMs, 0, 'f', 2)
                              .arg(qulonglong(rendered))
                              .arg(perPreview, 0, 'f', 2)
-                             .arg(cachedMs, 0, 'f', 3);
+                             .arg(cachedMs, 0, 'f', 3)
+                             .arg(qulonglong((rig.provider->byteSize() + 1023) / 1024))
+                             .arg(rig.provider->entryCount());
 
     QVERIFY2(rendered > 0, "an unscrolled window has previews to render");
     QCOMPARE(again.size(), cells.size());
