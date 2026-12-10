@@ -93,6 +93,26 @@ add_test(NAME workflow_ui_test COMMAND workflow_ui_test)
 set_tests_properties(workflow_ui_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# Animate drawing, exposure refusal and playback (docs/design/07 D-3, D-7, D-8):
+# the first stroke creates the drawing and its artwork as one edit, extending onto
+# an occupied frame is refused without changing anything, and the compact bar's
+# play/pause/pre/next drive the shared sheet.
+qt_add_executable(animate_draw_test animate_draw_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
+target_include_directories(animate_draw_test PRIVATE ../../src/ui/qml)
+target_link_libraries(animate_draw_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(animate_draw_test "animate_draw_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME animate_draw_test COMMAND animate_draw_test)
+set_tests_properties(animate_draw_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 # The X-sheet scrolling benchmark (docs 23 §A2): a 1,200-row, 3-column sheet and a
 # 4-column sheet in the *real* QML view, scrolled the way the flickable scrolls.
 # It measures the model step, a forced frame, preview renders per step and the two

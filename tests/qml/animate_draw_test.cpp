@@ -1,0 +1,358 @@
+// Koma-San — Animate drawing, exposure extension and playback, in a real window.
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// docs/design/07-decision-register.md closes three decisions that only a runtime
+// test can prove:
+//   D-7  the first stroke on an empty animation frame creates the drawing, its
+//        artwork page and its exposure as *one* undoable edit;
+//   D-3  extending an exposure onto an occupied frame is refused and changes
+//        nothing, and the "insert instead" door is a separate edit;
+//   D-8  playback runs from the compact bar, advances the playhead, stops when
+//        asked and stops when the workspace is left.
+//
+// The window, the controllers and the QML are the application's own. Nothing here
+// is a device measurement: it is host evidence that the behaviour exists.
+#include "canvas_controller.h"
+#include "controller.h"
+#include "sheet_rig.h"
+#include "thumbnail_provider.h"
+#include "workspace_bridge.h"
+
+#include <QQuickItem>
+#include <QQuickView>
+#include <QtTest>
+
+using koma::ui::CanvasController;
+using koma::ui::SheetController;
+using koma::tests::pump;
+
+namespace {
+
+QQuickItem* canvasItemOf(QObject* root) {
+    return root ? root->findChild<QQuickItem*>(QStringLiteral("canvasItem")) : nullptr;
+}
+
+QPoint windowPointFor(QQuickView& view, CanvasController& controller, qreal canvasX,
+                      qreal canvasY) {
+    QQuickItem* item = canvasItemOf(view.rootObject());
+    if (!item) return QPoint();
+    const QPointF itemPoint = controller.mapCanvasToItem(QPointF(canvasX, canvasY));
+    return (itemPoint + item->mapToScene(QPointF(0, 0))).toPoint();
+}
+
+void dragStroke(QQuickView& view, QPoint from, QPoint to, int steps = 8) {
+    auto* window = static_cast<QQuickWindow*>(&view);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    pump(16);
+    for (int i = 1; i <= steps; ++i) {
+        QTest::mouseMove(window, from + (to - from) * i / steps);
+        pump(8);
+    }
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+    pump(80);
+}
+
+bool clickButton(QQuickView& view, const QString& objectName) {
+    QObject* root = view.rootObject();
+    auto* button = root ? root->findChild<QQuickItem*>(objectName) : nullptr;
+    if (!button) {
+        qWarning("no item named %s", qPrintable(objectName));
+        return false;
+    }
+    if (!button->isVisible() || !button->isEnabled()) {
+        qWarning("%s is not pressable (visible=%d enabled=%d)", qPrintable(objectName),
+                 int(button->isVisible()), int(button->isEnabled()));
+        return false;
+    }
+    const QPointF centre = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+    QTest::mouseClick(static_cast<QQuickWindow*>(&view), Qt::LeftButton, Qt::NoModifier,
+                      centre.toPoint());
+    pump(60);
+    return true;
+}
+
+//! The count of history entries a drawing creation is worth. `SheetScene` (the
+//! sheet appearing on the page) is a separate, earlier edit; D-7 says the drawing,
+//! its page and its exposure are *one*.
+struct Creation {
+    int number = 0;
+    std::uint32_t artworkPage = 0;
+    int pageCountAfter = 0;
+    std::size_t undoAfter = 0;
+    QString undoLabel;
+};
+
+}  // namespace
+
+class AnimateDrawTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void firstStrokeCreatesOneDrawing();
+    void secondStrokeStaysInTheSameDrawing();
+    void undoRemovesTheDrawingAndItsPage();
+    void cancelledFirstStrokeLeavesNothing();
+    void extendingOntoAnOccupiedFrameIsRefused();
+    void insertingInsteadOfExtendingIsASeparateEdit();
+    void playbackAdvancesAndStops();
+
+private:
+    struct Rig : koma::tests::SheetRig {
+        //! Animate on a page with an X-sheet, drawing mode on, no sheet overlay.
+        bool enterAnimate() {
+            if (!clickButton(view, QStringLiteral("workspaceAnimate"))) return false;
+            if (!canvas.pageHasAnimation() && !canvas.ensureAnimationForPage()) return false;
+            canvas.setAnimateDrawing(true);
+            pump(40);
+            return true;
+        }
+
+        void stroke(qreal x1 = 180, qreal y1 = 180, qreal x2 = 620, qreal y2 = 460) {
+            const QPoint from = windowPointFor(view, canvas, x1, y1);
+            const QPoint to = windowPointFor(view, canvas, x2, y2);
+            dragStroke(view, from, to);
+        }
+    };
+};
+
+void AnimateDrawTest::initTestCase() {
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
+    qRegisterMetaType<QPointF>("QPointF");
+}
+
+// --------------------------------------------------------------------- D-7
+
+void AnimateDrawTest::firstStrokeCreatesOneDrawing() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+
+    rig.canvas.setFrame(3);
+    rig.canvas.setAnimateLevel(0);
+    pump(40);
+    QVERIFY2(!rig.canvas.frameHasDrawing(), "frame 4 must start blank");
+
+    const int pagesBefore = rig.canvas.pageCount();
+    const std::size_t undoBefore = rig.canvas.history().undoDepth();
+    const std::uint32_t sheetPageId = rig.canvas.pageId();
+
+    rig.stroke();
+
+    const QString state =
+        QStringLiteral("pages %1->%2 undo %3->%4 label=%5 number=%6 hasDrawing=%7 error=%8")
+            .arg(pagesBefore)
+            .arg(rig.canvas.pageCount())
+            .arg(undoBefore)
+            .arg(rig.canvas.history().undoDepth())
+            .arg(rig.canvas.undoLabel())
+            .arg(rig.canvas.currentDrawingNumber())
+            .arg(int(rig.canvas.frameHasDrawing()))
+            .arg(rig.canvas.lastError());
+
+    QVERIFY2(rig.canvas.pageCount() == pagesBefore + 1, qPrintable(state));
+    QVERIFY2(rig.canvas.frameHasDrawing(), qPrintable(state));
+    QVERIFY2(rig.canvas.currentDrawingNumber() > 0, qPrintable(state));
+    // One edit for the creation + the ink is inside it: no second "Stroke" entry.
+    QVERIFY2(rig.canvas.history().undoDepth() == undoBefore + 1, qPrintable(state));
+    QVERIFY2(rig.canvas.undoLabel() == QStringLiteral("New drawing"), qPrintable(state));
+
+    // The canvas is now on the frame's artwork page, and the ink is there.
+    QVERIFY2(rig.canvas.pageId() != static_cast<int>(sheetPageId), qPrintable(state));
+    const koma::doc::Page* artwork = rig.canvas.activePage();
+    QVERIFY(artwork != nullptr);
+    QVERIFY2(artwork->layers.front().raster.tileCount() > 0,
+             "the stroke's pixels must be in the artwork the edit carries");
+
+    // The identity line names the frame, the drawing and the hold.
+    const QString identity = rig.canvas.drawingIdentity();
+    QVERIFY2(identity.contains(QStringLiteral("drawing")), qPrintable(identity));
+    QVERIFY2(identity.startsWith(QStringLiteral("4 /")), qPrintable(identity));
+}
+
+void AnimateDrawTest::secondStrokeStaysInTheSameDrawing() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+    rig.canvas.setFrame(2);
+    pump(30);
+    rig.stroke(200, 200, 640, 420);
+    QVERIFY(rig.canvas.frameHasDrawing());
+    const int number = rig.canvas.currentDrawingNumber();
+    const int pages = rig.canvas.pageCount();
+    const int artworkPage = rig.canvas.pageId();
+
+    rig.stroke(260, 520, 700, 260);
+
+    QCOMPARE(rig.canvas.currentDrawingNumber(), number);
+    QCOMPARE(rig.canvas.pageCount(), pages);
+    QCOMPARE(rig.canvas.pageId(), artworkPage);
+    QCOMPARE(rig.canvas.undoLabel(), QStringLiteral("Stroke"));
+    QVERIFY(rig.canvas.frameHasDrawing());
+}
+
+void AnimateDrawTest::undoRemovesTheDrawingAndItsPage() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+    const int pagesBefore = rig.canvas.pageCount();
+    rig.canvas.setFrame(1);
+    pump(30);
+    rig.stroke();
+    QVERIFY(rig.canvas.frameHasDrawing());
+    QVERIFY(rig.canvas.pageCount() == pagesBefore + 1);
+    // The canvas is on the new artwork page; the sheet page is the one behind it.
+    QVERIFY(rig.canvas.pageIndex() > 0);
+
+    // Undo the creation: the exposure goes, the drawing is unregistered and the
+    // artwork page is gone. Nothing half-created survives (D-7).
+    QVERIFY(rig.canvas.undo());
+    pump(40);
+    QVERIFY2(!rig.canvas.frameHasDrawing(), "undo must clear the exposure");
+    QCOMPARE(rig.canvas.pageCount(), pagesBefore);
+    QVERIFY(rig.canvas.pageIndex() < rig.canvas.pageCount());
+
+    // Redo puts all three back, and the ink with them (it was inside the edit).
+    QVERIFY(rig.canvas.redo());
+    pump(40);
+    QVERIFY(rig.canvas.frameHasDrawing());
+    QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
+}
+
+void AnimateDrawTest::cancelledFirstStrokeLeavesNothing() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+    rig.canvas.setFrame(1);
+    pump(30);
+    const int pagesBefore = rig.canvas.pageCount();
+    const std::size_t undoBefore = rig.canvas.history().undoDepth();
+
+    // Press (a drawing is created pending), then cancel: the pointer left the
+    // surface, or the system took the gesture away.
+    const QPoint from = windowPointFor(rig.view, rig.canvas, 220, 220);
+    QTest::mousePress(static_cast<QQuickWindow*>(&rig.view), Qt::LeftButton, Qt::NoModifier, from);
+    pump(40);
+    rig.canvas.cancelStroke();
+    QTest::mouseRelease(static_cast<QQuickWindow*>(&rig.view), Qt::LeftButton, Qt::NoModifier,
+                        windowPointFor(rig.view, rig.canvas, 640, 480));
+    pump(80);
+
+    const QString state = QStringLiteral("pages=%1 undo=%2 hasDrawing=%3 error=%4")
+                              .arg(rig.canvas.pageCount())
+                              .arg(rig.canvas.history().undoDepth())
+                              .arg(int(rig.canvas.frameHasDrawing()))
+                              .arg(rig.canvas.lastError());
+    QVERIFY2(rig.canvas.pageCount() == pagesBefore, qPrintable(state));
+    QVERIFY2(rig.canvas.history().undoDepth() == undoBefore, qPrintable(state));
+    QVERIFY2(!rig.canvas.frameHasDrawing(), qPrintable(state));
+}
+
+// --------------------------------------------------------------------- D-3
+
+void AnimateDrawTest::extendingOntoAnOccupiedFrameIsRefused() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+
+    // Two drawings: A on rows 0-1, B on row 2.
+    const int a = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(a > 0);
+    QVERIFY(rig.sheet.setCell(0, 0, a));
+    QVERIFY(rig.sheet.setCell(1, 0, a));
+    const int b = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(b > 0 && b != a);
+    QVERIFY(rig.sheet.setCell(2, 0, b));
+    pump(30);
+
+    const QVariantMap hold = rig.sheet.holdAt(0, 0);
+    QCOMPARE(hold.value(QStringLiteral("runStart")).toInt(), 0);
+    QCOMPARE(hold.value(QStringLiteral("runLength")).toInt(), 2);
+    QCOMPARE(hold.value(QStringLiteral("number")).toInt(), a);
+    const std::size_t undoBefore = rig.canvas.history().undoDepth();
+
+    // Growing A by one frame would overwrite B. Refuse, name the frame, change
+    // nothing (D-3: never silently overwrite an exposure).
+    QVERIFY2(!rig.sheet.extendExposure(0, 0, 1), "extending onto a drawn frame must fail");
+    const QString message = rig.sheet.lastError();
+    QVERIFY2(message.contains(QStringLiteral("Frame 3")), qPrintable(message));
+    QVERIFY2(message.contains(QString::number(b)), qPrintable(message));
+    QCOMPARE(rig.canvas.history().undoDepth(), undoBefore);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("state")).toString(),
+             QStringLiteral("drawn"));
+
+    // The same door, dragged: extendTo must refuse identically.
+    QVERIFY2(!rig.sheet.extendTo(0, 0, 2), "the drag door must refuse too");
+    QCOMPARE(rig.canvas.history().undoDepth(), undoBefore);
+    const QVariantList row2 = rig.sheet.cells(2, 1, 0, 1, 0, 0);
+    QCOMPARE(row2.first().toMap().value(QStringLiteral("number")).toInt(), b);
+}
+
+void AnimateDrawTest::insertingInsteadOfExtendingIsASeparateEdit() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+    const int a = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(a > 0);
+    QVERIFY(rig.sheet.setCell(0, 0, a));
+    const int b = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(rig.sheet.setCell(1, 0, b));
+    const int rowsBefore = rig.sheet.rowCount();
+    const std::size_t undoBefore = rig.canvas.history().undoDepth();
+
+    QVERIFY2(rig.sheet.insertInsteadOfExtend(0, 0, 1), qPrintable(rig.sheet.lastError()));
+    QCOMPARE(rig.sheet.rowCount(), rowsBefore + 1);
+    QCOMPARE(rig.canvas.history().undoDepth(), undoBefore + 1);
+    // A still holds one row; B moved down one.
+    QCOMPARE(rig.sheet.holdAt(0, 0).value(QStringLiteral("runLength")).toInt(), 1);
+    QCOMPARE(rig.sheet.cells(2, 1, 0, 1, 0, 0).first().toMap()
+                 .value(QStringLiteral("number")).toInt(), b);
+
+    QVERIFY(rig.sheet.undo());
+    QCOMPARE(rig.sheet.rowCount(), rowsBefore);
+    QCOMPARE(rig.sheet.cells(1, 1, 0, 1, 0, 0).first().toMap()
+                 .value(QStringLiteral("number")).toInt(), b);
+}
+
+// --------------------------------------------------------------------- D-8
+
+void AnimateDrawTest::playbackAdvancesAndStops() {
+    Rig rig;
+    QVERIFY(rig.open());
+    QVERIFY(rig.enterAnimate());
+    const int a = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(a > 0);
+    for (int row = 0; row < 4; ++row) QVERIFY(rig.sheet.setCell(row, 0, a));
+    rig.sheet.selectCell(0, 0);
+    rig.sheet.setFrame(0);
+    pump(40);
+
+    QVERIFY2(rig.sheet.fps() >= 1, "the bar needs a frame rate to report");
+    QVERIFY(clickButton(rig.view, QStringLiteral("animatePlayButton")));
+    QVERIFY2(rig.sheet.playing(), "the Play button must start playback");
+    pump(400);
+    const int advanced = rig.sheet.frame();
+    QVERIFY2(advanced > 0, qPrintable(QStringLiteral("frame stayed %1").arg(advanced)));
+    QVERIFY(rig.sheet.playing());
+
+    // Pause: the playhead stays where it was.
+    QVERIFY(clickButton(rig.view, QStringLiteral("animatePlayButton")));
+    QVERIFY2(!rig.sheet.playing(), "the same button must pause");
+    const int paused = rig.sheet.frame();
+    pump(200);
+    QCOMPARE(rig.sheet.frame(), paused);
+
+    // Leaving the workspace stops playback rather than letting frames advance
+    // behind another screen.
+    QVERIFY(clickButton(rig.view, QStringLiteral("animatePlayButton")));
+    QVERIFY(rig.sheet.playing());
+    QVERIFY(clickButton(rig.view, QStringLiteral("workspaceIllustration")));
+    pump(80);
+    QVERIFY2(!rig.sheet.playing(), "changing workspace must stop playback");
+}
+
+QTEST_MAIN(AnimateDrawTest)
+#include "animate_draw_test.moc"

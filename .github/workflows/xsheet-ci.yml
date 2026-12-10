@@ -270,7 +270,7 @@ jobs:
           set +e
           # `view_test` is in this list because a view test that dies takes the
           # process with it: without the tail there is no evidence of where.
-          for test in canvas_input_test vector_ui_test canvas_perf_test sheet_perf_test workspace_test workflow_ui_test view_test; do
+          for test in canvas_input_test vector_ui_test canvas_perf_test sheet_perf_test workspace_test workflow_ui_test animate_draw_test view_test; do
             log="/tmp/${test}.log"
             timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
             rc=$?
