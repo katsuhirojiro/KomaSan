@@ -573,11 +573,9 @@ Rectangle {
         //! Rows are as wide as the sheet, so horizontal scrolling is the ListView's
         //! own and needs no second scroll container.
         contentWidth: root.sheet ? root.sheet.levelCount * root.levelWidth : 0
-        // Three rows of margin. One row was cheaper in memory but made every scroll
-        // step destroy and re-create the rows at the edge; three rows means a step
-        // mostly *reuses* delegates that already exist. Measured in sheet_perf_test
-        // (the item budget stays a window: view_test counts live items).
-        cacheBuffer: root.rowHeight * 3
+        // One row of margin, not eight: the delegate is a full row of cells and the
+        // item budget is what view_test measures (576 000 cells must stay a window).
+        cacheBuffer: root.rowHeight
         pressDelay: 0
         onContentYChanged: root.updateViewport()
         onContentXChanged: root.updateViewport()
@@ -719,17 +717,22 @@ Rectangle {
                                       ? "#57a6ff" : "#262a30"
                     }
 
-                    Image {
-                        objectName: "cellThumb"
-                        visible: cell.thumb !== ""
-                        source: cell.thumb
-                        cache: true
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectFit
-                        smooth: true
+                    // A cell with no drawing builds no image item at all: most of a
+                    // long sheet is blank, and an invisible Image is still an item
+                    // to construct, bind and keep.
+                    Loader {
+                        active: cell.thumb !== ""
+                        anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
                         width: Math.min(root.rowHeight - 6, 48)
                         height: root.rowHeight - 6
-                        anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+                        sourceComponent: Image {
+                            objectName: "cellThumb"
+                            source: cell.thumb
+                            cache: true
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                        }
                     }
 
                     Label {
