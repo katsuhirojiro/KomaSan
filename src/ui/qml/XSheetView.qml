@@ -530,22 +530,23 @@ Rectangle {
                 pressLevel = levelAt(mouse.x);
                 pressX = mouse.x;
                 pressY = mouse.y;
-                // A press inside the selection is a move: it must not scroll the
-                // sheet out from under the finger. Every other press leaves the
-                // drag to the Flickable.
-                // Modifiers decide what the drop *means* (move vs insert), never
-                // whether the gesture belongs to the sheet.
+                // Shift extends the block *now*, not on release: a range is a
+                // decision about where the finger landed, and waiting for the
+                // release would make it depend on the click being delivered.
+                if ((mouse.modifiers & Qt.ShiftModifier) && root.sheet) {
+                    root.extendSelectionAt(pressRow, pressLevel);
+                    preventStealing = true;
+                    return;
+                }
+                // A press inside the selection is a move gesture: it must not
+                // scroll the sheet out from under the finger. A press anywhere
+                // else leaves the drag to the Flickable, and selects on release.
                 preventStealing = mouse.button === Qt.LeftButton
                                   && root.cellInSelection(pressRow, pressLevel);
             }
             onClicked: function(mouse) {
-                const row = rowAt(mouse.y);
-                const level = levelAt(mouse.x);
-                if (mouse.modifiers & Qt.ShiftModifier) {
-                    root.extendSelectionAt(row, level);
-                    return;
-                }
-                if (root.sheet) root.sheet.selectCell(row, level);
+                if (mouse.modifiers & Qt.ShiftModifier) return;  // done at press
+                if (root.sheet) root.sheet.selectCell(rowAt(mouse.y), levelAt(mouse.x));
             }
             onDoubleClicked: function(mouse) {
                 if (root.bridge) root.bridge.openSelectedArtwork();

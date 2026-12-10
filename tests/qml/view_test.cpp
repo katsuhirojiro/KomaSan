@@ -216,6 +216,12 @@ void ViewTest::ctrlDragInsertsInsteadOfOverwriting() {
     // lands on the row above the drop row and the rows in between shift up by
     // one (docs 17 §9 records this as a semantics question pending a real
     // OpenToonz comparison).
+    //
+    // The cell is selected first, because a drag only moves the selection when it
+    // starts inside it; a drag that starts anywhere else scrolls the sheet. That
+    // rule is what keeps a scroll from silently rearranging the timing.
+    QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, cellCentre(2, 0));
+    pump(view, 40);
     const QPoint from = cellCentre(2, 0);
     const QPoint to = cellCentre(7, 0);
     QTest::mousePress(&view, Qt::LeftButton, Qt::ControlModifier, from);
