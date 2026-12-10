@@ -416,7 +416,7 @@ signals:
     void animateLevelChanged();
     void animateDrawingChanged();
 
-private:
+public:
     // --- C++ access (tests, and the QML item's render pass) --------------
     const koma::doc::Document& document() const { return m_document; }
     //! Non-const access for the sheet controller, which edits the document's own
