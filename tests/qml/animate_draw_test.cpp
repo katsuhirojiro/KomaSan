@@ -571,8 +571,6 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
 
     auto* panel = koma::tests::itemNamed(rig.root(), "sidePanel");
     auto* area = koma::tests::itemNamed(rig.root(), "canvasArea");
-    auto* transport = koma::tests::itemNamed(rig.root(), "animatePrevButton");
-    auto* play = koma::tests::itemNamed(rig.root(), "animatePlayButton");
     QVERIFY(panel != nullptr && area != nullptr);
     QVERIFY(panel->isVisible());
     const qreal panelRight = panel->mapToScene(QPointF(0, 0)).x();
@@ -594,14 +592,19 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
     QVERIFY2(area->width() > 240.0,
              qPrintable(QStringLiteral("canvas width %1").arg(area->width())));
 
-    // The transport moves with it, and the controls keep their meaning: the same
-    // button still steps back one frame.
+    // The transport moves with it too. It is only laid out in the Animate workspace,
+    // so measure it there, still left-handed.
+    QVERIFY(clickButton(rig.view, QStringLiteral("workspaceAnimate")));
+    pump(140);
+    auto* transport = koma::tests::itemNamed(rig.root(), "animatePrevButton");
+    auto* play = koma::tests::itemNamed(rig.root(), "animatePlayButton");
     QVERIFY(transport != nullptr && play != nullptr);
-    if (transport != nullptr && play != nullptr) {
-        const bool mirrored =
-            transport->mapToScene(QPointF(0, 0)).x() > play->mapToScene(QPointF(0, 0)).x();
-        QVERIFY2(mirrored, "left-handed: the transport must be mirrored, not reordered by hand");
-    }
+    QVERIFY(transport->isVisible());
+    const bool mirrored =
+        transport->mapToScene(QPointF(0, 0)).x() > play->mapToScene(QPointF(0, 0)).x();
+    QVERIFY2(mirrored, qPrintable(QStringLiteral("left-handed: prev at %1, play at %2")
+                                     .arg(transport->mapToScene(QPointF(0, 0)).x())
+                                     .arg(play->mapToScene(QPointF(0, 0)).x())));
 }
 
 QTEST_MAIN(AnimateDrawTest)

@@ -953,11 +953,13 @@ Rectangle {
                         objectName: "animateLevelLabel"
                         color: "#bcd2ee"
                         font.pixelSize: 12
-                        text: root.controller
-                              ? (root.controller.animateLevelName.length > 0
-                                     ? root.controller.animateLevelName
-                                     : qsTr("no column"))
-                              : ""
+                        text: !root.controller ? ""
+                              : (root.controller.animateLevelCount <= 0
+                                     ? qsTr("no column")
+                                     : (root.controller.animateLevelName.length > 0
+                                            ? root.controller.animateLevelName
+                                            : qsTr("Column %1")
+                                                  .arg(root.controller.animateLevel + 1)))
                     }
                     Button {
                         objectName: "animateLevelNextButton"
