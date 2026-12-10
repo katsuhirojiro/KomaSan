@@ -36,6 +36,7 @@ be measured.
 | 23 | Workflow closure and audit: what was wrong, what is now measured | [`23-workflow-closure-and-audit.md`](./23-workflow-closure-and-audit.md) |
 | 24 | Android: the same C++/QML application builds and packages in CI; what that does and does not prove | [`24-android-build.md`](./24-android-build.md) |
 | 25 | Crash recovery: the journal, what it refuses, and the process-death test | [`25-recovery.md`](./25-recovery.md) |
+| 26 | Physical-device qualification: the APK, the protocol, and what is still pending | [`26-device-qualification.md`](./26-device-qualification.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in

@@ -340,7 +340,16 @@ jobs:
           # One line with every number the benchmark printed: the whole check run
           # shares a budget of a few dozen annotations, and a per-line report was
           # dropped from the summary every time.
-          summary=$(grep -o 'sheet-perf:[^"]*' /tmp/sheet-perf.log | tr '\n' ' ' | cut -c1-900)
+          # Priority order: the interaction budgets first, the bulk numbers last, so
+          # the annotation cap cannot eat the lines the report needs.
+          summary=$(
+            { grep -o 'sheet-perf: playhead during scroll:[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: jumping back to the playhead[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: frame step inside the window[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: 2000 rows:[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: 1200 rows[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: horizontal[^"]*' /tmp/sheet-perf.log
+            } | tr '\n' ' ' | cut -c1-1400)
           [ -n "$summary" ] && echo "::notice::${summary}"
           if [ $rc -ne 0 ]; then
             grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
