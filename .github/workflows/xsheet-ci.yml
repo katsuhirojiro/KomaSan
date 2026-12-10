@@ -299,28 +299,6 @@ jobs:
           done
           exit 0
 
-      # X-sheet scrolling, measured in the real QML view (docs 23 §A2). Host
-      # numbers under the offscreen platform: they bound the model work a scroll
-      # step does, they are not a claim about a tablet's frame rate.
-      - name: X-sheet scrolling benchmark (host numbers)
-        if: always()
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        continue-on-error: true
-        run: |
-          set +e
-          timeout 600 ./build/tests/qml/sheet_perf_test -v1 > /tmp/sheet-perf.log 2>&1
-          rc=$?
-          echo "::notice::sheet_perf_test exit ${rc}"
-          grep -E "^(==|  [a-z])|^QINFO  : .*sheet-perf:" /tmp/sheet-perf.log \
-            | cut -c1-200 | sed 's/^/::notice::  /' | head -16
-          if [ $rc -ne 0 ]; then
-            grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
-              | sed 's/^/::error::  /' | head -24
-          fi
-          exit 0
-
       # Shared document and workspace integration (docs 21): the gate checks and
       # the core measurements (page switching, multipage save/reopen, X-sheet
       # edits, history budget). Direct so its numbers survive ctest's log.
@@ -350,6 +328,32 @@ jobs:
           fi
           grep -E '^(1024x768|2048x1536|2480x3508|4096x4096|8192x8192|worst|pan|page |cache |undo )' \
             /tmp/canvas-bench.log | head -20 | cut -c1-200 | sed 's/^/::notice::/'
+          exit 0
+
+      # X-sheet scrolling, measured in the real QML view (docs 23 §A2). Host
+      # numbers under the offscreen platform: they bound the model work a scroll
+      # step does, they are not a claim about a tablet's frame rate.
+      #
+      # One annotation line carries every number the benchmark printed: the check
+      # run keeps only a few dozen annotations, and a per-line report was dropped
+      # from the summary every time.
+      - name: X-sheet scrolling benchmark (host numbers)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 600 ./build/tests/qml/sheet_perf_test -v1 > /tmp/sheet-perf.log 2>&1
+          rc=$?
+          echo "::notice::sheet_perf_test exit ${rc}"
+          summary=$(grep -o 'sheet-perf:[^"]*' /tmp/sheet-perf.log | tr '\n' ' ' | cut -c1-900)
+          [ -n "$summary" ] && echo "::notice::${summary}"
+          if [ $rc -ne 0 ]; then
+            grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
+              | sed 's/^/::error::  /' | head -24
+          fi
           exit 0
 
       # Last step on purpose: GitHub keeps only the last ~30 annotations of a
