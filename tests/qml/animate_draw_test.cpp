@@ -13,7 +13,10 @@
 //
 // The window, the controllers and the QML are the application's own. Nothing here
 // is a device measurement: it is host evidence that the behaviour exists.
+#include "brush_preview.h"
 #include "canvas_controller.h"
+#include "canvas_input_area.h"
+#include "canvas_item.h"
 #include "controller.h"
 #include "sheet_rig.h"
 #include "thumbnail_provider.h"
@@ -21,7 +24,9 @@
 
 #include <QQuickItem>
 #include <QQuickView>
+#include <QQuickWindow>
 #include <QtTest>
+#include <qqml.h>
 
 using koma::ui::CanvasController;
 using koma::ui::SheetController;
