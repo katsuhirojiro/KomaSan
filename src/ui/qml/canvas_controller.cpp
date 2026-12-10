@@ -648,6 +648,19 @@ bool CanvasController::ensureAnimationForPage() {
     if (page->scene) return false;  // already animated: not an error, a no-op
     if (!m_document.enableAnimation(m_pageIndex)) return false;
     page = m_document.pageAt(m_pageIndex);
+    // A new X-sheet opens on a working length, not on nothing: the playhead cannot
+    // step onto a frame that does not exist, so without this the artist could not
+    // draw the second drawing of their own animation. One second at 24 fps is the
+    // OpenToonz working area; the rows are blank and cost 8 bytes each, and the
+    // first stroke still creates the drawing (D-7).
+    constexpr int kNewSheetRows = 24;
+    if (page && page->scene) {
+        for (koma::anim::Level& level : page->scene->levels) {
+            if (level.rowCount() < kNewSheetRows)
+                level.sheet.resize(static_cast<std::size_t>(kNewSheetRows),
+                                   koma::anim::Exposure::blank());
+        }
+    }
     koma::doc::Edit edit;
     edit.kind = koma::doc::EditKind::SheetScene;
     edit.pageId = page->id;
