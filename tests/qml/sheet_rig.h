@@ -84,6 +84,19 @@ struct SheetRig {
 
     QObject* root() { return view.rootObject(); }
     koma::ui::GuardedQuickView& window() { return view; }
+
+    //! Put the window in the Animate workspace. The X-sheet is laid out only when
+    //! it is visible: a hidden sheet has no height, no visible rows and therefore
+    //! nothing to query — a benchmark that scrolls before this measures nothing.
+    bool showSheet() {
+        QObject* r = root();
+        if (r == nullptr) return false;
+        if (r->property("workspace").toInt() != 2) {
+            r->setProperty("workspace", 2);
+            pump(180);
+        }
+        return true;
+    }
 };
 
 }  // namespace koma::tests

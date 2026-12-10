@@ -188,6 +188,7 @@ void SheetPerfTest::thousandRowScroll() {
     QElapsedTimer build;
     build.start();
     QVERIFY(rig.attach());
+    QVERIFY(rig.showSheet());
     const double openMs = build.nsecsElapsed() / 1e6;
     QObject* root = rig.root();
     QVERIFY(root != nullptr);
@@ -310,6 +311,7 @@ void SheetPerfTest::horizontalScroll() {
         QVERIFY(fillColumn(rig, level, 40, 4) > 0);
     QVERIFY(rig.attach());
     rig.view.resize(420, 700);
+    QVERIFY(rig.showSheet());
     pump(80);
 
     QObject* root = rig.root();
@@ -373,6 +375,7 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     koma::ui::followCanvasPage(rig.sheet, rig.canvas);
     QVERIFY(fillColumn(rig, 0, 400, 5) > 0);
     QVERIFY(rig.attach());
+    QVERIFY(rig.showSheet());
 
     QObject* root = rig.root();
     QObject* sheetView = sheetViewOf(root);
@@ -435,6 +438,7 @@ void SheetPerfTest::freshPreviewCost() {
     koma::ui::followCanvasPage(rig.sheet, rig.canvas);
     QVERIFY(fillColumn(rig, 0, 200, 4) > 0);  // 50 drawings, 200 rows
     QVERIFY(rig.attach());
+    QVERIFY(rig.showSheet());
 
     QObject* root = rig.root();
     QObject* sheetView = sheetViewOf(root);
