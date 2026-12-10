@@ -25,6 +25,8 @@
 #include "workspace_binding.h"
 #include "workspace_bridge.h"
 
+#include "sheet_rig.h"
+
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -130,53 +132,15 @@ private slots:
     void thumbnailsAppearAndInvalidate();
     void unsavedWorkSaveDiscardCancel();
     void replacingTheDocumentAsksOnce();
+    void assignDrawingThroughTheSheet();
     void drawingOperationsThroughTheSheet();
     void fullWorkflow();
     void cleanupTestCase();
 
 private:
-    struct Rig {
-        CanvasController canvas;
-        SheetController sheet;
-        WorkspaceBridge bridge{canvas, sheet};
-        ThumbnailProvider* provider = nullptr;
-        koma::ui::GuardedQuickView view;
-
-        bool open(int width = 1200, int height = 900) {
-            if (!canvas.newIllustration(width, height)) return false;
-            view.guard = &canvas;
-            koma::ui::followCanvasPage(sheet, canvas);
-            // Previews: the sheet asks the canvas for a drawing's revision and
-            // hands the rendered pixels to the provider (docs 22 §3).
-            sheet.setArtworkRevisionFn([this](std::uint32_t pageId) {
-                return canvas.pageArtworkRevision(pageId);
-            });
-            sheet.setThumbnailSink([this](const QString& key, int w, int h,
-                                          const std::vector<std::uint8_t>& rgba) {
-                if (provider) provider->publish(key, w, h, rgba);
-            });
-            provider = new ThumbnailProvider();  // the engine owns it from here on
-            view.setResizeMode(QQuickView::SizeRootObjectToView);
-            view.engine()->addImageProvider(QStringLiteral("koma-thumb"), provider);
-            view.setInitialProperties(
-                {{QStringLiteral("controller"), QVariant::fromValue<QObject*>(&canvas)},
-                 {QStringLiteral("sheet"), QVariant::fromValue<QObject*>(&sheet)},
-                 {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)}});
-            view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
-            if (view.status() != QQuickView::Ready) {
-                for (const QQmlError& error : view.errors())
-                    qWarning("%s", qPrintable(error.toString()));
-                return false;
-            }
-            view.resize(1200, 860);
-            view.show();
-            pump(150);
-            return true;
-        }
-
-        QObject* root() { return view.rootObject(); }
-        koma::ui::GuardedQuickView& window() { return view; }
-
+    //! The shared wiring (tests/qml/sheet_rig.h) plus the helpers only this
+    //! suite needs: a drawing on the sheet, and a stroke on the open artwork.
+    struct Rig : koma::tests::SheetRig {
         //! Enter Animate on the current page and give it one drawing exposed, held
         //! `hold` rows from `row`. Returns the drawing number, or 0.
         int animateWithDrawing(int row = 0, int hold = 1) {
@@ -521,6 +485,91 @@ void WorkflowTest::replacingTheDocumentAsksOnce() {
     QVERIFY(rig.canvas.history().canUndo());
     qInfo().noquote() << "workflow: two edits, one prompt; New with unsaved work asked and"
                       << "Cancel kept page" << pageId << "and its history";
+}
+
+// --------------------------------------------------- G4: assign a drawing
+
+void WorkflowTest::assignDrawingThroughTheSheet() {
+    Rig rig;
+    QVERIFY(rig.open());
+    const int first = rig.animateWithDrawing(0, 1);
+    QVERIFY(first > 0);
+    const int second = rig.canvas.newDrawingOnSheet(0);
+    QVERIFY(second > first);
+    QVERIFY(rig.sheet.setCell(1, 0, second));
+    rig.sheet.selectCell(1, 0);
+    pump(40);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), second);
+
+    // The first drawing's artwork, and the page count: assigning must touch
+    // neither.
+    const koma::doc::Page* page = rig.canvas.document().pageById(rig.sheet.boundPageId());
+    QVERIFY2(page && page->scene, "the sheet must be bound");
+    const koma::anim::Drawing* firstEntry = page->scene->levelAt(0)
+                                                ->findDrawingByNumber(koma::anim::DrawingNumber{first, {}});
+    QVERIFY(firstEntry != nullptr);
+    const std::uint32_t firstArtwork = page->artworkPageFor(firstEntry->id);
+    QVERIFY(firstArtwork != 0);
+    const int pagesBefore = rig.canvas.pageCount();
+    const std::size_t depthBefore = rig.canvas.history().undoDepth();
+
+    // The choices are this column's drawings, and the combo shows them.
+    auto* combo = rig.root()->findChild<QObject*>(QStringLiteral("assignDrawingCombo"));
+    QVERIFY(combo != nullptr);
+    QVERIFY2(combo->property("count").toInt() >= 2,
+             qPrintable(QStringLiteral("choices: %1").arg(combo->property("count").toInt())));
+    const QVariantList choices = rig.sheet.drawingChoices();
+    int index = -1;
+    for (int i = 0; i < choices.size(); ++i)
+        if (choices.at(i).toMap().value(QStringLiteral("number")).toInt() == first) index = i;
+    QVERIFY2(index >= 0, "drawing 1 must be one of the choices");
+    combo->setProperty("currentIndex", index);
+    pump(20);
+
+    QVERIFY(clickButton(rig.window(), QStringLiteral("assignDrawingButton")));
+    const QVariantMap assigned = rig.sheet.selectedDrawing();
+    QCOMPARE(assigned.value(QStringLiteral("number")).toInt(), first);
+    QCOMPARE(assigned.value(QStringLiteral("row")).toInt(), 1);
+    QCOMPARE(assigned.value(QStringLiteral("level")).toInt(), 0);
+    QCOMPARE(assigned.value(QStringLiteral("artworkPage")).toUInt(), firstArtwork);
+    // One cell changed. No page was created, no drawing was registered.
+    QCOMPARE(rig.canvas.pageCount(), pagesBefore);
+    QCOMPARE(rig.canvas.history().undoDepth(), depthBefore + 1);
+    QCOMPARE(rig.sheet.undoLabel(), QStringLiteral("Assign drawing 1"));
+
+    // The drawing kept its identity: it is the same registered drawing, with the
+    // same artwork, now exposed in two cells.
+    page = rig.canvas.document().pageById(rig.sheet.boundPageId());
+    firstEntry = page->scene->levelAt(0)->findDrawingByNumber(koma::anim::DrawingNumber{first, {}});
+    QVERIFY(firstEntry != nullptr);
+    QCOMPARE(page->artworkPageFor(firstEntry->id), firstArtwork);
+    QCOMPARE(page->scene->levelAt(0)->cell(1).drawingId(), firstEntry->id);
+
+    // Undo puts the previous drawing back; redo assigns again.
+    QVERIFY(rig.sheet.undo());
+    pump(20);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), second);
+    QVERIFY(rig.sheet.redo());
+    pump(20);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), first);
+
+    // A number the column does not have is refused, and nothing is recorded.
+    const std::size_t depth = rig.canvas.history().undoDepth();
+    QVERIFY(!rig.sheet.assignSelectedDrawing(999));
+    QVERIFY(!rig.sheet.lastError().isEmpty());
+    QCOMPARE(rig.canvas.history().undoDepth(), depth);
+    QCOMPARE(rig.sheet.selectedDrawing().value(QStringLiteral("number")).toInt(), first);
+
+    // Assigning the drawing that is already there is a no-op, not a history step.
+    rig.sheet.selectCell(0, 0);
+    pump(20);
+    QVERIFY(!rig.sheet.assignSelectedDrawing(first));
+    QVERIFY(rig.sheet.lastError().contains(QStringLiteral("already")));
+    QCOMPARE(rig.canvas.history().undoDepth(), depth);
+
+    qInfo().noquote() << "workflow: assigned drawing" << first << "to row 1 (kept artwork page"
+                      << firstArtwork << ", one history step, undo/redo, no page created);"
+                      << "drawing 999 refused";
 }
 
 // -------------------------------------------------- G4: drawing operations

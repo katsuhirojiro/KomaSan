@@ -43,6 +43,10 @@ FocusScope {
     property int visibleRows: Math.ceil(flick.height / rowHeight)
     property int visibleLevels: Math.max(1, Math.floor((width - headerWidth) / levelWidth))
     property var cellData: []
+    //! The drawings registered in the selected column, for assignment (docs 23).
+    //! Kept as a property so the combo box has something to bind to: the
+    //! controller's list does not notify, its neighbours do.
+    property var assignable: []
     property var rowData: []
     property var selectionInfo: ({ row: 0, level: 0, width: 1, height: 1 })
     property int dragRow: -1
@@ -80,6 +84,7 @@ FocusScope {
                                          root.onionBefore, root.onionAfter)
         root.rowData = root.sheet.rows(root.firstRow, root.visibleRows,
                                        root.onionBefore, root.onionAfter)
+        root.assignable = root.sheet.drawingChoices()
         flick.contentHeight = root.sheet.rowCount * root.rowHeight
         sheetArea.requestPaint()
     }
@@ -141,8 +146,10 @@ FocusScope {
             root.setFirstRow(target)
         }
         function onSelectionChanged() {
-            if (root.sheet)
+            if (root.sheet) {
                 root.selectionInfo = root.sheet.selection()
+                root.assignable = root.sheet.drawingChoices()
+            }
             sheetArea.requestPaint()
         }
         function onErrorOccurred(message) {
@@ -216,6 +223,42 @@ FocusScope {
             Button { text: "Erase"; onClicked: root.sheet.eraseSelection() }
             Button { text: "Reverse"; onClicked: root.sheet.applyPattern("reverse", 0, 0) }
             Button { text: "Swing"; onClicked: root.sheet.applyPattern("swing", 0, 0) }
+        }
+
+        Row {
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            Label {
+                color: "#d0d0d0"
+                text: "Frame " + (root.sheet.frame + 1) + " / " + root.sheet.rowCount
+            }
+            Button { text: "◀"; onClicked: root.sheet.stepFrame(-1) }
+            Button { text: "▶"; onClicked: root.sheet.stepFrame(1) }
+        }
+    }
+
+    // ------------------------------------------------- drawing bar
+    // The drawing operations live on their own strip: eleven cell operations, seven
+    // drawing operations and the frame counter do not fit on one line at tablet
+    // width, and a button pushed off the window is a button the artist cannot
+    // press (docs 23 §A1).
+    Rectangle {
+        id: drawingBar
+        anchors { left: parent.left; right: parent.right; top: toolbar.bottom }
+        height: 34
+        color: "#181a1d"
+
+        Row {
+            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+            spacing: 6
+
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                color: "#8b9099"
+                font.pixelSize: 11
+                text: qsTr("DRAWING")
+            }
+
             // --- drawing navigation and management (docs 22 §5) -------------
             Button {
                 objectName: "previousDrawingButton"
@@ -263,6 +306,37 @@ FocusScope {
                         root.showNotice("Renumbered to " + value)
                 }
             }
+            // Assignment, not creation: the chosen drawing already exists in this
+            // column (with its artwork and its holds), and this cell is told to
+            // expose it. "Copy drawing" above makes a *new* drawing instead.
+            ComboBox {
+                objectName: "assignDrawingCombo"
+                id: assignDrawingCombo
+                width: 104
+                height: 30
+                model: root.assignable
+                textRole: "label"
+                valueRole: "number"
+                enabled: root.sheet !== null && count > 0
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("A drawing already registered in this column")
+            }
+            Button {
+                objectName: "assignDrawingButton"
+                id: assignDrawingButton
+                text: qsTr("Assign")
+                enabled: root.sheet !== null && assignDrawingCombo.count > 0
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Put this drawing on the selected cell. It stays the "
+                                   + "same drawing: no copy, same artwork")
+                onClicked: {
+                    const number = assignDrawingCombo.currentValue
+                    if (number === undefined || number === null)
+                        return
+                    if (root.sheet.assignSelectedDrawing(number))
+                        root.showNotice(qsTr("Drawing %1 assigned").arg(number))
+                }
+            }
             Button {
                 objectName: "openArtworkButton"
                 id: openArtworkButton
@@ -272,23 +346,12 @@ FocusScope {
                 onClicked: if (root.bridge) root.bridge.openSelectedArtwork()
             }
         }
-
-        Row {
-            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            spacing: 8
-            Label {
-                color: "#d0d0d0"
-                text: "Frame " + (root.sheet.frame + 1) + " / " + root.sheet.rowCount
-            }
-            Button { text: "◀"; onClicked: root.sheet.stepFrame(-1) }
-            Button { text: "▶"; onClicked: root.sheet.stepFrame(1) }
-        }
     }
 
     // ------------------------------------------------- virtualised viewport
     Rectangle {
         id: viewport
-        anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
+        anchors { left: parent.left; right: parent.right; top: drawingBar.bottom; bottom: parent.bottom }
         color: "#141416"
         clip: true
 
@@ -480,6 +543,7 @@ FocusScope {
             // and an unchanged one is a cache hit (docs 22 §3).
             Repeater {
                 id: previews
+                objectName: "sheetPreviews"
                 model: root.cellData
                 delegate: Image {
                     id: preview

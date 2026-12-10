@@ -1,0 +1,468 @@
+// Koma-San — X-sheet scrolling benchmark, in the real QML view (offscreen Qt).
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// Why this file exists: the core suite can time a cache lookup (0.0000 ms) and
+// still say nothing about what a finger on a 1,000-row sheet feels. This suite
+// builds a real document, loads the real `IllustrationWindow.qml` in a real Qt
+// Quick window, scrolls it the way the flickable scrolls, and measures:
+//
+//   * the model step — a `contentY` change to the sheet being ready to paint
+//     (cell queries, preview publication, Canvas repaint request);
+//   * the frame — `grabWindow()` after that step, which forces synchronise and
+//     render of the whole window, software rasteriser, no vsync;
+//   * how many previews were rendered by that step (and so whether scrolling is
+//     a cache hit or a re-render);
+//   * what the thumbnail cache and the image provider are holding.
+//
+// It is a benchmark with loose regression guards, not a pass/fail gate on feel.
+// Every number is a *host* number under `QT_QPA_PLATFORM=offscreen`; the Redmi
+// Pad SE has not run any of it (docs 23 §D).
+#include "sheet_rig.h"
+
+#include "brush_preview.h"
+#include "canvas_input_area.h"
+#include "canvas_item.h"
+
+#include <QElapsedTimer>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QtTest>
+#include <qqml.h>
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using koma::tests::pump;
+
+namespace {
+
+constexpr double kFrameBudgetMs = 16.7;
+
+struct Stats {
+    int count = 0;
+    double mean = 0.0;
+    double p50 = 0.0;
+    double p95 = 0.0;
+    double max = 0.0;
+    int overBudget = 0;
+};
+
+Stats summarise(std::vector<double> samples, double budgetMs = kFrameBudgetMs) {
+    Stats stats;
+    if (samples.empty()) return stats;
+    std::sort(samples.begin(), samples.end());
+    stats.count = static_cast<int>(samples.size());
+    double total = 0.0;
+    for (const double value : samples) total += value;
+    stats.mean = total / double(samples.size());
+    stats.p50 = samples[samples.size() / 2];
+    stats.p95 = samples[std::min(samples.size() - 1, samples.size() * 95 / 100)];
+    stats.max = samples.back();
+    for (const double value : samples)
+        if (value > budgetMs) ++stats.overBudget;
+    return stats;
+}
+
+void report(const char* what, const Stats& s) {
+    std::printf("  %-22s n=%3d mean %6.2f  p50 %6.2f  p95 %6.2f  max %6.2f ms  "
+                "over %.1f ms: %d\n",
+                what, s.count, s.mean, s.p50, s.p95, s.max, kFrameBudgetMs, s.overBudget);
+    std::fflush(stdout);
+}
+
+//! One more column in the sheet's scene. The document model already has levels;
+//! this only adds one, the way the engine would when a second layer of action is
+//! needed.
+int addColumn(koma::doc::Page* page, const std::string& name) {
+    if (page == nullptr || !page->scene) return -1;
+    koma::anim::Level level;
+    level.id = page->scene->allocateLevelId();
+    level.name = name;
+    level.kind = koma::anim::LevelKind::Drawing;
+    page->scene->addLevel(std::move(level));
+    return page->scene->levelCount() - 1;
+}
+
+//! Fill `rows` of one column with drawings held `hold` rows each. Returns how
+//! many drawings were created, or -1 when the controller refused.
+int fillColumn(koma::tests::SheetRig& rig, int level, int rows, int hold) {
+    int created = 0;
+    for (int row = 0; row < rows; row += hold) {
+        const int number = rig.canvas.newDrawingOnSheet(level);
+        if (number <= 0) return -1;
+        for (int i = 0; i < hold && row + i < rows; ++i)
+            if (!rig.sheet.setCell(row + i, level, number)) return -1;
+        ++created;
+    }
+    return created;
+}
+
+//! The viewport items a benchmark has to count: the preview repeater and how
+//! many of its images are actually shown.
+struct ViewCounts {
+    int cells = 0;        //!< cells in the window model (rows x columns)
+    int previews = 0;     //!< cells carrying a preview URL
+    int visibleImages = 0;
+};
+
+ViewCounts countView(QObject* root) {
+    ViewCounts counts;
+    if (root == nullptr) return counts;
+    const QVariantList cellData = root->property("cellData").toList();
+    counts.cells = int(cellData.size());
+    for (const QVariant& cell : cellData) {
+        const QString thumb = cell.toMap().value(QStringLiteral("thumb")).toString();
+        if (!thumb.isEmpty()) ++counts.previews;
+    }
+    auto* previews = root->findChild<QObject*>(QStringLiteral("sheetPreviews"));
+    if (previews != nullptr) {
+        const int count = previews->property("count").toInt();
+        for (int i = 0; i < count; ++i) {
+            QObject* item = nullptr;
+            QMetaObject::invokeMethod(previews, "itemAt", Q_RETURN_ARG(QQuickItem*, item),
+                                      Q_ARG(int, i));
+            if (item != nullptr && item->property("visible").toBool()) ++counts.visibleImages;
+        }
+    }
+    return counts;
+}
+
+}  // namespace
+
+class SheetPerfTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void thousandRowScroll();
+    void horizontalScroll();
+    void playheadAndSelectionDuringScroll();
+    void freshPreviewCost();
+    void cleanupTestCase();
+};
+
+void SheetPerfTest::initTestCase() {
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
+    qRegisterMetaType<QPointF>("QPointF");
+}
+
+void SheetPerfTest::cleanupTestCase() {}
+
+// ------------------------------------------------------- vertical, 1,000 rows
+
+void SheetPerfTest::thousandRowScroll() {
+    // Build the document *before* the window exists: the sheet is the thing under
+    // test, not the cost of filling it.
+    koma::tests::SheetRig rig;
+    QVERIFY(rig.canvas.newIllustration(640, 480));
+    QVERIFY(rig.canvas.ensureAnimationForPage());
+    koma::ui::followCanvasPage(rig.sheet, rig.canvas);
+
+    constexpr int kRows = 1200;
+    constexpr int kHold = 8;
+    koma::doc::Page* page = rig.canvas.document().pageAt(0);
+    QVERIFY(page && page->scene);
+    QCOMPARE(addColumn(page, "Level 2"), 1);
+    page = rig.canvas.document().pageAt(0);
+    QCOMPARE(addColumn(page, "Level 3"), 2);
+
+    const int drawingsMain = fillColumn(rig, 0, kRows, kHold);
+    const int drawingsSecond = fillColumn(rig, 1, 320, kHold);
+    const int drawingsThird = fillColumn(rig, 2, 320, kHold);
+    QVERIFY2(drawingsMain > 0 && drawingsSecond > 0 && drawingsThird > 0,
+             "the sheet must have drawings in every column");
+    const int drawings = drawingsMain + drawingsSecond + drawingsThird;
+
+    QElapsedTimer build;
+    build.start();
+    QVERIFY(rig.attach());
+    const double openMs = build.nsecsElapsed() / 1e6;
+    QObject* root = rig.root();
+    QVERIFY(root != nullptr);
+    auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
+    QVERIFY2(flick != nullptr, "the sheet's flickable must exist");
+    const double rowHeight = root->property("rowHeight").toDouble();
+    QVERIFY(rowHeight > 0);
+
+    // The sheet is in the Animate workspace and scrolled to the top.
+    QCOMPARE(root->property("firstRow").toInt(), 0);
+    const ViewCounts startCounts = countView(root);
+    QVERIFY2(startCounts.cells > 0, "the window must have cells to scroll");
+    const std::size_t rendersAfterOpen = rig.sheet.thumbnailCache().renders();
+
+    // Scroll down the whole sheet, a few rows per step, the way a finger does.
+    constexpr int kStepRows = 6;
+    std::vector<double> modelMs;
+    std::vector<double> frameMs;
+    std::size_t rendersDuringScroll = 0;
+    int maxRendersInAStep = 0;
+    double worstModelStep = 0.0;
+    int rowsSeen = 0;
+    const int maxFirstRow = std::max(0, kRows - int(root->property("visibleRows").toInt()));
+
+    for (int row = 0; row <= maxFirstRow; row += kStepRows) {
+        QElapsedTimer step;
+        step.start();
+        flick->setProperty("contentY", double(row) * rowHeight);
+        QCoreApplication::processEvents();
+        const double elapsed = step.nsecsElapsed() / 1e6;
+        modelMs.push_back(elapsed);
+        worstModelStep = std::max(worstModelStep, elapsed);
+        const std::size_t renders = rig.sheet.thumbnailCache().renders();
+        const int delta = int(renders - rendersAfterOpen) - int(rendersDuringScroll);
+        rendersDuringScroll = renders - rendersAfterOpen;
+        maxRendersInAStep = std::max(maxRendersInAStep, delta);
+        rowsSeen = std::max(rowsSeen, root->property("firstRow").toInt());
+        // Every tenth step, force a real frame: synchronise the scene graph and
+        // render the window with the software rasteriser.
+        if (modelMs.size() % 10 == 1) {
+            QElapsedTimer frame;
+            frame.start();
+            (void)rig.view.grabWindow();
+            frameMs.push_back(frame.nsecsElapsed() / 1e6);
+        }
+    }
+
+    const Stats model = summarise(modelMs);
+    const Stats frame = summarise(frameMs);
+    const ViewCounts endCounts = countView(root);
+
+    std::printf("== sheet perf: %d rows, %d columns, %d drawings (hold %d)\n", kRows, 3,
+                drawings, kHold);
+    std::printf("  open (build already done): %.1f ms; window cells %d, previews %d\n",
+                openMs, endCounts.cells, endCounts.previews);
+    report("scroll model step", model);
+    report("frame (grabWindow)", frame);
+    std::printf("  renders: %zu at open, %zu after scrolling %d rows (max %d in one step)\n",
+                rendersAfterOpen, rig.sheet.thumbnailCache().renders(), rowsSeen,
+                maxRendersInAStep);
+    std::printf("  cache: %zu entries, %zu bytes of %zu (hits %zu, misses %zu, evictions %zu)\n",
+                rig.sheet.thumbnailCache().entryCount(), rig.sheet.thumbnailCache().byteSize(),
+                rig.sheet.thumbnailCache().budget(), rig.sheet.thumbnailCache().hits(),
+                rig.sheet.thumbnailCache().misses(), rig.sheet.thumbnailCache().evictions());
+    std::printf("  provider: %d images, %zu bytes\n", rig.provider->entryCount(),
+                rig.provider->byteSize());
+    std::fflush(stdout);
+    qInfo().noquote() << QStringLiteral("sheet-perf: %1 rows x 3 columns, %2 drawings: model step "
+                                        "p50 %3 ms p95 %4 ms max %5 ms; frame p50 %6 ms max %7 "
+                                        "ms; %8 renders for the whole pass")
+                             .arg(kRows)
+                             .arg(drawings)
+                             .arg(model.p50, 0, 'f', 2)
+                             .arg(model.p95, 0, 'f', 2)
+                             .arg(model.max, 0, 'f', 2)
+                             .arg(frame.p50, 0, 'f', 2)
+                             .arg(frame.max, 0, 'f', 2)
+                             .arg(rendersDuringScroll);
+
+    // Regression guards, deliberately loose: a shared runner is not a phone, and
+    // this suite must fail on a structural regression (a re-render per row, a
+    // window that grows with the sheet), not on a busy minute.
+    QVERIFY2(rowsSeen >= maxFirstRow - kStepRows,
+             qPrintable(QStringLiteral("the sheet only reached row %1 of %2")
+                            .arg(rowsSeen)
+                            .arg(maxFirstRow)));
+    QVERIFY2(model.p95 < 40.0,
+             qPrintable(QStringLiteral("a scroll step cost p95 %1 ms").arg(model.p95)));
+    QVERIFY2(frame.max < 500.0,
+             qPrintable(QStringLiteral("one frame took %1 ms").arg(frame.max)));
+    QVERIFY2(rendersDuringScroll <= std::size_t(drawings) + 5,
+             qPrintable(QStringLiteral("%1 renders for %2 drawings: scrolling re-rendered")
+                            .arg(rendersDuringScroll)
+                            .arg(drawings)));
+    QVERIFY(rig.sheet.thumbnailCache().byteSize() <= rig.sheet.thumbnailCache().budget());
+    QVERIFY2(endCounts.cells == startCounts.cells,
+             "the window's cell count must not grow with the sheet");
+
+    rig.view.close();
+}
+
+// --------------------------------------------------- horizontal, many columns
+
+void SheetPerfTest::horizontalScroll() {
+    koma::tests::SheetRig rig;
+    QVERIFY(rig.canvas.newIllustration(480, 360));
+    QVERIFY(rig.canvas.ensureAnimationForPage());
+    koma::ui::followCanvasPage(rig.sheet, rig.canvas);
+    // Eight columns in a narrow window: the sheet must be wider than the screen
+    // before horizontal scrolling means anything, exactly as on a tablet held in
+    // portrait.
+    constexpr int kColumns = 8;
+    for (int i = 1; i < kColumns; ++i) {
+        koma::doc::Page* page = rig.canvas.document().pageAt(0);
+        QCOMPARE(addColumn(page, "Level " + std::to_string(i + 1)), i);
+    }
+    for (int level = 0; level < kColumns; ++level)
+        QVERIFY(fillColumn(rig, level, 40, 4) > 0);
+    QVERIFY(rig.attach());
+    rig.view.resize(420, 700);
+    pump(80);
+
+    QObject* root = rig.root();
+    auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
+    QVERIFY(flick != nullptr);
+    const double levelWidth = root->property("levelWidth").toDouble();
+    QVERIFY(levelWidth > 0);
+
+    std::vector<double> steps;
+    int levelsSeen = 0;
+    int maxCells = 0;
+    for (int level = 0; level < kColumns; ++level) {
+        QElapsedTimer step;
+        step.start();
+        flick->setProperty("contentX", double(level) * levelWidth);
+        QCoreApplication::processEvents();
+        steps.push_back(step.nsecsElapsed() / 1e6);
+        levelsSeen = std::max(levelsSeen, root->property("firstLevel").toInt());
+        maxCells = std::max(maxCells, int(root->property("cellData").toList().size()));
+    }
+    // And back again: horizontal scrolling must be as reversible as vertical.
+    for (int level = kColumns - 1; level >= 0; --level) {
+        QElapsedTimer step;
+        step.start();
+        flick->setProperty("contentX", double(level) * levelWidth);
+        QCoreApplication::processEvents();
+        steps.push_back(step.nsecsElapsed() / 1e6);
+    }
+    const Stats stats = summarise(steps);
+    std::printf("== sheet perf: horizontal scrolling across %d columns, %d visible\n", kColumns,
+                int(root->property("visibleLevels").toInt()));
+    report("column step", stats);
+    std::printf("  cells in the window: %d, columns reached: %d of %d\n", maxCells, levelsSeen,
+                kColumns);
+    std::fflush(stdout);
+    qInfo().noquote() << QStringLiteral("sheet-perf: horizontal across %1 columns: p50 %2 ms "
+                                        "p95 %3 ms max %4 ms, %5 cells in the window")
+                             .arg(kColumns)
+                             .arg(stats.p50, 0, 'f', 2)
+                             .arg(stats.p95, 0, 'f', 2)
+                             .arg(stats.max, 0, 'f', 2)
+                             .arg(maxCells);
+
+    QVERIFY2(levelsSeen >= 2,
+             qPrintable(QStringLiteral("horizontal scrolling only reached column %1")
+                            .arg(levelsSeen)));
+    QVERIFY2(maxCells > 0, "an eight-column window still has cells");
+    QVERIFY2(stats.p95 < 40.0,
+             qPrintable(QStringLiteral("a column step cost p95 %1 ms").arg(stats.p95)));
+    rig.view.close();
+}
+
+// ------------------------------------------- playhead and selection in motion
+
+void SheetPerfTest::playheadAndSelectionDuringScroll() {
+    koma::tests::SheetRig rig;
+    QVERIFY(rig.canvas.newIllustration(480, 360));
+    QVERIFY(rig.canvas.ensureAnimationForPage());
+    koma::ui::followCanvasPage(rig.sheet, rig.canvas);
+    QVERIFY(fillColumn(rig, 0, 400, 5) > 0);
+    QVERIFY(rig.attach());
+
+    QObject* root = rig.root();
+    auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
+    QVERIFY(flick != nullptr);
+    const double rowHeight = root->property("rowHeight").toDouble();
+
+    rig.sheet.selectCell(10, 0);
+    pump(20);
+    const QVariantMap before = rig.sheet.selection();
+    QCOMPARE(before.value(QStringLiteral("row")).toInt(), 10);
+
+    const std::size_t rendersBefore = rig.sheet.thumbnailCache().renders();
+    std::vector<double> steps;
+    int framesSeen = 0;
+    for (int step = 0; step < 60; ++step) {
+        const int row = 200 + step * 3;
+        QElapsedTimer timer;
+        timer.start();
+        // The playhead moves with the artist while the sheet scrolls: the frame
+        // comes from the controller, and the view follows it.
+        rig.sheet.stepFrame(1);
+        flick->setProperty("contentY", double(row) * rowHeight);
+        QCoreApplication::processEvents();
+        steps.push_back(timer.nsecsElapsed() / 1e6);
+        framesSeen = std::max(framesSeen, rig.sheet.frame());
+    }
+    const Stats stats = summarise(steps);
+    const std::size_t rendersAfter = rig.sheet.thumbnailCache().renders();
+    std::printf("== sheet perf: playhead and selection during 60 scroll steps\n");
+    report("scroll + frame step", stats);
+    std::printf("  playhead reached frame %d; renders %zu -> %zu\n", framesSeen, rendersBefore,
+                rendersAfter);
+    std::fflush(stdout);
+    qInfo().noquote() << QStringLiteral("sheet-perf: playhead during scroll: p50 %1 ms p95 %2 ms "
+                                        "max %3 ms, frame reached %4, %5 new renders")
+                             .arg(stats.p50, 0, 'f', 2)
+                             .arg(stats.p95, 0, 'f', 2)
+                             .arg(stats.max, 0, 'f', 2)
+                             .arg(framesSeen)
+                             .arg(rendersAfter - rendersBefore);
+
+    // The selection is where the artist left it: scrolling and stepping the frame
+    // do not move the caret, and the playhead moved 60 frames.
+    const QVariantMap after = rig.sheet.selection();
+    QCOMPARE(after.value(QStringLiteral("row")).toInt(), 10);
+    QCOMPARE(rig.sheet.frame(), 60);
+    QVERIFY2(stats.p95 < 40.0,
+             qPrintable(QStringLiteral("a scroll+frame step cost p95 %1 ms").arg(stats.p95)));
+    rig.view.close();
+}
+
+// ---------------------------------------------- what one fresh preview costs
+
+void SheetPerfTest::freshPreviewCost() {
+    koma::tests::SheetRig rig;
+    QVERIFY(rig.canvas.newIllustration(640, 480));
+    QVERIFY(rig.canvas.ensureAnimationForPage());
+    koma::ui::followCanvasPage(rig.sheet, rig.canvas);
+    QVERIFY(fillColumn(rig, 0, 200, 4) > 0);  // 50 drawings, 200 rows
+    QVERIFY(rig.attach());
+
+    QObject* root = rig.root();
+    auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
+    QVERIFY(flick != nullptr);
+    const double rowHeight = root->property("rowHeight").toDouble();
+
+    // A region no query has touched yet: everything in it is a cache miss.
+    const int rows = root->property("visibleRows").toInt();
+    const std::size_t rendersBefore = rig.sheet.thumbnailCache().renders();
+    QElapsedTimer fresh;
+    fresh.start();
+    const QVariantList cells = rig.sheet.cells(120, rows, 0, 1, 2, 1);
+    const double freshMs = fresh.nsecsElapsed() / 1e6;
+    const std::size_t rendered = rig.sheet.thumbnailCache().renders() - rendersBefore;
+
+    // The same window again: cached.
+    QElapsedTimer cached;
+    cached.start();
+    const QVariantList again = rig.sheet.cells(120, rows, 0, 1, 2, 1);
+    const double cachedMs = cached.nsecsElapsed() / 1e6;
+
+    const double perPreview = rendered > 0 ? freshMs / double(rendered) : 0.0;
+    std::printf("== sheet perf: first query of an unscrolled window\n");
+    std::printf("  fresh: %.2f ms for %zu new previews (%.2f ms each), %d cells\n", freshMs,
+                rendered, perPreview, int(cells.size()));
+    std::printf("  cached: %.3f ms for the same window\n", cachedMs);
+    std::fflush(stdout);
+    qInfo().noquote() << QStringLiteral("sheet-perf: fresh preview window %1 ms for %2 previews "
+                                        "(%3 ms each), cached %4 ms")
+                             .arg(freshMs, 0, 'f', 2)
+                             .arg(rendered)
+                             .arg(perPreview, 0, 'f', 2)
+                             .arg(cachedMs, 0, 'f', 3);
+
+    QVERIFY2(rendered > 0, "an unscrolled window has previews to render");
+    QCOMPARE(again.size(), cells.size());
+    QVERIFY2(freshMs < 100.0,
+             qPrintable(QStringLiteral("one window of fresh previews cost %1 ms").arg(freshMs)));
+    QVERIFY2(cachedMs < freshMs,
+             "a cached window must be cheaper than a fresh one on the same host");
+    rig.view.close();
+}
+
+QTEST_MAIN(SheetPerfTest)
+#include "sheet_perf_test.moc"

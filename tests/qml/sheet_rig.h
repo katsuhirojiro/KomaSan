@@ -1,0 +1,89 @@
+// Koma-San — the shared runtime rig: one real Qt Quick window, offscreen.
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// Two runtime suites load the same application and need the same wiring: the
+// canvas controller, the sheet controller bound to the canvas's document, the
+// workflow bridge, the preview provider, and the guard that lets a close ask
+// about unsaved work. The wiring lives here once so a change to it cannot make
+// one suite pass and the other fail silently (docs 22, docs 23).
+#pragma once
+
+#include "canvas_controller.h"
+#include "controller.h"
+#include "thumbnail_provider.h"
+#include "workspace_binding.h"
+#include "workspace_bridge.h"
+
+#include <QCoreApplication>
+#include <QQuickItem>
+#include <QQuickView>
+#include <QString>
+#include <QVariant>
+#include <QtTest>
+
+namespace koma::tests {
+
+//! Wait `ms` and deliver everything the event loop has queued. Offscreen Qt
+//! still needs the loop: layout, the scene graph and the QML bindings all run
+//! through it.
+inline void pump(int ms = 40) {
+    QTest::qWait(ms);
+    QCoreApplication::processEvents();
+}
+
+inline QQuickItem* itemNamed(QObject* root, const QString& name) {
+    return root ? root->findChild<QQuickItem*>(name) : nullptr;
+}
+
+//! The application in one window, wired exactly as `src/ui/qml/main.cpp` wires
+//! it, minus the command line.
+struct SheetRig {
+    koma::ui::CanvasController canvas;
+    koma::ui::SheetController sheet;
+    koma::ui::WorkspaceBridge bridge{canvas, sheet};
+    koma::ui::ThumbnailProvider* provider = nullptr;
+    koma::ui::GuardedQuickView view;
+
+    bool open(int width = 1200, int height = 900) {
+        if (!canvas.newIllustration(width, height)) return false;
+        return attach();
+    }
+
+    //! Wire the window to the document the controller already holds. A benchmark
+    //! builds its sheet *before* the window exists: the cost of filling the sheet
+    //! is not the cost of scrolling it.
+    bool attach() {
+        view.guard = &canvas;
+        koma::ui::followCanvasPage(sheet, canvas);
+        // Previews: the sheet asks the canvas for a drawing's revision and hands
+        // the rendered pixels to the provider (docs 22 §3).
+        sheet.setArtworkRevisionFn(
+            [this](std::uint32_t pageId) { return canvas.pageArtworkRevision(pageId); });
+        sheet.setThumbnailSink([this](const QString& key, int w, int h,
+                                      const std::vector<std::uint8_t>& rgba) {
+            if (provider) provider->publish(key, w, h, rgba);
+        });
+        provider = new koma::ui::ThumbnailProvider();  // the engine owns it from here on
+        view.setResizeMode(QQuickView::SizeRootObjectToView);
+        view.engine()->addImageProvider(QStringLiteral("koma-thumb"), provider);
+        view.setInitialProperties(
+            {{QStringLiteral("controller"), QVariant::fromValue<QObject*>(&canvas)},
+             {QStringLiteral("sheet"), QVariant::fromValue<QObject*>(&sheet)},
+             {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)}});
+        view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
+        if (view.status() != QQuickView::Ready) {
+            for (const QQmlError& error : view.errors()) qWarning("%s", qPrintable(error.toString()));
+            return false;
+        }
+        view.resize(1200, 860);
+        view.show();
+        pump(150);
+        return true;
+    }
+
+    QObject* root() { return view.rootObject(); }
+    koma::ui::GuardedQuickView& window() { return view; }
+};
+
+}  // namespace koma::tests

@@ -40,6 +40,11 @@ public:
 
     int published() const;
     int failures() const;
+    //! Pixels the provider itself is holding, in bytes. The previews live twice
+    //! for a while (the core cache and this map); a benchmark has to be able to
+    //! say how much that is.
+    std::size_t byteSize() const;
+    int entryCount() const;
     //! Drops previews beyond `keep` entries (least recently published first), so a
     //! long session on a big sheet cannot grow without bound.
     void trim(std::size_t keep);

@@ -47,6 +47,19 @@ int ThumbnailProvider::published() const {
     return m_published;
 }
 
+std::size_t ThumbnailProvider::byteSize() const {
+    QMutexLocker lock(&m_mutex);
+    std::size_t total = 0;
+    for (auto it = m_images.constBegin(); it != m_images.constEnd(); ++it)
+        total += std::size_t(it->sizeInBytes());
+    return total;
+}
+
+int ThumbnailProvider::entryCount() const {
+    QMutexLocker lock(&m_mutex);
+    return m_images.size();
+}
+
 int ThumbnailProvider::failures() const {
     QMutexLocker lock(&m_mutex);
     return m_failures;

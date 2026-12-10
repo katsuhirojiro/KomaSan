@@ -276,7 +276,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          for test in canvas_input_test vector_ui_test canvas_perf_test workspace_test workflow_ui_test; do
+          for test in canvas_input_test vector_ui_test canvas_perf_test sheet_perf_test workspace_test workflow_ui_test; do
             log="/tmp/${test}.log"
             timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
             rc=$?
@@ -297,6 +297,28 @@ jobs:
               tail -6 "$log" | cut -c1-200 | sed 's/^/::error::  /'
             fi
           done
+          exit 0
+
+      # X-sheet scrolling, measured in the real QML view (docs 23 §A2). Host
+      # numbers under the offscreen platform: they bound the model work a scroll
+      # step does, they are not a claim about a tablet's frame rate.
+      - name: X-sheet scrolling benchmark (host numbers)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 600 ./build/tests/qml/sheet_perf_test -v1 > /tmp/sheet-perf.log 2>&1
+          rc=$?
+          echo "::notice::sheet_perf_test exit ${rc}"
+          grep -E "^(==|  [a-z])|^QINFO  : .*sheet-perf:" /tmp/sheet-perf.log \
+            | cut -c1-200 | sed 's/^/::notice::  /' | head -16
+          if [ $rc -ne 0 ]; then
+            grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
+              | sed 's/^/::error::  /' | head -24
+          fi
           exit 0
 
       # Shared document and workspace integration (docs 21): the gate checks and

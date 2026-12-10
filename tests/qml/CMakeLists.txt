@@ -93,6 +93,26 @@ add_test(NAME workflow_ui_test COMMAND workflow_ui_test)
 set_tests_properties(workflow_ui_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# The X-sheet scrolling benchmark (docs 23 §A2): a 1,200-row, 3-column sheet and a
+# 4-column sheet in the *real* QML view, scrolled the way the flickable scrolls.
+# It measures the model step, a forced frame, preview renders per step and the two
+# caches' memory — host numbers, offscreen, no device claim.
+qt_add_executable(sheet_perf_test sheet_perf_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
+target_include_directories(sheet_perf_test PRIVATE ../../src/ui/qml)
+target_link_libraries(sheet_perf_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(sheet_perf_test "sheet_perf_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME sheet_perf_test COMMAND sheet_perf_test)
+set_tests_properties(sheet_perf_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 # Workspace integration (docs 21): the canvas, the storyboard page manager and
 # the X-sheet in one window, on one document, with one undo stack. This target is
 # the only one that also compiles the sheet controller, because it is the only

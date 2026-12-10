@@ -132,6 +132,15 @@ public:
     //! Give the selected drawing a new number. Refused for a number another
     //! drawing in the column already uses.
     Q_INVOKABLE bool renumberSelectedDrawing(int number);
+    //! The drawings registered in the selected cell's column, as
+    //! `{ number, label, id, artworkPage, exposed }` — the choices an artist can
+    //! put on an exposure. Empty when the sheet is unbound or nothing is selected.
+    Q_INVOKABLE QVariantList drawingChoices() const;
+    //! Put an *existing* drawing on the selected exposure. The drawing, its
+    //! artwork page and its holds are untouched: only this cell changes what it
+    //! exposes, as one undoable step. Refuses a number the column does not have,
+    //! and a drawing the cell already exposes (nothing to undo, so nothing pushed).
+    Q_INVOKABLE bool assignSelectedDrawing(int number);
     //! The X-sheet position an artwork visit must come back to.
     Q_INVOKABLE void rememberSheetPosition();
     Q_INVOKABLE bool returnToRememberedPosition();

@@ -907,6 +907,84 @@ int SheetController::copySelectedDrawing() {
     return entry ? entry->number.value : 0;
 }
 
+QVariantList SheetController::drawingChoices() const {
+    QVariantList list;
+    if (!m_document || m_pageId == 0) return list;
+    const koma::doc::Page* page = m_document->pageById(m_pageId);
+    if (page == nullptr || !page->scene) return list;
+    const Spot spot = selectionSpot();
+    const int level = spot.valid ? spot.level : 0;
+    const anim::Level* column = page->scene->levelAt(level);
+    if (column == nullptr) return list;
+    const anim::Exposure current = spot.valid ? column->cell(spot.row) : anim::Exposure::blank();
+    const DrawingId exposed = current.empty() ? 0 : current.drawingId();
+    for (const anim::Drawing& drawing : column->drawings) {
+        const std::uint32_t artwork = page->artworkPageFor(drawing.id);
+        QVariantMap entry;
+        entry.insert(QStringLiteral("number"), drawing.number.value);
+        entry.insert(QStringLiteral("id"), static_cast<uint>(drawing.id));
+        entry.insert(QStringLiteral("artworkPage"), artwork);
+        entry.insert(QStringLiteral("exposed"), exposed != 0 && exposed == drawing.id);
+        // The label says whether the drawing has artwork at all: assigning a
+        // drawing that was never drawn is allowed (the cell then reads "undrawn"),
+        // but it must not look like the others.
+        entry.insert(QStringLiteral("label"),
+                     artwork != 0
+                         ? QString::fromStdString(drawing.number.str())
+                         : tr("%1 (no artwork)").arg(QString::fromStdString(drawing.number.str())));
+        list.push_back(entry);
+    }
+    return list;
+}
+
+bool SheetController::assignSelectedDrawing(int number) {
+    if (!m_document || !m_history || m_pageId == 0) {
+        reportError(tr("Open the X-sheet of a document before assigning drawings"));
+        return false;
+    }
+    const Spot spot = selectionSpot();
+    if (!spot.valid) {
+        reportError(tr("Select a cell to assign a drawing to"));
+        return false;
+    }
+    const int pageIndex = m_document->pageIndexById(m_pageId);
+    const koma::doc::Page* page = pageIndex >= 0 ? m_document->pageAt(pageIndex) : nullptr;
+    const anim::Level* column = page && page->scene ? page->scene->levelAt(spot.level) : nullptr;
+    if (column == nullptr) {
+        reportError(tr("This cell has no column to assign a drawing from"));
+        return false;
+    }
+    const anim::Drawing* drawing =
+        column->findDrawingByNumber(anim::DrawingNumber{number, {}});
+    if (drawing == nullptr) {
+        reportError(tr("Drawing %1 is not registered in column %2")
+                        .arg(number)
+                        .arg(spot.level + 1));
+        return false;
+    }
+    const DrawingId id = drawing->id;  // the edit below moves the registry
+    const anim::Exposure current = column->cell(spot.row);
+    if (!current.empty() && current.drawingId() == id) {
+        reportError(tr("Drawing %1 is already in this cell").arg(number));
+        return false;
+    }
+    // Assignment is one cell edit on the artist's own undo stack. It creates no
+    // page, copies no pixels and touches no animation link: the drawing being
+    // assigned keeps its own artwork wherever else it is exposed.
+    if (!commitEdit(tr("Assign drawing %1").arg(number),
+                    [&](anim::Scene& scene, anim::hist::Txn& txn) {
+                        return koma::anim::setCell(
+                            scene, txn, spot.row, spot.level,
+                            anim::Exposure::ref(static_cast<std::uint16_t>(spot.level), id));
+                    })) {
+        return false;
+    }
+    // The selection is the cell that now exposes the drawing: the view must
+    // re-read it, so it can show the assigned number and preview at once.
+    emit selectionChanged();
+    return true;
+}
+
 bool SheetController::renumberSelectedDrawing(int number) {
     if (!m_document || !m_history || m_pageId == 0) return false;
     const int pageIndex = m_document->pageIndexById(m_pageId);
