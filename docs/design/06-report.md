@@ -2,8 +2,10 @@
 
 **Branch:** `arena/ecc71acc-komasan`
 **Base:** `main` @ `91983c5` (`91983c5011b3507f3af8fb41f5df1e7dc2f9e4e4`)
-**HEAD at the time of this report:** `fafd0c7` — CI run `48502742221` was green on it
-(25 steps, 24 success, "Failure digest" correctly skipped).
+**Code tree:** unchanged from `fafd0c7`, whose CI run `48502742221` was green (25 steps,
+24 success, "Failure digest" correctly skipped). The design commits that follow touch only
+`docs/design/**` and `tools/design/**`; the pipeline runs on them too and is green
+(`48516344706` and its predecessors, same 25-step shape).
 **Phase status:** design only. **No APK was produced. No product code was changed.**
 The only additions are `docs/design/**` and `tools/design/make_wireframes.py`.
 
