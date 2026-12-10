@@ -5,6 +5,7 @@
 | [`CHARTER.md`](./CHARTER.md) | The product charter: identity, philosophy, workflows, scope, definition of success |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | One-screen orientation and pointer to the authoritative set |
 | [`architecture/`](./architecture/README.md) | Technical architecture: stack evaluation, rendering, modules, repository, data models, Android input, build, licensing, risks, desktop path |
+| [`design/`](./design/README.md) | Mobile UX and interaction architecture: current-UI audit, reference principles, wireframes, animation interaction diagrams, interaction spec, implementation plan |
 | [`adr/`](./adr/) | Decision records (including superseded ones, kept for history) |
 | [`RESEARCH.md`](./RESEARCH.md) | Research into Clip Studio Paint, Krita, OpenToonz, and the framework decision |
 | [`TESTING.md`](./TESTING.md) | Test layers, qualification gates, and the current (empty) evidence status |
