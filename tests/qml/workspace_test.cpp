@@ -211,11 +211,12 @@ void WorkspaceTest::workspacesShareOneDocument() {
     QCOMPARE(rig.canvas.undoLabel(), QStringLiteral("Set Cell"));
     QVERIFY(rig.sheet.canUndo());
 
-    // One stack, three steps: the stroke, the X-sheet, the cell. Undo from the
+    // One stack, four steps: the stroke, the X-sheet, the drawing's creation (which
+    // is now an undoable edit in its own right, D-7) and the cell. Undo from the
     // canvas side and watch the sheet follow.
     int undone = 0;
     while (rig.canvas.undo()) ++undone;
-    QCOMPARE(undone, 3);
+    QCOMPARE(undone, 4);
     QVERIFY2(!rig.sheet.bound(), "undoing the X-sheet detaches the sheet, not the document");
     QCOMPARE(static_cast<int>(rig.canvas.activePage()->layers.front().raster.tileCount()), 0);
     QVERIFY(!rig.canvas.pageHasAnimation());
@@ -224,7 +225,7 @@ void WorkspaceTest::workspacesShareOneDocument() {
     // exposed again. Nothing was re-created behind the artist's back.
     int redone = 0;
     while (rig.canvas.redo()) ++redone;
-    QCOMPARE(redone, 3);
+    QCOMPARE(redone, 4);
     QVERIFY(rig.canvas.pageHasAnimation());
     QVERIFY(rig.sheet.bound());
     QCOMPARE(rig.sheet.boundPageId(), pageId);
@@ -356,6 +357,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
 
     // --- Reorder, duplicate and delete through the manager.
     QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("storyboardPagesButton")));
     rig.canvas.selectPage(0);
     pump(60);
     QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerDownButton")));

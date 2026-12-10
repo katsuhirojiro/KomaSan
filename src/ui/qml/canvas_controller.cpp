@@ -89,6 +89,19 @@ CanvasController::CanvasController(QObject* parent)
     // do not rebuild the layer list (a stroke, a shape, a vector move). The dirty
     // dot is derived from that one signal instead of from nine call sites.
     connect(this, &CanvasController::historyChanged, this, [this]() {
+        // Undo can remove the very page the canvas is showing: undoing the creation
+        // of a drawing removes its artwork page. The view must never point at a page
+        // that no longer exists, so clamp here — after the history has applied, and
+        // before anything reads `activePage()` again.
+        if (m_pageIndex >= m_document.pageCount()) {
+            m_pageIndex = std::max(0, m_document.pageCount() - 1);
+            const koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+            m_activeLayerId = (page && !page->layers.empty()) ? page->layers.back().id : 0;
+            m_layerModel.refresh();
+            emit documentChanged();
+            emit layersChanged();
+            emit cameraChanged();
+        }
         const bool nowDirty = dirty();
         if (nowDirty == m_lastDirty) return;
         m_lastDirty = nowDirty;
