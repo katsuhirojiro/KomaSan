@@ -442,10 +442,10 @@ void AnimateDrawTest::firstStrokeSurvivesAProcessDeath() {
     pump(60);
 
     // The bar exists and is visible in the real window, with the summary filled in.
-    auto* bar = itemNamed(second.root(), "recoveryBar");
+    auto* bar = koma::tests::itemNamed(second.root(), "recoveryBar");
     QVERIFY2(bar != nullptr, "the recovery bar must exist");
     QVERIFY2(bar->isVisible(), "the recovery bar must be visible while work is pending");
-    auto* label = itemNamed(second.root(), "recoveryLabel");
+    auto* label = koma::tests::itemNamed(second.root(), "recoveryLabel");
     QVERIFY(label != nullptr);
     QVERIFY2(!label->property("text").toString().isEmpty(), "the bar must say what it found");
 
