@@ -20,7 +20,9 @@ namespace {
 constexpr int kHeaderWidth = 56;
 constexpr int kRowHeight = 24;
 constexpr int kLevelWidth = 88;
-constexpr int kToolbar = 40;
+//! The main toolbar plus the drawing bar under it (docs 23 §A1): the cells start
+//! below both, so every click in this file is offset by their summed height.
+constexpr int kToolbar = 40 + 34;
 constexpr int kLevelHeader = 28;  // column-header strip above the sheet
 
 QPoint cellCentre(int row, int level) {

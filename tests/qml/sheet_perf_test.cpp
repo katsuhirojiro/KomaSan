@@ -99,6 +99,14 @@ int fillColumn(koma::tests::SheetRig& rig, int level, int rows, int hold) {
     return created;
 }
 
+//! The X-sheet view inside the window. `IllustrationWindow.qml` names it; a suite
+//! that loads `XSheetView.qml` directly gets it as the root.
+QObject* sheetViewOf(QObject* root) {
+    if (root == nullptr) return nullptr;
+    if (root->property("rowHeight").isValid()) return root;
+    return root->findChild<QObject*>(QStringLiteral("sheetView"));
+}
+
 //! The viewport items a benchmark has to count: the preview repeater and how
 //! many of its images are actually shown.
 struct ViewCounts {
@@ -107,16 +115,16 @@ struct ViewCounts {
     int visibleImages = 0;
 };
 
-ViewCounts countView(QObject* root) {
+ViewCounts countView(QObject* sheetView) {
     ViewCounts counts;
-    if (root == nullptr) return counts;
-    const QVariantList cellData = root->property("cellData").toList();
+    if (sheetView == nullptr) return counts;
+    const QVariantList cellData = sheetView->property("cellData").toList();
     counts.cells = int(cellData.size());
     for (const QVariant& cell : cellData) {
         const QString thumb = cell.toMap().value(QStringLiteral("thumb")).toString();
         if (!thumb.isEmpty()) ++counts.previews;
     }
-    auto* previews = root->findChild<QObject*>(QStringLiteral("sheetPreviews"));
+    auto* previews = sheetView->findChild<QObject*>(QStringLiteral("sheetPreviews"));
     if (previews != nullptr) {
         const int count = previews->property("count").toInt();
         for (int i = 0; i < count; ++i) {
@@ -183,14 +191,16 @@ void SheetPerfTest::thousandRowScroll() {
     const double openMs = build.nsecsElapsed() / 1e6;
     QObject* root = rig.root();
     QVERIFY(root != nullptr);
+    QObject* sheetView = sheetViewOf(root);
+    QVERIFY2(sheetView != nullptr, "the window must have loaded the X-sheet view");
     auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
     QVERIFY2(flick != nullptr, "the sheet's flickable must exist");
-    const double rowHeight = root->property("rowHeight").toDouble();
-    QVERIFY(rowHeight > 0);
+    const double rowHeight = sheetView->property("rowHeight").toDouble();
+    QVERIFY2(rowHeight > 0, "the sheet's row height must reach the window");
 
     // The sheet is in the Animate workspace and scrolled to the top.
-    QCOMPARE(root->property("firstRow").toInt(), 0);
-    const ViewCounts startCounts = countView(root);
+    QCOMPARE(sheetView->property("firstRow").toInt(), 0);
+    const ViewCounts startCounts = countView(sheetView);
     QVERIFY2(startCounts.cells > 0, "the window must have cells to scroll");
     const std::size_t rendersAfterOpen = rig.sheet.thumbnailCache().renders();
 
@@ -202,7 +212,7 @@ void SheetPerfTest::thousandRowScroll() {
     int maxRendersInAStep = 0;
     double worstModelStep = 0.0;
     int rowsSeen = 0;
-    const int maxFirstRow = std::max(0, kRows - int(root->property("visibleRows").toInt()));
+    const int maxFirstRow = std::max(0, kRows - int(sheetView->property("visibleRows").toInt()));
 
     for (int row = 0; row <= maxFirstRow; row += kStepRows) {
         QElapsedTimer step;
@@ -216,7 +226,7 @@ void SheetPerfTest::thousandRowScroll() {
         const int delta = int(renders - rendersAfterOpen) - int(rendersDuringScroll);
         rendersDuringScroll = renders - rendersAfterOpen;
         maxRendersInAStep = std::max(maxRendersInAStep, delta);
-        rowsSeen = std::max(rowsSeen, root->property("firstRow").toInt());
+        rowsSeen = std::max(rowsSeen, sheetView->property("firstRow").toInt());
         // Every tenth step, force a real frame: synchronise the scene graph and
         // render the window with the software rasteriser.
         if (modelMs.size() % 10 == 1) {
@@ -229,7 +239,7 @@ void SheetPerfTest::thousandRowScroll() {
 
     const Stats model = summarise(modelMs);
     const Stats frame = summarise(frameMs);
-    const ViewCounts endCounts = countView(root);
+    const ViewCounts endCounts = countView(sheetView);
 
     std::printf("== sheet perf: %d rows, %d columns, %d drawings (hold %d)\n", kRows, 3,
                 drawings, kHold);
@@ -303,9 +313,11 @@ void SheetPerfTest::horizontalScroll() {
     pump(80);
 
     QObject* root = rig.root();
+    QObject* sheetView = sheetViewOf(root);
+    QVERIFY(sheetView != nullptr);
     auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
     QVERIFY(flick != nullptr);
-    const double levelWidth = root->property("levelWidth").toDouble();
+    const double levelWidth = sheetView->property("levelWidth").toDouble();
     QVERIFY(levelWidth > 0);
 
     std::vector<double> steps;
@@ -317,8 +329,8 @@ void SheetPerfTest::horizontalScroll() {
         flick->setProperty("contentX", double(level) * levelWidth);
         QCoreApplication::processEvents();
         steps.push_back(step.nsecsElapsed() / 1e6);
-        levelsSeen = std::max(levelsSeen, root->property("firstLevel").toInt());
-        maxCells = std::max(maxCells, int(root->property("cellData").toList().size()));
+        levelsSeen = std::max(levelsSeen, sheetView->property("firstLevel").toInt());
+        maxCells = std::max(maxCells, int(sheetView->property("cellData").toList().size()));
     }
     // And back again: horizontal scrolling must be as reversible as vertical.
     for (int level = kColumns - 1; level >= 0; --level) {
@@ -330,7 +342,7 @@ void SheetPerfTest::horizontalScroll() {
     }
     const Stats stats = summarise(steps);
     std::printf("== sheet perf: horizontal scrolling across %d columns, %d visible\n", kColumns,
-                int(root->property("visibleLevels").toInt()));
+                int(sheetView->property("visibleLevels").toInt()));
     report("column step", stats);
     std::printf("  cells in the window: %d, columns reached: %d of %d\n", maxCells, levelsSeen,
                 kColumns);
@@ -363,9 +375,11 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     QVERIFY(rig.attach());
 
     QObject* root = rig.root();
+    QObject* sheetView = sheetViewOf(root);
+    QVERIFY(sheetView != nullptr);
     auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
     QVERIFY(flick != nullptr);
-    const double rowHeight = root->property("rowHeight").toDouble();
+    const double rowHeight = sheetView->property("rowHeight").toDouble();
 
     rig.sheet.selectCell(10, 0);
     pump(20);
@@ -423,12 +437,13 @@ void SheetPerfTest::freshPreviewCost() {
     QVERIFY(rig.attach());
 
     QObject* root = rig.root();
+    QObject* sheetView = sheetViewOf(root);
+    QVERIFY(sheetView != nullptr);
     auto* flick = root->findChild<QQuickItem*>(QStringLiteral("flick"));
-    QVERIFY(flick != nullptr);
-    const double rowHeight = root->property("rowHeight").toDouble();
+    QVERIFY2(flick != nullptr, "the sheet's flickable must exist");
 
     // A region no query has touched yet: everything in it is a cache miss.
-    const int rows = root->property("visibleRows").toInt();
+    const int rows = sheetView->property("visibleRows").toInt();
     const std::size_t rendersBefore = rig.sheet.thumbnailCache().renders();
     QElapsedTimer fresh;
     fresh.start();

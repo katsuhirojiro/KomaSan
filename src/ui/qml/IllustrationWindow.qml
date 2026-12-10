@@ -739,6 +739,9 @@ Rectangle {
                     if (!item) return
                     item.sheet = root.sheet
                     item.bridge = root.bridge
+                    // A name, so a benchmark can read the sheet's own properties
+                    // (row height, first row) instead of the window's.
+                    item.objectName = "sheetView"
                 }
             }
         }
