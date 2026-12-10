@@ -348,8 +348,10 @@ jobs:
           timeout 600 ./build/tests/qml/sheet_perf_test -v1 > /tmp/sheet-perf.log 2>&1
           rc=$?
           echo "::notice::sheet_perf_test exit ${rc}"
+          # A warning, not a notice: notice annotations are the ones the cap eats
+          # first, and these numbers are the reason the step exists.
           summary=$(grep -o 'sheet-perf:[^"]*' /tmp/sheet-perf.log | tr '\n' ' ' | cut -c1-900)
-          [ -n "$summary" ] && echo "::notice::${summary}"
+          [ -n "$summary" ] && echo "::warning title=sheet benchmark (host)::${summary}"
           if [ $rc -ne 0 ]; then
             grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
               | sed 's/^/::error::  /' | head -24
