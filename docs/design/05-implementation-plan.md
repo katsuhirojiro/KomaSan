@@ -134,9 +134,10 @@ the existing benchmark (`sheet_perf_test`) without any new harness. It must be m
 **after** the change, not asserted before it (§E.11).
 
 Also in this step and independent of painting: `flickableDirection` gains horizontal flick,
-and `interactive: !pointer.pressed` is replaced by an explicit "a drag from a cell is a cell
-gesture, a drag from the gutter is a scroll" rule, because today a finger cannot scroll the
-sheet by dragging on cells at all (§A.5).
+and `interactive: !pointer.pressed` is replaced by an explicit "a drag from a cell selects,
+a drag from the gutter scrolls, and a long-press then drag moves" rule, because today the
+sheet body cannot be dragged at all — the press arms a cell gesture and the sheet only moves
+when the playhead moves (§A.5).
 
 ## F.7 Onion skin on the canvas
 

@@ -117,9 +117,11 @@ Wrong for a tablet, in order of severity:
    which the previous phase measured at 12–22 ms of the 16.7 ms budget (docs 23 §D.4).
 2. `flickableDirection: Flickable.VerticalFlick` — horizontal sheet scrolling is not a
    gesture; `contentX` exists but nothing flicks it.
-3. `interactive: !pointer.pressed` — a press disables the flickable, so **drag-to-scroll
-   does not work at all** with a finger on the cells; only the empty gutter and the row
-   header scroll. On a tablet that is the first thing an artist will try.
+3. `interactive: !pointer.pressed` plus a `MouseArea` with `preventStealing: true` that
+   fills the flickable: **the sheet body cannot be scrolled by dragging at all**, with any
+   pointer. The row-number header is a passive `Column`, so it does not scroll either.
+   Today the sheet moves only because `followPlayhead()` moves it. On a tablet, dragging the
+   sheet is the first thing an artist will try, and it will select cells instead.
 4. No long-press range selection; range comes from Shift, a keyboard modifier.
 5. No drag-to-extend exposure: a drag *moves* a selection. Extending a hold is not
    expressible by gesture.
