@@ -531,8 +531,27 @@ jobs:
       - name: Build the APK (Gradle)
         run: |
           set -eu
-          if ! cmake --build build-android --target apk > /tmp/android-build.log 2>&1; then
-            echo "::error::Android build failed"
+          # Gradle resolves its dependency graph from Maven Central on every run, and
+          # the shared CI address range gets HTTP 429 often enough that one attempt
+          # turns a green package into a red build. Retry only that shape of failure:
+          # a real compile error fails identically three times and still exits 1.
+          attempt=1
+          ok=0
+          while [ "$attempt" -le 3 ]; do
+            if cmake --build build-android --target apk > /tmp/android-build.log 2>&1; then
+              ok=1
+              break
+            fi
+            echo "::error::Android build attempt ${attempt} of 3 failed"
+            if [ "$attempt" -ge 3 ] ||
+               ! grep -qE "status code 429|Could not GET|Could not resolve" /tmp/android-build.log; then
+              break
+            fi
+            echo "::warning::dependency resolution was rate limited; retrying in 45 s"
+            attempt=$((attempt + 1))
+            sleep 45
+          done
+          if [ "$ok" -ne 1 ]; then
             grep -E "error:|FAILURE:|What went wrong|Execution failed" /tmp/android-build.log \
               | head -20 | cut -c1-200 | sed 's/^/::error::  /'
             tail -20 /tmp/android-build.log | cut -c1-200 | sed 's/^/::error::  /'

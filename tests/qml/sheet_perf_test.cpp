@@ -483,7 +483,8 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     std::printf("== sheet perf: playhead and selection during 60 scroll steps, three runs\n");
     std::printf("  %s\n", qPrintable(split));
     std::fflush(stdout);
-    qInfo().noquote() << QStringLiteral("sheet-perf: playhead during scroll: ") + split;
+    std::printf("sheet-perf: playhead during scroll: %s\n", qPrintable(split));
+    std::fflush(stdout);
 
     // The selection is where the artist left it: the anchor does not move because the
     // playhead stepped or the sheet scrolled.
