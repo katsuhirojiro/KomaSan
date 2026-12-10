@@ -204,6 +204,7 @@ void AnimateDrawTest::undoRemovesTheDrawingAndItsPage() {
     QVERIFY(rig.open());
     QVERIFY(rig.enterAnimate());
     const int pagesBefore = rig.canvas.pageCount();
+    const std::uint32_t sheetPageId = static_cast<std::uint32_t>(rig.canvas.pageId());
     rig.canvas.setFrame(1);
     pump(30);
     rig.stroke();
@@ -223,7 +224,20 @@ void AnimateDrawTest::undoRemovesTheDrawingAndItsPage() {
     // Redo puts all three back, and the ink with them (it was inside the edit).
     QVERIFY(rig.canvas.redo());
     pump(40);
-    QVERIFY(rig.canvas.frameHasDrawing());
+    const koma::doc::Page* sheetPage = rig.canvas.document().pageById(sheetPageId);
+    QVERIFY2(rig.canvas.frameHasDrawing(),
+             qPrintable(QStringLiteral("after redo: frame=%1 pages=%2 scene=%3 cell=%4 "
+                                       "level=%5 rows=%6")
+                            .arg(rig.canvas.frame())
+                            .arg(rig.canvas.pageCount())
+                            .arg(sheetPage && sheetPage->scene ? 1 : 0)
+                            .arg(sheetPage && sheetPage->scene
+                                     ? int(!sheetPage->scene->levelAt(rig.canvas.animateLevel())
+                                                ->cell(rig.canvas.frame()).empty())
+                                     : -1)
+                            .arg(rig.canvas.animateLevel())
+                            .arg(sheetPage && sheetPage->scene ? sheetPage->scene->rowCount()
+                                                               : -1)));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
 }
 
@@ -271,6 +285,7 @@ void AnimateDrawTest::extendingOntoAnOccupiedFrameIsRefused() {
     const int b = rig.canvas.newDrawingOnSheet(0);
     QVERIFY(b > 0 && b != a);
     QVERIFY(rig.sheet.setCell(2, 0, b));
+    rig.sheet.selectCell(0, 0);
     pump(30);
 
     const QVariantMap hold = rig.sheet.holdAt(0, 0);
