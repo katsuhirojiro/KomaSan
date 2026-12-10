@@ -371,6 +371,28 @@ jobs:
           done
           exit 0
 
+      # The numbers, where they can actually be read: a check run keeps only a few
+      # dozen annotations, and the benchmark prints more than that. The artifact is
+      # fetched from the API (`gh api .../artifacts`) rather than from the blob
+      # host, which is not always reachable.
+      - name: Collect the logs as an artifact
+        if: always()
+        run: |
+          set +e
+          mkdir -p ci-logs
+          cp /tmp/*.log ci-logs/ 2>/dev/null
+          cp build/Testing/Temporary/LastTest.log ci-logs/ 2>/dev/null
+          ls -la ci-logs | head -20
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-logs
+          path: ci-logs
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Test log
         if: always()
         run: |
