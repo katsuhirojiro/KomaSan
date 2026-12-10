@@ -50,3 +50,22 @@ set_target_properties(koma_xsheet PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
 )
+
+# --- Android ---------------------------------------------------------------
+#
+# Same C++, same QML, same CMake targets. The package skeleton lives in
+# `android/` and CI runs a real Gradle build against it (see
+# docs/architecture/24-android-build.md). Nothing here changes behaviour on the
+# desktop, and no APK is produced by the host build.
+if(ANDROID)
+    set_property(TARGET koma_xsheet PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../android")
+    set_property(TARGET koma_xsheet PROPERTY QT_ANDROID_PACKAGE_NAME "org.komasan.app")
+    set_property(TARGET koma_xsheet PROPERTY QT_ANDROID_VERSION_CODE 1)
+    set_property(TARGET koma_xsheet PROPERTY QT_ANDROID_VERSION_NAME "0.1")
+    set_property(TARGET koma_xsheet PROPERTY QT_ANDROID_MIN_SDK_VERSION 28)
+    set_property(TARGET koma_xsheet PROPERTY QT_ANDROID_TARGET_SDK_VERSION 34)
+    if(NOT ANDROID_ABI)
+        set(ANDROID_ABI arm64-v8a)
+    endif()
+endif()

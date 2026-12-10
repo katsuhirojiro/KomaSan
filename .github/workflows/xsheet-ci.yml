@@ -397,3 +397,128 @@ jobs:
           [ -f build/Testing/Temporary/LastTest.log ] && \
             echo "LastTest.log $(wc -c < build/Testing/Temporary/LastTest.log) bytes (artifact)"
           exit 0
+
+  # Engineering verification only: does the *same* C++/QML application configure,
+  # compile and package with the Qt for Android toolchain? No APK is uploaded or
+  # delivered — the artifact is deleted after it has been counted (docs 24). Device
+  # compatibility is a separate qualification and is never inferred from this job.
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QT_ANDROID_ABI: android_arm64_v8a
+      ANDROID_NDK_VERSION: 26.1.10909125
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python for aqt
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: JDK 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK and NDK
+        run: |
+          set -eu
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSfL -o /tmp/cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;$ANDROID_NDK_VERSION" > /dev/null
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+          echo "::notice::Android SDK + NDK $ANDROID_NDK_VERSION installed"
+
+      - name: Install Qt for Android (and the host Qt it needs)
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          AV=$(aqt list-qt android || true)
+          V=$(echo "$AV" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ -n "$V" ] || { echo "::error::aqt lists no Qt for Android versions"; exit 1; }
+          : installing Qt $V for Android
+          # The target package plus the desktop package that supplies the host
+          # tools (androiddeployqt, moc, rcc). QT_HOST_PATH points at the latter.
+          AVH=$(aqt list-qt linux desktop || true)
+          VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' |                grep -F "${V%.*}" | sort -V | tail -1)
+          [ -n "$VH" ] || VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if ! OUT=$(aqt install-qt android "$V" "$QT_ANDROID_ABI" -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt android: /'
+            exit 1
+          fi
+          if ! OUT=$(aqt install-qt linux desktop "$VH" linux_gcc_64 -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt host: /'
+            exit 1
+          fi
+          AQT="$HOME/Qt/$V/$QT_ANDROID_ABI"
+          HOST="$HOME/Qt/$VH/gcc_64"
+          [ -d "$AQT/lib/cmake/Qt6Quick" ] || { echo "::error::QtQuick missing in $AQT"; exit 1; }
+          [ -d "$HOST/lib/cmake/Qt6Core" ] || { echo "::error::host Qt missing in $HOST"; exit 1; }
+          echo "QT_ANDROID_ROOT=$AQT" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$HOST" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V for Android at $AQT (host $VH at $HOST)"
+
+      - name: Configure for Android
+        run: |
+          set -eu
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$QT_ANDROID_ROOT/lib/cmake/Qt6/qt.toolchain.cmake" \
+            -DQT_HOST_PATH="$QT_HOST_PATH" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DKOMA_BUILD_TESTS=OFF \
+            -DKOMA_WITH_QT_TESTS=OFF \
+            -DQT_ANDROID_BUILD_ALL_ABIS=OFF \
+            > /tmp/android-configure.log 2>&1 || {
+              echo "::error::Android configure failed"
+              tail -25 /tmp/android-configure.log | cut -c1-200 | sed 's/^/::error::  /'
+              exit 1;
+            }
+          echo "::notice::configure OK: $(grep -c . /tmp/android-configure.log) lines"
+
+      - name: Build the APK (Gradle)
+        run: |
+          set -eu
+          if ! cmake --build build-android --target apk > /tmp/android-build.log 2>&1; then
+            echo "::error::Android build failed"
+            grep -E "error:|FAILURE:|What went wrong|Execution failed" /tmp/android-build.log \
+              | head -20 | cut -c1-200 | sed 's/^/::error::  /'
+            tail -20 /tmp/android-build.log | cut -c1-200 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          echo "::notice::Gradle build finished"
+
+      - name: Verify the package was built, then delete it
+        run: |
+          set -eu
+          APK=$(find build-android -name '*.apk' -type f | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::the Android build produced no APK, so it proved nothing"
+            find build-android -name '*.apk' -o -name '*.aab' | head
+            exit 1
+          fi
+          SIZE=$(stat -c%s "$APK")
+          LIBS=$(unzip -l "$APK" | grep -c 'lib/arm64-v8a/.*\.so' || true)
+          echo "::notice::Android package built: $(basename "$APK"), $SIZE bytes, $LIBS native libraries (engineering verification only; not delivered)"
+          test "$SIZE" -gt 1000000 || { echo "::error::package is implausibly small"; exit 1; }
+          test "$LIBS" -ge 2 || { echo "::error::package carries fewer native libraries than Qt needs"; exit 1; }
+          # No artifact is uploaded and no release is attached: the APK exists only
+          # long enough to be counted (docs/architecture/24-android-build.md).
+          rm -rf build-android
+          echo "::notice::package deleted after verification; nothing to install was delivered"

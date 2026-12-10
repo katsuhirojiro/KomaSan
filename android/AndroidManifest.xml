@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<!--
+  Koma-San on Android — package skeleton for the Qt/C++ application.
+
+  The application is the same C++ and the same QML as the desktop build: this
+  manifest exists so a real `assembleDebug` can be run in CI to prove the Qt build
+  path, not to introduce a second implementation. No Kotlin, no second UI.
+
+  Physical-device qualification (stylus pressure/tilt, palm rejection, frame timing)
+  is a separate exercise and is *not* implied by this file building.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.komasan.app"
+    android:installLocation="auto"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+
+    <supports-screens
+        android:anyDensity="true"
+        android:largeScreens="true"
+        android:normalScreens="true"
+        android:smallScreens="true"
+        android:xlargeScreens="true" />
+
+    <!-- A drawing tablet is a touch screen; a stylus is not required to start. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen.multitouch" android:required="false" />
+
+    <application
+        android:name="org.qtproject.qt.android.bindings.QtApplication"
+        android:hardwareAccelerated="true"
+        android:label="Koma-San"
+        android:allowBackup="true"
+        android:requestLegacyExternalStorage="true">
+
+        <activity
+            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:launchMode="singleTop"
+            android:screenOrientation="unspecified"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <meta-data android:name="android.app.lib_name" android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+            <meta-data android:name="android.app.arguments" android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+        </activity>
+    </application>
+</manifest>

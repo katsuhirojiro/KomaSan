@@ -83,11 +83,25 @@ endif()
 # The core must never depend on Qt or on a GUI toolkit (ADR-0011): it never
 # links Qt. The Qt application lives in src/ui and is built
 # only when a real Qt 6 development installation is present.
-option(KOMA_WITH_QT "Build the Qt Quick X-sheet application and its tests" ON)
-find_package(Qt6 QUIET COMPONENTS Core Gui Quick QuickControls2 Test)
+option(KOMA_WITH_QT "Build the Qt Quick application" ON)
+option(KOMA_WITH_QT_TESTS "Build the QML/bridge runtime tests (needs Qt Test)" ON)
+
+# The application needs Qt Quick; the tests additionally need Qt Test, which an
+# Android installation does not ship. Asking for both at once would silently
+# disable the *application* on Android, which is exactly what the Android build job
+# must not do.
+find_package(Qt6 QUIET COMPONENTS Core Gui Quick QuickControls2)
 if(KOMA_WITH_QT AND Qt6_FOUND)
     set(KOMA_QT_AVAILABLE ON)
-    message(STATUS "Qt ${Qt6_VERSION} found: building the X-sheet application")
+    message(STATUS "Qt ${Qt6_VERSION} found: building the Qt Quick application")
+    if(KOMA_WITH_QT_TESTS)
+        find_package(Qt6 QUIET COMPONENTS Test)
+        if(Qt6Test_FOUND)
+            set(KOMA_QT_TESTS_AVAILABLE ON)
+        else()
+            message(STATUS "Qt Test not available: the QML/bridge runtime tests are skipped")
+        endif()
+    endif()
 elseif(KOMA_WITH_QT)
     message(STATUS
         "No Qt 6 development installation found: the Qt application and the "
@@ -97,8 +111,11 @@ endif()
 if(KOMA_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/unit)
-    if(KOMA_QT_AVAILABLE)
-        add_subdirectory(src/ui)
+endif()
+
+if(KOMA_QT_AVAILABLE)
+    add_subdirectory(src/ui)
+    if(KOMA_BUILD_TESTS AND KOMA_QT_TESTS_AVAILABLE)
         add_subdirectory(tests/qml)
     endif()
 endif()
