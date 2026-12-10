@@ -505,6 +505,91 @@ Rectangle {
         onContentXChanged: root.updateViewport()
         onMovementEnded: root.updateViewport()
 
+        // The pointer surface lives in the *content* item, not floating over the
+        // viewport and not inside a delegate. The Flickable can still steal a drag
+        // (so the sheet scrolls), a click is never lost to a recycled delegate, and
+        // content coordinates make row/column arithmetic trivial.
+        MouseArea {
+            id: sheetPointer
+            objectName: "sheetPointer"
+            width: Math.max(1, flick.contentWidth)
+            height: Math.max(1, flick.contentHeight)
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+            property int pressRow: -1
+            property int pressLevel: -1
+            property real pressX: 0
+            property real pressY: 0
+
+            function rowAt(y) { return Math.floor(y / root.rowHeight) }
+            function levelAt(x) { return Math.floor(x / root.levelWidth) }
+
+            onPressed: function(mouse) {
+                root.pressCount++;
+                pressRow = rowAt(mouse.y);
+                pressLevel = levelAt(mouse.x);
+                pressX = mouse.x;
+                pressY = mouse.y;
+                // A press inside the selection is a move: it must not scroll the
+                // sheet out from under the finger. Every other press leaves the
+                // drag to the Flickable.
+                // Modifiers decide what the drop *means* (move vs insert), never
+                // whether the gesture belongs to the sheet.
+                preventStealing = mouse.button === Qt.LeftButton
+                                  && root.cellInSelection(pressRow, pressLevel);
+            }
+            onClicked: function(mouse) {
+                const row = rowAt(mouse.y);
+                const level = levelAt(mouse.x);
+                if (mouse.modifiers & Qt.ShiftModifier) {
+                    root.extendSelectionAt(row, level);
+                    return;
+                }
+                if (root.sheet) root.sheet.selectCell(row, level);
+            }
+            onDoubleClicked: function(mouse) {
+                if (root.bridge) root.bridge.openSelectedArtwork();
+            }
+            onPressAndHold: function(mouse) {
+                // The hold door: from here the gesture is ours, not a scroll.
+                preventStealing = true;
+                root.beginEdgeDrag(rowAt(mouse.y), levelAt(mouse.x));
+                root.updateEdgeDrag(rowAt(mouse.y));
+                root.showNotice(qsTr("Drag to the last frame of the hold, then release"));
+            }
+            onPositionChanged: function(mouse) {
+                if (root.edgeDragging) {
+                    root.updateEdgeDrag(rowAt(mouse.y));
+                    return;
+                }
+                if (pressRow < 0) return;
+                root.moveCount++;
+                const far = Math.abs(mouse.x - pressX) > 12 || Math.abs(mouse.y - pressY) > 12;
+                if (far && !root.dragActive) root.dragActive = true;
+            }
+            onReleased: function(mouse) {
+                root.releaseCount++;
+                preventStealing = false;
+                if (root.edgeDragging) { root.finishEdgeDrag(); return; }
+                if (root.dragActive) {
+                    root.dragActive = false;
+                    const row = rowAt(mouse.y);
+                    const level = levelAt(mouse.x);
+                    if (row >= 0 && root.sheet
+                            && !root.sheet.moveSelection(level, row,
+                                   (mouse.modifiers & Qt.ControlModifier) !== 0))
+                        root.showNotice(root.sheet.lastError);
+                }
+                pressRow = -1;
+            }
+            onCanceled: {
+                preventStealing = false;
+                if (root.edgeDragging) root.cancelEdgeDrag();
+                root.dragActive = false;
+                pressRow = -1;
+            }
+        }
+
         delegate: Rectangle {
             id: rowItem
             required property int index
@@ -572,86 +657,6 @@ Rectangle {
                 }
             }
 
-            // The row owns its own pointer: a tap selects, a long press grabs the
-            // hold (D-3), a drag that starts inside the selection moves the cells,
-            // and every other drag is the ListView scrolling. Putting the handler
-            // here — inside the delegate, not over the whole view — is what lets
-            // the Flickable steal a drag and actually scroll.
-            MouseArea {
-                id: delegatePointer
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-
-                property int pressRow: -1
-                property int pressLevel: -1
-                property real pressX: 0
-                property real pressY: 0
-
-                onPressed: function(mouse) {
-                    root.pressCount++;
-                    pressRow = index;
-                    pressLevel = root.levelAtX(mouse.x);
-                    pressX = mouse.x;
-                    pressY = mouse.y;
-                    // A press inside the selection is a move gesture, and a move
-                    // gesture must not scroll the sheet under the artist's finger.
-                    if (mouse.button === Qt.LeftButton && !mouse.modifiers
-                            && root.cellInSelection(index, pressLevel))
-                        flick.interactive = false;
-                }
-                onClicked: function(mouse) {
-                    if (mouse.modifiers & Qt.ShiftModifier) {
-                        root.extendSelectionAt(index, root.levelAtX(mouse.x));
-                        return;
-                    }
-                    root.selectAt(index, mouse.x);
-                }
-                onDoubleClicked: function(mouse) {
-                    if (!root.bridge) return;
-                    root.selectAt(index, mouse.x);
-                    root.bridge.openSelectedArtwork();
-                }
-                onPressAndHold: function(mouse) {
-                    flick.interactive = false;
-                    root.beginEdgeDrag(index, root.levelAtX(mouse.x));
-                    root.updateEdgeDrag(index);
-                    root.showNotice(qsTr("Drag to the last frame of the hold, then release"));
-                }
-                onPositionChanged: function(mouse) {
-                    if (root.edgeDragging) {
-                        root.updateEdgeDrag(index);
-                        return;
-                    }
-                    if (pressRow < 0) return;
-                    root.moveCount++;
-                    const far = Math.abs(mouse.x - pressX) > 12 || Math.abs(mouse.y - pressY) > 12;
-                    if (far && !root.dragActive) {
-                        root.dragActive = true;
-                        flick.interactive = false;
-                    }
-                }
-                onReleased: function(mouse) {
-                    root.releaseCount++;
-                    flick.interactive = true;
-                    if (root.edgeDragging) { root.finishEdgeDrag(); return; }
-                    if (root.dragActive) {
-                        root.dragActive = false;
-                        const drop = root.cellForPoint(delegatePointer, mouse.x, mouse.y);
-                        const level = drop.level;
-                        const row = drop.row;
-                        if (row >= 0 && !root.sheet.moveSelection(level, row,
-                                (mouse.modifiers & Qt.ControlModifier) !== 0))
-                            root.showNotice(root.sheet.lastError);
-                    }
-                    pressRow = -1;
-                }
-                onCanceled: {
-                    flick.interactive = true;
-                    if (root.edgeDragging) root.cancelEdgeDrag();
-                    root.dragActive = false;
-                    pressRow = -1;
-                }
-            }
         }
 
     }
@@ -729,11 +734,12 @@ Rectangle {
         id: errorBannerArea
         objectName: "errorBannerArea"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: errorBanner.text.length > 0 ? 24 : 0
+        height: errorBannerLabel.text.length > 0 ? 24 : 0
         visible: height > 0
         color: "#3a1f24"
 
         Label {
+            id: errorBannerLabel
             objectName: "errorBanner"
             anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
             verticalAlignment: Text.AlignVCenter
