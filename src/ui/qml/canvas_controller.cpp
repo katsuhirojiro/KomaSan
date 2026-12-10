@@ -4,6 +4,9 @@
 #include "canvas_controller.h"
 
 #include <QDebug>
+#include <QDateTime>
+#include <QDir>
+#include <QStandardPaths>
 
 #include "animation/xsheet/serialise.h"
 #include "doc/koma_file.h"
@@ -107,6 +110,12 @@ CanvasController::CanvasController(QObject* parent)
         m_lastDirty = nowDirty;
         emit dirtyChanged();
     });
+    // The recovery journal rides the same signal: every committed edit already
+    // announces itself, so the snapshot cannot drift away from the document. It is
+    // skipped while the document is clean (nothing to protect) and throttled while
+    // the artist is drawing.
+    connect(this, &CanvasController::historyChanged, this,
+            [this]() { captureRecoveryIfDue(); });
     // One spec per tool, in the UI's canonical order. The pencil starts at 6 px
     // because that is the size the workspace has always opened with; the other
     // tools keep their preset radius, which is what makes them recognisable.
@@ -195,7 +204,12 @@ bool CanvasController::save(const QString& path) {
     // flag is the history's, so a failed save cannot reset it.
     m_history.markClean();
     m_currentPath = path;
+    // The work is in a .koma file now, so the journal's copy is redundant: the
+    // snapshot is removed only after the save succeeded, which is why a failed
+    // save leaves the artist protected by the previous snapshot.
+    m_recovery.discard();
     lock.unlock();
+    refreshRecoverable();
     emit dirtyChanged();
     emit documentChanged();
     return true;
@@ -210,6 +224,152 @@ bool CanvasController::saveToCurrentPath() {
 }
 
 void CanvasController::setCurrentPath(const QString& path) { m_currentPath = path; }
+
+// ------------------------------------------------------------- crash recovery
+
+namespace {
+//! How often a dirty document is written to the journal. Four seconds keeps a
+//! stroke from ever waiting on a save, while still losing at most a few strokes to
+//! a process death.
+constexpr std::int64_t kRecoveryIntervalMs = 4000;
+}  // namespace
+
+void CanvasController::ensureRecoveryTarget() {
+    if (m_recoveryScanned) return;
+    m_recoveryScanned = true;
+    if (!m_recovery.targetPath().empty()) {
+        refreshRecoverable();
+        return;
+    }
+    QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (directory.isEmpty()) directory = QDir::tempPath() + QStringLiteral("/koma-san");
+    QDir().mkpath(directory);
+    m_recovery.setTargetPath((directory + QStringLiteral("/koma-session.koma")).toStdString());
+    refreshRecoverable();
+}
+
+void CanvasController::setRecoveryDirectory(const QString& directory) {
+    QDir().mkpath(directory);
+    m_recovery.setTargetPath(
+        (directory + QStringLiteral("/koma-session.koma")).toStdString());
+    m_recoveryScanned = true;
+    m_recoveryDeclined = false;
+    refreshRecoverable();
+}
+
+void CanvasController::refreshRecoverable() {
+    m_recoveryInfo = m_recovery.info();
+    const bool available =
+        m_recoveryInfo.exists && m_recoveryInfo.payloadValid && !m_recoveryDeclined;
+    if (available == m_recoveryAvailable) return;
+    m_recoveryAvailable = available;
+    emit recoverableChanged();
+}
+
+bool CanvasController::hasRecoverableWork() {
+    ensureRecoveryTarget();
+    return m_recoveryAvailable;
+}
+
+QString CanvasController::recoverableSummary() const {
+    if (!m_recoveryAvailable) return {};
+    const QDateTime taken = QDateTime::fromMSecsSinceEpoch(m_recoveryInfo.takenAtMs);
+    const QString when = taken.isValid()
+                             ? taken.toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                             : QStringLiteral("an earlier session");
+    const double megabytes = static_cast<double>(m_recoveryInfo.bytes) / (1024.0 * 1024.0);
+    return QStringLiteral("Unsaved work from %1 (%2 MB)")
+        .arg(when)
+        .arg(megabytes, 0, 'f', megabytes < 10.0 ? 1 : 0);
+}
+
+void CanvasController::captureRecoveryIfDue() {
+    if (!m_recoveryScanned) return;  // no journal location was ever chosen
+    QMutexLocker lock(&m_mutex);
+    if (m_history.isClean() || m_document.pageCount() == 0) return;
+    std::string error;
+    m_recovery.captureIfDue(m_document, QDateTime::currentMSecsSinceEpoch(),
+                            kRecoveryIntervalMs, false, &error);
+    // A capture that fails is not reported here: the artist did not ask for it, and
+    // a failed snapshot must not interrupt a stroke. `captureRecoveryNow` does.
+}
+
+bool CanvasController::captureRecoveryNow() {
+    ensureRecoveryTarget();
+    QMutexLocker lock(&m_mutex);
+    if (m_document.pageCount() == 0) {
+        lock.unlock();
+        reportError(tr("There is nothing to keep yet"));
+        return false;
+    }
+    std::string error;
+    const bool ok = m_recovery.capture(m_document, QDateTime::currentMSecsSinceEpoch(), &error);
+    lock.unlock();
+    if (!ok) {
+        reportError(errorText(error));
+        return false;
+    }
+    refreshRecoverable();
+    return true;
+}
+
+bool CanvasController::recoverLastSnapshot() {
+    ensureRecoveryTarget();
+    QString problem;
+    koma::doc::Document recovered;
+    {
+        QMutexLocker lock(&m_mutex);
+        const koma::doc::LoadResult result = m_recovery.restore();
+        if (!result.ok) {
+            problem = QString::fromStdString(result.error);
+        } else {
+            recovered = result.document;
+        }
+    }
+    if (!problem.isEmpty()) {
+        // The snapshot is *not* deleted: a file we could not read is evidence, and
+        // the artist may still want it. It simply stops being offered by this build.
+        m_recoveryDeclined = true;
+        refreshRecoverable();
+        reportError(errorText(problem.toStdString()));
+        return false;
+    }
+
+    QMutexLocker lock(&m_mutex);
+    m_stroke.reset();
+    m_recorder.reset();
+    m_document = recovered;
+    m_history.clear();
+    // Recovered work is the artist's work and it is *not* in a .koma file: the
+    // document must read as dirty so the shell asks where to save it.
+    m_history.markDirty();
+    m_currentPath.clear();
+    m_cache.clear();
+    m_pageRevisions.clear();
+    m_pageIndex = 0;
+    m_activeLayerId = m_document.pageAt(0) && !m_document.pageAt(0)->layers.empty()
+                          ? m_document.pageAt(0)->layers.back().id
+                          : 0;
+    fitCamera();
+    lock.unlock();
+
+    m_recoveryDeclined = true;  // the offer is taken; the snapshot stays as a net
+    refreshRecoverable();
+    m_layerModel.refresh();
+    emit documentChanged();
+    emit layersChanged();
+    emit cameraChanged();
+    emit historyChanged();
+    emit dirtyChanged();
+    return true;
+}
+
+void CanvasController::discardRecoverableWork() {
+    ensureRecoveryTarget();
+    m_recovery.discard();
+    m_recoveryDeclined = true;
+    refreshRecoverable();
+}
 
 void CanvasController::discardChanges() {
     QMutexLocker lock(&m_mutex);
@@ -235,6 +395,7 @@ bool CanvasController::load(const QString& path) {
     m_history.clear();
     m_history.markClean();
     m_currentPath = path;
+    m_recovery.discard();  // the journal described the document we just replaced
     m_cache.clear();
     m_pageRevisions.clear();
     m_pageIndex = 0;

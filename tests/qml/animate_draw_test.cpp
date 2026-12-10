@@ -22,6 +22,8 @@
 #include "thumbnail_provider.h"
 #include "workspace_bridge.h"
 
+#include <QDir>
+#include <QFile>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
@@ -102,6 +104,8 @@ private slots:
     void extendingOntoAnOccupiedFrameIsRefused();
     void insertingInsteadOfExtendingIsASeparateEdit();
     void playbackAdvancesAndStops();
+    void firstStrokeSurvivesAProcessDeath();
+    void discardingRecoverableWorkChangesNothing();
 
 private:
     struct Rig : koma::tests::SheetRig {
@@ -388,6 +392,127 @@ void AnimateDrawTest::playbackAdvancesAndStops() {
     QVERIFY(clickButton(rig.view, QStringLiteral("workspaceIllustration")));
     pump(80);
     QVERIFY2(!rig.sheet.playing(), "changing workspace must stop playback");
+}
+
+// ------------------------------------------------- process death and recovery
+//
+// The acceptance for "undoable automatic drawing creation + process-death
+// recovery": a first stroke that created a drawing, its artwork page and its
+// exposure must come back after the process is gone. The death is simulated the
+// way it happens: every object that holds the document is destroyed and a fresh
+// controller reads only what is on disk.
+
+namespace {
+QString scratchRecoveryDir(const QString& name) {
+    const QString dir = QDir::tempPath() + QStringLiteral("/koma-recovery-ui-") + name +
+                        QStringLiteral("-") +
+                        QString::number(QCoreApplication::applicationPid());
+    QDir(dir).removeRecursively();
+    QDir().mkpath(dir);
+    return dir;
+}
+}  // namespace
+
+void AnimateDrawTest::firstStrokeSurvivesAProcessDeath() {
+    const QString dir = scratchRecoveryDir(QStringLiteral("death"));
+    int drawingNumber = 0;
+    int pages = 0;
+    QString artworkTitle;
+
+    {
+        Rig rig;
+        rig.canvas.setRecoveryDirectory(dir);
+        QVERIFY(rig.open());
+        QVERIFY(rig.enterAnimate());
+        rig.sheet.setFrame(3);
+        pump(60);
+        rig.stroke();
+        QVERIFY2(rig.canvas.frameHasDrawing(), "the first stroke must create the drawing");
+        drawingNumber = rig.canvas.currentDrawingNumber();
+        pages = rig.canvas.pageCount();
+        artworkTitle = rig.canvas.pageName();
+        QVERIFY2(rig.canvas.captureRecoveryNow(), qPrintable(rig.canvas.lastError()));
+        QVERIFY(QFile::exists(dir + QStringLiteral("/koma-session.koma.recover")));
+    }  // the process is gone: no controller, no document, no history
+
+    Rig second;
+    second.canvas.setRecoveryDirectory(dir);
+    QVERIFY2(second.canvas.hasRecoverableWork(), "the snapshot must be offered");
+    QVERIFY(second.attach());
+    pump(60);
+
+    // The bar exists and is visible in the real window, with the summary filled in.
+    auto* bar = itemNamed(second.root(), "recoveryBar");
+    QVERIFY2(bar != nullptr, "the recovery bar must exist");
+    QVERIFY2(bar->isVisible(), "the recovery bar must be visible while work is pending");
+    auto* label = itemNamed(second.root(), "recoveryLabel");
+    QVERIFY(label != nullptr);
+    QVERIFY2(!label->property("text").toString().isEmpty(), "the bar must say what it found");
+
+    // The offer is taken through the button, not by calling the controller.
+    QVERIFY(clickButton(second.view, QStringLiteral("recoveryAcceptButton")));
+    pump(120);
+
+    QVERIFY2(second.canvas.pageCount() == pages,
+             qPrintable(QStringLiteral("pages %1, expected %2")
+                            .arg(second.canvas.pageCount())
+                            .arg(pages)));
+    QVERIFY2(second.canvas.dirty(), "recovered work is not saved work");
+    QVERIFY2(second.canvas.hasRecoverableWork() == false, "the offer must be spent");
+    QVERIFY2(!bar->isVisible(), "the bar must go away once the work is back");
+
+    // Identity survived: the frame holds the same drawing number, and the artwork
+    // page the stroke was drawn on is in the document with its pixels.
+    second.sheet.setFrame(3);
+    pump(60);
+    QVERIFY2(second.canvas.frameHasDrawing(), "the exposure must be back on frame 4");
+    QVERIFY2(second.canvas.currentDrawingNumber() == drawingNumber,
+             qPrintable(QStringLiteral("drawing %1, expected %2")
+                            .arg(second.canvas.currentDrawingNumber())
+                            .arg(drawingNumber)));
+    // The drawing's identity resolves to an artwork page that still holds the ink:
+    // the link, the page and the pixels all came back, not just the frame number.
+    const koma::doc::Page* sheetPage = second.canvas.animateSheetPage();
+    QVERIFY(sheetPage != nullptr);
+    QVERIFY(sheetPage->scene != nullptr);
+    const auto& sheet = sheetPage->scene->levels.front().sheet;
+    QVERIFY(sheet.size() > 3);
+    const auto drawing = sheet[3].drawingId();
+    QVERIFY(drawing != 0);
+    const std::uint32_t artworkId = sheetPage->artworkPageFor(drawing);
+    QVERIFY(artworkId != 0);
+    const koma::doc::Page* artwork = second.canvas.document().pageById(artworkId);
+    QVERIFY2(artwork != nullptr, "the artwork page must exist in the recovered document");
+    QVERIFY2(artwork->layers.front().raster.tileCount() > 0,
+             "the recovered artwork must still hold the stroke");
+    QCOMPARE(QString::fromStdString(artwork->name), artworkTitle);
+
+    // Saving is what ends the risk, and it removes the snapshot.
+    const QString savePath = dir + QStringLiteral("/saved.koma");
+    QVERIFY(second.canvas.save(savePath));
+    QVERIFY(!second.canvas.dirty());
+    QVERIFY(!QFile::exists(dir + QStringLiteral("/koma-session.koma.recover")));
+    QVERIFY(QFile::exists(savePath));
+}
+
+void AnimateDrawTest::discardingRecoverableWorkChangesNothing() {
+    const QString dir = scratchRecoveryDir(QStringLiteral("discard"));
+    {
+        Rig rig;
+        rig.canvas.setRecoveryDirectory(dir);
+        QVERIFY(rig.open());
+        QVERIFY(rig.canvas.captureRecoveryNow());
+    }
+    Rig second;
+    second.canvas.setRecoveryDirectory(dir);
+    QVERIFY(second.canvas.hasRecoverableWork());
+    QVERIFY(second.attach());
+    pump(40);
+    QVERIFY(clickButton(second.view, QStringLiteral("recoveryDiscardButton")));
+    pump(60);
+    QVERIFY2(!second.canvas.hasRecoverableWork(), "the offer must not return");
+    QVERIFY2(second.canvas.pageCount() == 0, "discarding must not adopt the snapshot");
+    QVERIFY(!QFile::exists(dir + QStringLiteral("/koma-session.koma.recover")));
 }
 
 QTEST_MAIN(AnimateDrawTest)

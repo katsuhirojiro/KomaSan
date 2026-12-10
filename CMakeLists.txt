@@ -50,6 +50,7 @@ add_library(koma_core STATIC
     src/core/doc/history.cpp
     src/core/doc/sheet_history.cpp
     src/core/doc/koma_file.cpp
+    src/core/doc/recovery.cpp
     src/core/doc/layer_ops.cpp
     src/core/doc/vector_ops.cpp
     src/core/doc/animation_ops.cpp

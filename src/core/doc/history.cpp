@@ -145,6 +145,12 @@ void History::markClean() {
     m_cleanTrims = m_trimmed;
 }
 
+void History::markDirty() {
+    m_cleanUndo = m_undo.size();
+    m_cleanTop = ~std::uint64_t{0};  // no edit can carry this sequence
+    m_cleanTrims = m_trimmed;
+}
+
 bool History::isClean() const {
     // A trim after the mark removed entries the comparison would rely on, so the
     // only safe answer is "not clean".

@@ -147,6 +147,12 @@ public:
     //! a thumbnail cache — never enters the history, so it can never make a
     //! clean document dirty.
     void markClean();
+    //! Marks the document dirty without recording an edit. Used when a state that
+    //! never passed through this stack is adopted — recovered-from-journal work is
+    //! the artist's work, and it is not in a `.koma` file, so it must read as
+    //! dirty. No sequence value any edit can carry equals the mark, so no later
+    //! undo or redo accidentally makes it clean again.
+    void markDirty();
     //! True when nothing has been recorded (or undone/redone) since `markClean`.
     //! An undo back to the saved point is clean again; a trim after the mark
     //! makes the comparison meaningless, so that case reports dirty.

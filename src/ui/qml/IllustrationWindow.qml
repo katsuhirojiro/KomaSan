@@ -715,6 +715,44 @@ Rectangle {
             }
         }
 
+        // --- work that survived a process death (docs 25) -------------------
+        //
+        // Only when a snapshot exists does this occupy anything. It is a bar, not a
+        // dialog: the artist may be opening the app to start something new, so the
+        // offer must not block the canvas.
+        Rectangle {
+            objectName: "recoveryBar"
+            Layout.fillWidth: true
+            visible: root.controller && root.controller.hasRecoverableWork
+            height: visible ? 40 : 0
+            color: "#3a2f16"
+            border.color: "#7a6220"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 8
+                Label {
+                    objectName: "recoveryLabel"
+                    color: "#f0dfae"
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: root.controller ? root.controller.recoverableSummary : ""
+                }
+                Button {
+                    objectName: "recoveryAcceptButton"
+                    text: qsTr("Recover")
+                    onClicked: if (root.controller) root.controller.recoverLastSnapshot()
+                }
+                Button {
+                    objectName: "recoveryDiscardButton"
+                    text: qsTr("Discard")
+                    onClicked: if (root.controller) root.controller.discardRecoverableWork()
+                }
+            }
+        }
+
         // --- the drawing that is open, and the way back (docs 22 §2) ------
         Rectangle {
             objectName: "artworkBanner"

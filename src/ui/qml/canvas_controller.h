@@ -16,6 +16,7 @@
 #include "canvas/tile_cache.h"
 #include "doc/document.h"
 #include "doc/history.h"
+#include "doc/recovery.h"
 #include "doc/vector.h"
 #include "doc/vector_ops.h"
 #include "latency.h"
@@ -184,6 +185,11 @@ private:
     // --- vector artwork in the application ------------------------------
     Q_PROPERTY(bool vectorLayer READ isVectorLayer NOTIFY layersChanged)
     Q_PROPERTY(int vectorStrokes READ vectorStrokeCount NOTIFY layersChanged)
+    // --- crash recovery ---------------------------------------------------
+    //! Unsaved work from a previous session survived a process death: the shell
+    //! shows the bar, the artist decides. `hasRecoverableWork` scans once, lazily.
+    Q_PROPERTY(bool hasRecoverableWork READ hasRecoverableWork NOTIFY recoverableChanged)
+    Q_PROPERTY(QString recoverableSummary READ recoverableSummary NOTIFY recoverableChanged)
     Q_PROPERTY(bool hasVectorSelection READ hasVectorSelection NOTIFY vectorSelectionChanged)
     Q_PROPERTY(QString vectorSelectionLabel READ vectorSelectionLabel NOTIFY vectorSelectionChanged)
 
@@ -211,6 +217,20 @@ public:
     bool dirty() const { return !m_history.isClean(); }
     //! The user chose to lose the changes. Only the confirm dialog may call this.
     Q_INVOKABLE void discardChanges();
+
+    // --- crash recovery -------------------------------------------------
+    //! Where snapshots go. The shell leaves it alone; tests set it so a run cannot
+    //! touch the developer's real recovery directory.
+    Q_INVOKABLE void setRecoveryDirectory(const QString& directory);
+    bool hasRecoverableWork();
+    QString recoverableSummary() const;
+    //! Adopt the snapshot as the current document. Refuses (and reports why) when
+    //! the snapshot does not decode; never deletes a snapshot it could not read.
+    Q_INVOKABLE bool recoverLastSnapshot();
+    //! The artist declined. The snapshot is removed only here, or after a save.
+    Q_INVOKABLE void discardRecoverableWork();
+    //! Force a snapshot now (a flush before a risky operation; the tests' hook).
+    Q_INVOKABLE bool captureRecoveryNow();
     //! A close was refused because the document is dirty; `QML` shows the dialog.
     //! Emitting from inside the class keeps the guard free of friend access.
     void notifyCloseRequested() { emit closeRequested(); }
@@ -465,6 +485,8 @@ signals:
     void framePrepared();
     //! Canvas-space rectangle that must be repainted (one stroke sample).
     void canvasDirty(const QRect& canvasRect);
+    //! The offer to recover changed state (appeared, was taken, was declined).
+    void recoverableChanged();
     void dirtyChanged();
     //! A close was refused because the document is dirty: the workspace asks the
     //! artist what to do. Emitted from the window's close guard, never swallowed.
@@ -533,6 +555,16 @@ private:
     //! was committed would otherwise stay stale until something else touched it.
     doc::Rect m_strokeDirty{};
     QElapsedTimer m_clock;
+
+    // --- recovery -------------------------------------------------------
+    void ensureRecoveryTarget();
+    void refreshRecoverable();
+    void captureRecoveryIfDue();
+    koma::doc::RecoveryStore m_recovery;
+    koma::doc::RecoveryInfo m_recoveryInfo;
+    bool m_recoveryScanned = false;
+    bool m_recoveryDeclined = false;
+    bool m_recoveryAvailable = false;
 
     LayerListModel m_layerModel;
     mutable QMutex m_mutex;

@@ -67,3 +67,12 @@ target_compile_options(canvas_bench PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2
 add_executable(registry_probe ../../tools/bench/registry_probe.cpp)
 target_link_libraries(registry_probe PRIVATE koma_anim_xsheet)
 target_compile_options(registry_probe PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>)
+
+# Crash recovery and document integrity: snapshots after committed edits, refusal of
+# torn/corrupt snapshots, and the process-death round trip (docs 25).
+add_executable(recovery_test recovery_test.cpp)
+target_link_libraries(recovery_test PRIVATE koma_core)
+if(NOT MSVC)
+    target_compile_options(recovery_test PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME recovery_test COMMAND recovery_test)
