@@ -120,7 +120,7 @@ ViewCounts countView(QObject* root) {
     if (previews != nullptr) {
         const int count = previews->property("count").toInt();
         for (int i = 0; i < count; ++i) {
-            QObject* item = nullptr;
+            QQuickItem* item = nullptr;
             QMetaObject::invokeMethod(previews, "itemAt", Q_RETURN_ARG(QQuickItem*, item),
                                       Q_ARG(int, i));
             if (item != nullptr && item->property("visible").toBool()) ++counts.visibleImages;
@@ -257,7 +257,7 @@ void SheetPerfTest::thousandRowScroll() {
                              .arg(model.max, 0, 'f', 2)
                              .arg(frame.p50, 0, 'f', 2)
                              .arg(frame.max, 0, 'f', 2)
-                             .arg(rendersDuringScroll);
+                             .arg(qulonglong(rendersDuringScroll));
 
     // Regression guards, deliberately loose: a shared runner is not a phone, and
     // this suite must fail on a structural regression (a re-render per row, a
@@ -272,7 +272,7 @@ void SheetPerfTest::thousandRowScroll() {
              qPrintable(QStringLiteral("one frame took %1 ms").arg(frame.max)));
     QVERIFY2(rendersDuringScroll <= std::size_t(drawings) + 5,
              qPrintable(QStringLiteral("%1 renders for %2 drawings: scrolling re-rendered")
-                            .arg(rendersDuringScroll)
+                            .arg(qulonglong(rendersDuringScroll))
                             .arg(drawings)));
     QVERIFY(rig.sheet.thumbnailCache().byteSize() <= rig.sheet.thumbnailCache().budget());
     QVERIFY2(endCounts.cells == startCounts.cells,
@@ -400,7 +400,7 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
                              .arg(stats.p95, 0, 'f', 2)
                              .arg(stats.max, 0, 'f', 2)
                              .arg(framesSeen)
-                             .arg(rendersAfter - rendersBefore);
+                             .arg(qulonglong(rendersAfter - rendersBefore));
 
     // The selection is where the artist left it: scrolling and stepping the frame
     // do not move the caret, and the playhead moved 60 frames.
@@ -451,7 +451,7 @@ void SheetPerfTest::freshPreviewCost() {
     qInfo().noquote() << QStringLiteral("sheet-perf: fresh preview window %1 ms for %2 previews "
                                         "(%3 ms each), cached %4 ms")
                              .arg(freshMs, 0, 'f', 2)
-                             .arg(rendered)
+                             .arg(qulonglong(rendered))
                              .arg(perPreview, 0, 'f', 2)
                              .arg(cachedMs, 0, 'f', 3);
 

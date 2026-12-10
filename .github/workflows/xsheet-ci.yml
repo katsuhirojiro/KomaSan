@@ -352,6 +352,25 @@ jobs:
             /tmp/canvas-bench.log | head -20 | cut -c1-200 | sed 's/^/::notice::/'
           exit 0
 
+      # Last step on purpose: GitHub keeps only the last ~30 annotations of a
+      # check run, so anything printed early — a compiler error, above all — is
+      # dropped from the run summary by the time anyone reads it.
+      - name: Failure digest (printed last so it survives the annotation cap)
+        if: failure()
+        run: |
+          set +e
+          echo "::error::a step failed; the readable reasons follow"
+          for log in /tmp/build.log /tmp/sheet-perf.log /tmp/workflow_ui_test-evidence.log \
+                     /tmp/workspace_test-evidence.log /tmp/integration.log; do
+            [ -f "$log" ] || continue
+            hits=$(grep -E "error:|undefined reference|No such file|FAIL!|QFATAL|Received signal" "$log" | head -8)
+            if [ -n "$hits" ]; then
+              echo "::error::---- $log"
+              printf '%s\n' "$hits" | cut -c1-220 | sed 's/^/::error::  /'
+            fi
+          done
+          exit 0
+
       - name: Test log
         if: always()
         run: |
