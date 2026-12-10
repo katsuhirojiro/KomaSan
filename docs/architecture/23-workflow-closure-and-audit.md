@@ -209,6 +209,14 @@ of 6 rows:**
 | selection | unchanged at row 10 after 60 steps (asserted) |
 | playhead | reached frame 60 (asserted) |
 
+**Repeat run, same test, same commit**: model step p50 **16.37 ms**, p95 **26.55
+ms**, **95 of 196** steps over budget; frame p50 **1.03 ms**; the same 218
+renders and the same 891/230/63 cache counters. The two runs differ by ~40% on
+the model step while the render counts and memory are identical — the CI runner is
+shared, so these numbers bound behaviour loosely and are quoted as a pair rather
+than as a single truth. What is stable across runs: previews cost 0.02 ms each,
+the cache stays at its budget, and scrolling never re-renders a row.
+
 **One fresh window of previews (unscrolled region):** **0.19 ms for 8 previews —
 0.02 ms each**; the same window cached: **0.032 ms**. Provider holds 588 KiB in
 16 images at that point.
