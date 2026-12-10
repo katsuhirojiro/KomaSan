@@ -320,7 +320,7 @@ def illustration_lh():
     s.callout(6, DEV_W - 70, 612)
     s.legend([
         (1, "Workspace switch: unchanged - it stays top-left even for a left hand"),
-        (2, "Undo / redo stay in the top bar: they are mirrored, not swapped sides"),
+        (2, "Undo / redo stay in the top-right corner in both settings"),
         (3, "Tool rail moves to the trailing edge and the glyphs are unchanged"),
         (4, "Chips follow the rail; size still reads before opacity"),
         (5, "The panel handle moves to the leading edge, and the drawer slides from here"),
@@ -381,8 +381,8 @@ def illustration_panels():
     s.callout(2, DEV_W - dw + 300, TOP + 250)
     s.callout(3, DEV_W - dw - 60, by - 20)
     s.callout(4, 12, by + 8)
-    s.callout(5, 556, by + 58)
-    s.callout(6, DEV_W - dw - 206, by + 98)
+    s.callout(5, 720, by + 58)
+    s.callout(6, DEV_W - dw - 26, by + 94)
     s.legend([
         (1, "Drawer edge is a drag handle; tapping outside dismisses it"),
         (2, "One row per layer: name, opacity, visibility, lock, overflow"),
@@ -462,7 +462,7 @@ def animate():
     s.text(292, DEV_H - BAR + 22, "Frame 12 / 48", size=14)
     s.label(292, DEV_H - BAR + 46, "drawing 7  .  level 1 of 3  .  hold 2 frames")
     # scrub ribbon: thin, continuous, draggable
-    rx0, rx1 = 560, DEV_W - 380
+    rx0, rx1 = 560, 1080
     ry = DEV_H - BAR + 46
     s.d.rounded_rectangle([rx0, ry, rx1, ry + 16], radius=8, fill=CHROME2)
     px = rx0 + (rx1 - rx0) * 12 / 48
@@ -470,12 +470,12 @@ def animate():
     s.d.ellipse([px - 10, ry - 2, px + 10, ry + 18], fill=ACCENT)
     s.label(rx0, ry + 22, "scrub ribbon: drag to move frames, release to land", size=11)
     # drawing navigation, separate from frame navigation
-    s.pill(DEV_W - 344, DEV_H - BAR + 16, 148, 40, "<  drawing 7")
-    s.pill(DEV_W - 188, DEV_H - BAR + 16, 140, 40, "drawing 8  >")
-    s.ictool(DEV_W - 64, DEV_H - BAR + 20, 48, "onion")
-    s.label(DEV_W - 344, DEV_H - BAR + 62, "onion skin", size=11)
-    s.ictool(DEV_W - 128, DEV_H - BAR + 62, 48, "dots")
-    s.label(DEV_W - 72, DEV_H - BAR + 68, "more", size=11)
+    s.pill(1164, DEV_H - BAR + 16, 148, 40, "<  drawing 7")
+    s.pill(1320, DEV_H - BAR + 16, 140, 40, "drawing 8  >")
+    s.ictool(1100, DEV_H - BAR + 20, 48, "onion")
+    s.label(1100, DEV_H - BAR + 74, "onion skin", size=11)
+    s.ictool(1512, DEV_H - BAR + 20, 48, "dots")
+    s.label(1490, DEV_H - BAR + 74, "more", size=11)
     # the more sheet
     mw, mh = 360, 250
     mx, my = DEV_W - mw - 40, DEV_H - BAR - mh - 20
@@ -486,9 +486,9 @@ def animate():
         if i < 4:
             s.line(mx + 12, my + 58 + i * 44, mx + mw - 12, my + 58 + i * 44, color="#262a30")
     s.callout(1, 60, DEV_H - BAR + 48)
-    s.callout(2, 500, DEV_H - BAR + 26)
-    s.callout(3, rx0 + 404, ry + 34)
-    s.callout(4, DEV_W - 190, DEV_H - BAR + 36)
+    s.callout(2, 528, DEV_H - BAR + 14)
+    s.callout(3, rx0 + 360, ry + 34)
+    s.callout(4, 1478, DEV_H - BAR + 28)
     s.callout(5, mx + 320, my + 30)
     s.legend([
         (1, "Prev / play / next: three 56 px targets, the same place in every workspace"),
