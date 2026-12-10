@@ -30,11 +30,14 @@ koma::paint::PointerKind kindForDevice(const QPointingDevice* device) {
             return koma::paint::PointerKind::Finger;
         case QPointingDevice::PointerType::Cursor:
             return koma::paint::PointerKind::Mouse;
-        case QPointingDevice::PointerType::Palm:
-            return koma::paint::PointerKind::Finger;
         default:
             break;
     }
+    // Qt has no palm pointer type (the name does not exist in QPointingDevice on
+    // every Qt build): a palm arrives as a touch from a touch screen and is
+    // rejected by the stroke path's palm heuristics, not by the device type.
+    if (device->type() == QInputDevice::DeviceType::TouchScreen)
+        return koma::paint::PointerKind::Finger;
     return koma::paint::PointerKind::Unknown;
 }
 

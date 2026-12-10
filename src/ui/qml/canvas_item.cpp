@@ -6,6 +6,7 @@
 #include <QDebug>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <QElapsedTimer>
 #include <QImage>
@@ -111,7 +112,11 @@ void CanvasItem::repaintCanvasRect(qreal x, qreal y, qreal w, qreal h) {
 }
 
 QPointF CanvasItem::mapCanvasToItem(qreal x, qreal y) const {
-    return canvasRectToItem(koma::doc::Rect{x, y, 0, 0}).topLeft();
+    // Explicit narrowing: on Android `qreal` is a double and a brace-initialised
+    // int member is a hard error there, not the warning it is on the desktop.
+    return canvasRectToItem(koma::doc::Rect{static_cast<int>(std::lround(x)),
+                                            static_cast<int>(std::lround(y)), 0, 0})
+        .topLeft();
 }
 
 QRectF CanvasItem::canvasRectToItem(const koma::doc::Rect& rect) const {
