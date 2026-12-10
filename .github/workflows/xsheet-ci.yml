@@ -351,6 +351,19 @@ jobs:
               grep -o 'sheet-perf: horizontal[^"]*' /tmp/sheet-perf.log
             } | tr '\n' ' ' | cut -c1-1400)
           [ -n "$summary" ] && echo "::notice::${summary}"
+          # The job summary is not subject to the annotation cap and is readable
+          # through the checks API, so the budgets go there as well - one line each,
+          # in priority order.
+          {
+            echo "### X-sheet interaction budgets (host, offscreen, software backend)"
+            echo ""
+            echo '```'
+            for key in "playhead during scroll" "jumping back to the playhead" \
+                       "frame step inside the window" "2000 rows" "1200 rows" "horizontal"; do
+              grep -o "sheet-perf: ${key}[^\"]*" /tmp/sheet-perf.log | head -1
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ $rc -ne 0 ]; then
             grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
               | sed 's/^/::error::  /' | head -24

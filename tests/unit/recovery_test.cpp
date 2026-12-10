@@ -7,6 +7,7 @@
 // be trusted is refused rather than half-adopted. "Process death" is simulated by
 // throwing away every object that holds the document and rebuilding from the file,
 // which is exactly what a restart does.
+#include "animation/xsheet/history.h"
 #include "doc/document.h"
 #include "doc/koma_file.h"
 #include "doc/recovery.h"
@@ -385,6 +386,122 @@ void testProcessDeathRecovery(const std::string& dir) {
     CHECK(!store.pending());
 }
 
+
+// -------------------------------------------- the rest of the mandated matrix
+
+void testPageAndExposureEditsSurviveDeath(const std::string& dir) {
+    std::printf("== a page operation and an exposure edit survive\n");
+    const std::string target = dir + "/page-op.koma";
+    RecoveryStore store(target);
+    Document document = animationDocument();
+
+    // A page operation: duplicate the sheet page, name it, and put a stroke on it.
+    const int pagesBefore = document.pageCount();
+    koma::doc::Page& copy = document.duplicatePage(0);  // returns the new page
+    CHECK(copy.id != 0);
+    CHECK(document.pageCount() == pagesBefore + 1);
+    document.pageAt(1)->name = "Scene copy";
+
+    // An exposure edit: hold the drawing down over rows 2 and 3 (which were blank).
+    auto& sheet = document.pageAt(0)->scene->levels.front().sheet;
+    const auto drawing = sheet[0].drawingId();
+    CHECK(drawing != 0);
+    koma::anim::hist::Txn txn(*document.pageAt(0)->scene);
+    sheet[2] = koma::anim::makeRef(0, drawing);
+    sheet[3] = koma::anim::makeRef(0, drawing);
+    CHECK(document.validate(nullptr));
+
+    CHECK(store.capture(document, 40000, nullptr));
+    const auto restored = store.restore();
+    CHECK(restored.ok);
+    CHECK(sameBytes(document, restored.document));
+    CHECK(restored.document.pageCount() == pagesBefore + 1);
+    CHECK(restored.document.pageAt(1)->name == "Scene copy");
+    const auto& back = restored.document.pageAt(0)->scene->levels.front().sheet;
+    CHECK(back[2].drawingId() == drawing);
+    CHECK(back[3].drawingId() == drawing);
+}
+
+void testFailedSaveKeepsTheSnapshot(const std::string& dir) {
+    std::printf("== a failed save leaves the snapshot alone\n");
+    const std::string target = dir + "/save-fail.koma";
+    RecoveryStore store(target);
+    const Document document = animationDocument();
+    CHECK(store.capture(document, 41000, nullptr));
+    const std::size_t sizeBefore = fileSize(store.path());
+
+    // Saving to a path that cannot be written (a directory, not a file).
+    std::string error;
+    const bool saved = koma::doc::saveDocument(document, dir + "/not-a-file", &error);
+    (void)saved;
+    std::filesystem::create_directories(dir + "/dir-target.koma");
+    const bool savedIntoDirectory =
+        koma::doc::saveDocument(document, dir + "/dir-target.koma", &error);
+    CHECK(!savedIntoDirectory);
+    CHECK(!error.empty());
+    // Nothing in the recovery path reacts to a failed save: discarding is the caller's
+    // decision and only a *successful* save makes it.
+    CHECK(store.pending());
+    CHECK(fileSize(store.path()) == sizeBefore);
+    const auto restored = store.restore();
+    CHECK(restored.ok);
+    CHECK(sameBytes(document, restored.document));
+}
+
+void testRepeatedRecoveryAndOlderSnapshot(const std::string& dir) {
+    std::printf("== repeated recovery, and an older snapshot still restores\n");
+    const std::string target = dir + "/repeat.koma";
+    RecoveryStore store(target);
+    Document first = animationDocument();
+    CHECK(store.capture(first, 42000, nullptr));
+
+    // Recovering does not consume the file: a second attempt reads the same bytes,
+    // which is what makes a crash *during* recovery survivable.
+    const auto once = store.restore();
+    const auto twice = store.restore();
+    CHECK(once.ok && twice.ok);
+    CHECK(sameBytes(once.document, twice.document));
+
+    // Then the session moves on (one more page) and captures again: the journal now
+    // holds the newer state, and the older one is gone - the mandated "older valid
+    // snapshot" case is the *scan* one below, where two targets coexist.
+    first.addPage(320, 240, "Later");
+    CHECK(store.capture(first, 43000, nullptr));
+    CHECK(store.info().sequence == 2);
+    const auto newest = store.restore();
+    CHECK(newest.ok);
+    CHECK(newest.document.pageCount() == first.pageCount());
+
+    // Two snapshots in one directory: the newer is offered first, and *both* decode,
+    // so a rollback to the older one is possible rather than a hope.
+    const std::string olderDir = dir + "/older";
+    std::error_code ec;
+    std::filesystem::create_directories(olderDir, ec);
+    RecoveryStore older(olderDir + "/a.koma");
+    RecoveryStore newer(olderDir + "/b.koma");
+    const Document small = animationDocument();
+    Document grown = small;
+    grown.addPage(320, 240, "Added");
+    CHECK(older.capture(small, 44000, nullptr));
+    CHECK(newer.capture(grown, 45000, nullptr));
+    const auto found = RecoveryStore::scan(olderDir);
+    CHECK(found.size() == 2);
+    if (found.size() == 2) {
+        CHECK(found[0].takenAtMs == 45000);
+        CHECK(found[0].payloadValid && found[1].payloadValid);
+        RecoveryStore restoreOlder(found[1].targetPath);
+        const auto fromOlder = restoreOlder.restore();
+        CHECK(fromOlder.ok);
+        CHECK(fromOlder.document.pageCount() == small.pageCount());
+    }
+
+    // Discarding twice is not an error, and leaves nothing behind.
+    store.discard();
+    store.discard();
+    CHECK(!store.pending());
+    CHECK(!store.restore().ok);
+}
+
 void testCaptureCost(const std::string& dir) {
     std::printf("== cost of a snapshot\n");
     RecoveryStore store(dir + "/cost.koma");
@@ -427,6 +544,9 @@ int main() {
     run("invalid document guard", testInvalidDocumentNeverOverwritesGoodWork);
     run("scan", testScanAndLeftovers);
     run("process death", testProcessDeathRecovery);
+    run("page and exposure edits", testPageAndExposureEditsSurviveDeath);
+    run("failed save", testFailedSaveKeepsTheSnapshot);
+    run("repeated recovery", testRepeatedRecoveryAndOlderSnapshot);
     run("capture cost", testCaptureCost);
     std::fprintf(stderr, "recovery: running empty target\n");
     testEmptyTargetIsRefused();
