@@ -426,6 +426,8 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     // Three runs of the same 60 steps: a single number from a shared runner cannot
     // tell a real cost from a busy minute, and the mandate asks for repeats.
     std::vector<Stats> runs;
+    std::vector<double> frameOnlyMs;
+    std::vector<double> scrollMs;
     for (int run = 0; run < 3; ++run) {
     // Re-anchor the caret each run: `setFrame` moves the selection's active end,
     // and a range whose anchor is left at row 0 is a different selection.
@@ -439,9 +441,13 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
         // The playhead moves with the artist while the sheet scrolls: the frame
         // comes from the controller, and the view follows it.
         rig.sheet.stepFrame(1);
+        const double frameOnly = timer.nsecsElapsed() / 1e6;
+        frameOnlyMs.push_back(frameOnly);
         flick->setProperty("contentY", double(row) * rowHeight);
         QCoreApplication::processEvents();
-        steps.push_back(timer.nsecsElapsed() / 1e6);
+        const double elapsed = timer.nsecsElapsed() / 1e6;
+        scrollMs.push_back(elapsed - frameOnly);
+        steps.push_back(elapsed);
         framesSeen = std::max(framesSeen, rig.sheet.frame());
     }
     const Stats runStats = summarise(steps);
@@ -449,6 +455,11 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     std::printf("  run %d: p50 %.2f p95 %.2f max %.2f ms (%d over 16.7 ms)\n", run + 1,
                 runStats.p50, runStats.p95, runStats.max, runStats.overBudget);
     }
+    const Stats frameOnly = summarise(frameOnlyMs);
+    const Stats scrollOnly = summarise(scrollMs);
+    std::printf("  split: playhead step p50 %.2f max %.2f ms, scroll+layout p50 %.2f p95 %.2f "
+                "max %.2f ms\n", frameOnly.p50, frameOnly.max, scrollOnly.p50, scrollOnly.p95,
+                scrollOnly.max);
     Stats stats{};
     for (const Stats& run : runs) {
         stats.p50 = std::min(stats.p50 == 0.0 ? run.p50 : stats.p50, run.p50);

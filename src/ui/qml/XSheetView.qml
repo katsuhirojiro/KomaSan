@@ -573,9 +573,11 @@ Rectangle {
         //! Rows are as wide as the sheet, so horizontal scrolling is the ListView's
         //! own and needs no second scroll container.
         contentWidth: root.sheet ? root.sheet.levelCount * root.levelWidth : 0
-        // One row of margin, not eight: the delegate is a full row of cells and the
-        // item budget is what view_test measures (576 000 cells must stay a window).
-        cacheBuffer: root.rowHeight
+        // Three rows of margin. One row was cheaper in memory but made every scroll
+        // step destroy and re-create the rows at the edge; three rows means a step
+        // mostly *reuses* delegates that already exist. Measured in sheet_perf_test
+        // (the item budget stays a window: view_test counts live items).
+        cacheBuffer: root.rowHeight * 3
         pressDelay: 0
         onContentYChanged: root.updateViewport()
         onContentXChanged: root.updateViewport()
