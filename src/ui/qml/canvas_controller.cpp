@@ -831,6 +831,10 @@ bool CanvasController::ensureAnimationForPage() {
     m_history.push(std::move(edit));
     lock.unlock();
     notifyDocumentChanged();
+    // The sheet that just appeared has columns, and the compact bar binds to them:
+    // without this the bar's column strip was created before the sheet existed and
+    // never re-evaluated its binding ("no column" on a page with one).
+    emit animateLevelChanged();
     return true;
 }
 
@@ -1136,6 +1140,7 @@ void CanvasController::setAnimateDrawing(bool on) {
     }
     emit animateDrawingChanged();
     emit frameChanged();
+    emit animateLevelChanged();
 }
 
 const koma::doc::Page* CanvasController::animateSheetPage() const {
