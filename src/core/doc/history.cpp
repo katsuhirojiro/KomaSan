@@ -93,8 +93,11 @@ std::size_t Edit::byteSize() const {
     if (kind == EditKind::LayerInsert || kind == EditKind::LayerRemove) {
         total += layerBytes(layer);
     }
+    // A created drawing carries a whole artwork page inside the edit, exactly as a
+    // copied one does, so it must be charged the same bytes (D-7: one edit, and the
+    // budget must see it).
     if (kind == EditKind::PageInsert || kind == EditKind::PageRemove ||
-        kind == EditKind::DrawingCopy)
+        kind == EditKind::DrawingCopy || kind == EditKind::DrawingCreate)
         total += pageBytes(page);
     total += cells.size() * sizeof(SheetCellPatch);
     total += sheetBefore.size() + sheetAfter.size();
@@ -319,7 +322,14 @@ bool History::apply(Document& document, const Edit& edit, bool forward) {
         page->scene = std::move(*loaded.scene);
         return true;
     }
+    case EditKind::DrawingCreate:
     case EditKind::DrawingCopy: {
+        // DrawingCreate and DrawingCopy share this body on purpose: creating a
+        // drawing on an empty frame and copying one are the same document shape —
+        // one artwork page, one registered drawing, one exposure, one link — so
+        // they must not grow two implementations that can disagree. The only
+        // difference is where the page's pixels came from (a stroke or a copy);
+        // that is decided before the edit is built.
         // One action: a new artwork page, a registered drawing and the cell that
         // exposes it. The two scene blobs carry the registration and the exposure
         // together, so undo cannot leave the registry and the cells disagreeing.

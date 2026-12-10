@@ -88,12 +88,18 @@ struct SheetRig {
     //! Put the window in the Animate workspace. The X-sheet is laid out only when
     //! it is visible: a hidden sheet has no height, no visible rows and therefore
     //! nothing to query — a benchmark that scrolls before this measures nothing.
+    //! Put the window in Animate *and open the X-sheet*, which is now a session
+    //! over the canvas (design D.8) rather than a permanent workspace column.
     bool showSheet() {
         QObject* r = root();
         if (r == nullptr) return false;
         if (r->property("workspace").toInt() != 2) {
             r->setProperty("workspace", 2);
             pump(180);
+        }
+        if (!r->property("sheetOpen").toBool()) {
+            r->setProperty("sheetOpen", true);
+            pump(240);
         }
         return true;
     }

@@ -124,15 +124,11 @@ ViewCounts countView(QObject* sheetView) {
         const QString thumb = cell.toMap().value(QStringLiteral("thumb")).toString();
         if (!thumb.isEmpty()) ++counts.previews;
     }
-    auto* previews = sheetView->findChild<QObject*>(QStringLiteral("sheetPreviews"));
-    if (previews != nullptr) {
-        const int count = previews->property("count").toInt();
-        for (int i = 0; i < count; ++i) {
-            QQuickItem* item = nullptr;
-            QMetaObject::invokeMethod(previews, "itemAt", Q_RETURN_ARG(QQuickItem*, item),
-                                      Q_ARG(int, i));
-            if (item != nullptr && item->property("visible").toBool()) ++counts.visibleImages;
-        }
+    // Virtualisation proof: the view is a ListView, so the number of live cell
+    // previews is bounded by the window, not by the row count.
+    const auto images = sheetView->findChildren<QQuickItem*>(QStringLiteral("cellThumb"));
+    for (QQuickItem* image : images) {
+        if (image != nullptr && image->isVisible()) ++counts.visibleImages;
     }
     return counts;
 }

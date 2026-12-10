@@ -649,24 +649,50 @@ bool CanvasController::ensureAnimationForPage() {
 
 int CanvasController::newDrawingOnSheet(int level) {
     QMutexLocker lock(&m_mutex);
-    koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+    koma::doc::Page* page = activePage();
     if (!page || !page->scene) {
         lock.unlock();
         reportError(tr("This page has no X-sheet yet"));
         return 0;
     }
-    const std::uint32_t drawing =
-        m_document.addAnimationDrawing(m_pageIndex, page->width, page->height, {}, level);
+    const int levelIndex = std::clamp(level, 0, page->scene->levelCount() - 1);
+    if (!page->scene->levelAt(levelIndex)) {
+        lock.unlock();
+        reportError(tr("Could not add a drawing to column %1").arg(level + 1));
+        return 0;
+    }
+    const std::uint32_t sheetPageId = page->id;
+    const std::vector<std::uint8_t> before = koma::anim::serialiseScene(*page->scene);
+    const koma::anim::DrawingId drawing =
+        m_document.addAnimationDrawing(m_pageIndex, page->width, page->height, {}, levelIndex);
     if (drawing == 0) {
         lock.unlock();
         reportError(tr("Could not add a drawing to column %1").arg(level + 1));
         return 0;
     }
-    // The cell takes a drawing *number*, not the internal id.
-    page = m_document.pageAt(m_pageIndex);
-    const koma::anim::Level* column = page->scene->levelAt(level);
+    koma::doc::Page* sheet = m_document.pageById(sheetPageId);
+    const std::uint32_t artworkId = sheet ? sheet->artworkPageFor(drawing) : 0;
+    const koma::anim::Level* column = sheet && sheet->scene
+                                          ? sheet->scene->levelAt(levelIndex)
+                                          : nullptr;
     const koma::anim::Drawing* entry = column ? column->findDrawing(drawing) : nullptr;
     const int number = entry ? entry->number.value : 0;
+    if (sheet && sheet->scene && artworkId != 0) {
+        // D-7: the same edit a first stroke pushes, so "new drawing" is undoable by
+        // the same code and leaves no orphan page behind.
+        koma::doc::Edit edit;
+        edit.kind = koma::doc::EditKind::DrawingCreate;
+        edit.label = "New drawing";
+        edit.pageId = sheetPageId;
+        edit.drawing = drawing;
+        edit.linkAfter = artworkId;
+        edit.sheetBefore = before;
+        edit.sheetAfter = koma::anim::serialiseScene(*sheet->scene);
+        edit.index = m_document.pageIndexById(artworkId);
+        if (const koma::doc::Page* artwork = m_document.pageById(artworkId))
+            edit.page = *artwork;
+        m_history.push(std::move(edit));
+    }
     lock.unlock();
     notifyDocumentChanged();
     return number;
@@ -866,6 +892,212 @@ koma::paint::InputSample CanvasController::toInputSample(const PointerState& sta
     return sample;
 }
 
+// --- animate drawing mode (docs/design/07-decision-register, D-7 and D-8) ---
+
+void CanvasController::setFrame(int frame) {
+    const int clamped = std::max(0, frame);
+    if (clamped == m_frame) return;
+    {
+        QMutexLocker lock(&m_mutex);
+        m_frame = clamped;
+    }
+    emit frameChanged();
+}
+
+void CanvasController::setAnimateLevel(int level) {
+    const int clamped = std::max(0, level);
+    if (clamped == m_animateLevel) return;
+    {
+        QMutexLocker lock(&m_mutex);
+        m_animateLevel = clamped;
+    }
+    emit animateLevelChanged();
+    emit frameChanged();
+}
+
+void CanvasController::setAnimateDrawing(bool on) {
+    if (on == m_animateDrawing) return;
+    {
+        QMutexLocker lock(&m_mutex);
+        m_animateDrawing = on;
+    }
+    emit animateDrawingChanged();
+    emit frameChanged();
+}
+
+bool CanvasController::frameHasDrawing() const {
+    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    if (!page || !page->scene) return false;
+    const koma::anim::Level* level = page->scene->levelAt(m_animateLevel);
+    if (!level || m_frame < 0) return false;
+    return !level->cell(m_frame).empty();
+}
+
+int CanvasController::currentDrawingNumber() const {
+    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    if (!page || !page->scene) return 0;
+    const koma::anim::Level* level = page->scene->levelAt(m_animateLevel);
+    if (!level || m_frame < 0) return 0;
+    const koma::anim::Exposure& cell = level->cell(m_frame);
+    if (cell.empty()) return 0;
+    const koma::anim::Drawing* drawing = level->findDrawing(cell.drawingId());
+    return drawing ? drawing->number.value : 0;
+}
+
+int CanvasController::currentHold() const {
+    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    if (!page || !page->scene) return 0;
+    const koma::anim::Level* level = page->scene->levelAt(m_animateLevel);
+    if (!level || m_frame < 0) return 0;
+    const koma::anim::Exposure cell = level->cell(m_frame);
+    if (cell.empty()) return 0;
+    // A hold is a run of consecutive rows exposing the *same drawing*: it is a
+    // property of the exposure, not of the drawing, which is why this counts rows
+    // and `currentDrawingNumber` does not.
+    int first = m_frame;
+    while (first > 0 && level->cell(first - 1) == cell) --first;
+    int last = m_frame;
+    while (level->cell(last + 1) == cell) ++last;
+    return last - first + 1;
+}
+
+QString CanvasController::drawingIdentity() const {
+    const koma::doc::Page* page = const_cast<CanvasController*>(this)->activePage();
+    if (!page || !page->scene)
+        return tr("frame %1 · no X-sheet on this page").arg(m_frame + 1);
+    const int rows = page->scene->rowCount();
+    const int number = currentDrawingNumber();
+    const int hold = currentHold();
+    QString line = tr("%1 / %2 · %3 · level %4")
+                       .arg(m_frame + 1)
+                       .arg(rows > 0 ? rows : m_frame + 1)
+                       .arg(number > 0 ? tr("drawing %1").arg(number) : tr("no drawing"))
+                       .arg(m_animateLevel + 1);
+    if (number > 0 && hold > 1) line += tr(" · hold %1").arg(hold);
+    return line;
+}
+
+bool CanvasController::ensureAnimateTargetLocked() {
+    if (!m_animateDrawing) return true;  // not in Animate: draw where the canvas is
+    koma::doc::Page* sheet = activePage();
+    if (!sheet || !sheet->scene) return true;  // no sheet yet: an ordinary page
+
+    koma::anim::Level* level = sheet->scene->levelAt(m_animateLevel);
+    if (!level) return true;
+    const koma::anim::Exposure cell = level->cell(m_frame);
+
+    if (!cell.empty()) {
+        // The frame already has a drawing: the stroke belongs to *its* artwork, so
+        // the canvas goes there. This is the flow the design calls "Animate draws
+        // the frame", and it is why the artwork banner is no longer a detour.
+        const std::uint32_t artworkPage = sheet->artworkPageFor(cell.drawingId());
+        if (artworkPage == 0) return true;
+        if (pageId() == static_cast<int>(artworkPage)) return true;
+        const int index = m_document.pageIndexById(artworkPage);
+        if (index < 0) return true;
+        m_pageIndex = index;
+        if (const koma::doc::Page* target = m_document.pageAt(index))
+            m_activeLayerId = target->layers.empty() ? 0 : target->layers.back().id;
+        m_animateTargetSwitched = true;
+        return true;
+    }
+
+    // Blank frame: build the whole document change now, so the stroke has a page to
+    // paint into, but do not push it yet — the pending edit must carry the ink.
+    const std::uint32_t sheetPageId = sheet->id;
+    const std::vector<std::uint8_t> before = koma::anim::serialiseScene(*sheet->scene);
+    const koma::anim::DrawingId drawing =
+        m_document.addAnimationDrawing(m_pageIndex, sheet->width, sheet->height, {},
+                                       m_animateLevel);
+    if (drawing == 0) return true;  // nothing created: draw where we are, honestly
+
+    koma::doc::Page* reread = m_document.pageById(sheetPageId);
+    if (!reread || !reread->scene) return true;
+    koma::anim::Level* target = reread->scene->levelAt(m_animateLevel);
+    if (!target) return true;
+    if (target->rowCount() <= m_frame)
+        target->sheet.resize(static_cast<std::size_t>(m_frame) + 1,
+                             koma::anim::Exposure::blank());
+    target->sheet[static_cast<std::size_t>(m_frame)] =
+        koma::anim::Exposure::ref(static_cast<std::uint16_t>(m_animateLevel), drawing);
+
+    const std::uint32_t artworkId = reread->artworkPageFor(drawing);
+    if (artworkId == 0) return true;
+
+    koma::doc::Edit edit;
+    edit.kind = koma::doc::EditKind::DrawingCreate;
+    edit.label = "New drawing";
+    edit.pageId = sheetPageId;
+    edit.drawing = drawing;
+    edit.linkAfter = artworkId;
+    edit.sheetBefore = before;
+    edit.sheetAfter = koma::anim::serialiseScene(*reread->scene);
+    edit.index = m_document.pageIndexById(artworkId);
+
+    m_pendingCreate = std::move(edit);
+    m_pendingArtworkId = artworkId;
+    m_pendingSheetPageId = sheetPageId;
+    m_pendingArtworkIndex = m_document.pageIndexById(artworkId);
+
+    // Show the page the stroke is about to fill. No signal here: we are under the
+    // document lock and the caller emits once it has let go of it.
+    const int artworkIndex = m_document.pageIndexById(artworkId);
+    if (artworkIndex >= 0) {
+        m_pageIndex = artworkIndex;
+        if (koma::doc::Page* target = m_document.pageAt(artworkIndex))
+            m_activeLayerId = target->layers.empty() ? 0 : target->layers.back().id;
+        m_animateTargetSwitched = true;
+    }
+    return true;
+}
+
+bool CanvasController::commitPendingCreateLocked() {
+    if (!m_pendingCreate) return false;
+    koma::doc::Page* artwork = m_document.pageById(m_pendingArtworkId);
+    if (!artwork) {
+        abandonPendingCreateLocked();
+        return false;
+    }
+    // The payload is refreshed here, not at press: this is the whole point of
+    // building the edit early and pushing it late — the ink the stroke just made is
+    // inside the same undo step as the drawing that owns it.
+    m_pendingCreate->page = *artwork;
+    m_pendingCreate->index = m_document.pageIndexById(m_pendingArtworkId);
+    m_history.push(std::move(*m_pendingCreate));
+    m_pendingCreate.reset();
+    m_pendingArtworkId = 0;
+    m_pendingSheetPageId = 0;
+    m_pendingArtworkIndex = 0;
+    return true;
+}
+
+void CanvasController::abandonPendingCreateLocked() {
+    if (!m_pendingCreate) return;
+    // Nothing was pushed, so nothing may remain: remove the page the stroke was
+    // painting into and put the sheet back exactly as it was. A cancelled stroke
+    // must be invisible in the document, not merely absent from the undo stack.
+    const int artworkIndex = m_document.pageIndexById(m_pendingArtworkId);
+    koma::doc::Page* sheet = m_document.pageById(m_pendingSheetPageId);
+    if (sheet && sheet->scene && !m_pendingCreate->sheetBefore.empty()) {
+        koma::anim::DeserialiseResult loaded =
+            koma::anim::deserialiseScene(m_pendingCreate->sheetBefore);
+        if (loaded.ok() && loaded.scene) sheet->scene = std::move(*loaded.scene);
+    }
+    if (artworkIndex >= 0) m_document.pages.erase(m_document.pages.begin() + artworkIndex);
+    m_pendingCreate.reset();
+    m_pendingArtworkId = 0;
+    m_pendingSheetPageId = 0;
+    m_pendingArtworkIndex = 0;
+    m_pageIndex = m_document.pageCount() > 0
+                      ? std::clamp(m_pageIndex, 0, m_document.pageCount() - 1)
+                      : 0;
+    if (const koma::doc::Page* page = m_document.pageAt(m_pageIndex))
+        m_activeLayerId = page->layers.empty() ? 0 : page->layers.back().id;
+    // The document is back to where it was; the caller tells QML once it has
+    // released the lock (signalling from under it invites a re-entrant deadlock).
+    m_animateTargetSwitched = true;
+}
+
 bool CanvasController::ensureDrawable(koma::doc::Layer** outLayer, koma::doc::Page** outPage) {
     koma::doc::Page* page = activePage();
     koma::doc::Layer* layer = activeLayer();
@@ -887,6 +1119,10 @@ bool CanvasController::ensureDrawable(koma::doc::Layer** outLayer, koma::doc::Pa
 }
 
 bool CanvasController::beginStrokeSample(const PointerState& state) {
+    // D-7: in Animate the stroke's target is the *frame's* drawing, not whatever
+    // page happens to be open. This creates the drawing on an empty frame (one
+    // pending edit, pushed with the ink at commit) or moves to the existing one.
+    ensureAnimateTargetLocked();
     koma::doc::Layer* layer = nullptr;
     koma::doc::Page* page = nullptr;
     if (!ensureDrawable(&layer, &page)) return false;
@@ -936,13 +1172,21 @@ bool CanvasController::endStrokeLocked(doc::Rect* dirty, bool* pushed) {
     m_strokeDirty = {};
     invalidateLocked(unionDirty);
     bool committed = false;
+    bool hasInk = false;
     if (layer && layer->id == m_strokeLayerId && m_recorder) {
         koma::doc::Edit edit = m_recorder->finish(layer->raster, m_strokePageId, m_strokeLayerId,
                                                   "Stroke");
-        if (!edit.tiles.empty()) {
+        hasInk = !edit.tiles.empty();
+        if (hasInk && !m_pendingCreate) {
             m_history.push(std::move(edit));
             committed = true;
         }
+    }
+    if (m_pendingCreate) {
+        // The stroke's tiles are already in the page this edit carries, so they must
+        // not also become a second undo step: one drawing, one history entry.
+        if (hasInk) committed = commitPendingCreateLocked();
+        else abandonPendingCreateLocked();
     }
     m_stroke.reset();
     m_recorder.reset();
@@ -1001,6 +1245,9 @@ void CanvasController::cancelStroke() {
         return;
     }
     const bool removed = m_stroke->cancel();
+    // A stroke that was cancelled before committing must leave no drawing behind:
+    // the pending creation edit was never pushed, so undo it here, by hand.
+    abandonPendingCreateLocked();
     m_stroke.reset();
     m_recorder.reset();
     m_eraserOverride = false;
@@ -1060,6 +1307,14 @@ bool CanvasController::handlePointer(const PointerState& state) {
             cancelVectorStroke();
             noteSample(state);
         }
+        // A cancelled first stroke may have created (and now rolled back) a drawing:
+        // the page the canvas shows and the layer list both have to be re-read.
+        m_layerModel.refresh();
+        fitCamera();
+        emit documentChanged();
+        emit layersChanged();
+        emit cameraChanged();
+        emit frameChanged();
         m_latency.noteArrival(m_clock.nsecsElapsed() / 1000);
         m_latency.noteProcessing(static_cast<double>(timer.nsecsElapsed()) / 1.0e6);
         emit pointerStatsChanged();
@@ -1074,6 +1329,7 @@ bool CanvasController::handlePointer(const PointerState& state) {
     bool refused = false;
     QString refusal;
     int resultingMode = 0;
+    bool targetSwitched = false;
 
     {
         QMutexLocker lock(&m_mutex);
@@ -1118,6 +1374,19 @@ bool CanvasController::handlePointer(const PointerState& state) {
         m_historyPushedThisUpdate = false;
         overlay = m_overlayThisUpdate;
         m_overlayThisUpdate = false;
+        targetSwitched = m_animateTargetSwitched;
+        m_animateTargetSwitched = false;
+    }
+
+    if (targetSwitched) {
+        // The canvas moved to (or created) the frame's artwork while the lock was
+        // held. Everything that depends on "which page is open" is told once, here.
+        m_layerModel.refresh();
+        fitCamera();
+        emit documentChanged();
+        emit layersChanged();
+        emit cameraChanged();
+        emit frameChanged();
     }
 
     // Processing time: the cost of this call, recorded separately from the
@@ -1145,6 +1414,7 @@ bool CanvasController::shapePointer(const PointerState& state) {
 }
 
 bool CanvasController::beginShape(const PointerState& state) {
+    ensureAnimateTargetLocked();
     koma::doc::Layer* layer = nullptr;
     koma::doc::Page* page = nullptr;
     if (!ensureDrawable(&layer, &page)) return false;
@@ -1188,14 +1458,20 @@ bool CanvasController::finishShape() {
     koma::doc::Layer* layer = activeLayer();
     invalidateLocked(update.dirty);
     bool pushed = false;
+    bool hasInk = false;
     if (layer && layer->id == m_strokeLayerId && m_recorder) {
         const char* label = m_toolMode == static_cast<int>(ToolMode::Line) ? "Line" : "Curve";
         koma::doc::Edit edit =
             m_recorder->finish(layer->raster, m_strokePageId, m_strokeLayerId, label);
-        if (!edit.tiles.empty()) {
+        hasInk = !edit.tiles.empty();
+        if (hasInk && !m_pendingCreate) {
             m_history.push(std::move(edit));
             pushed = true;
         }
+    }
+    if (m_pendingCreate) {
+        if (hasInk) pushed = commitPendingCreateLocked();
+        else abandonPendingCreateLocked();
     }
     m_shape.reset();
     m_recorder.reset();
@@ -1207,6 +1483,7 @@ bool CanvasController::finishShape() {
 
 void CanvasController::cancelShape() {
     if (!m_shape) return;
+    abandonPendingCreateLocked();
     m_shape->cancel();
     m_shape.reset();
     m_recorder.reset();

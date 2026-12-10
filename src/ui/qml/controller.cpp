@@ -580,6 +580,96 @@ bool SheetController::eraseSelection() {
     });
 }
 
+// --- exposure: one validated operation behind two doors (D-3) --------------
+
+QVariantMap SheetController::holdAt(int row, int level) const {
+    QVariantMap map;
+    map.insert(QStringLiteral("valid"), false);
+    map.insert(QStringLiteral("runStart"), row);
+    map.insert(QStringLiteral("runLength"), 0);
+    map.insert(QStringLiteral("number"), 0);
+    const Level* column = m_engine.scene().levelAt(level);
+    if (!column || row < 0) return map;
+    const Exposure cell = column->cell(row);
+    if (cell.empty()) return map;
+    int first = row;
+    while (first > 0 && column->cell(first - 1) == cell) --first;
+    int last = row;
+    while (column->cell(last + 1) == cell) ++last;
+    const Drawing* drawing = column->findDrawing(cell.drawingId());
+    map.insert(QStringLiteral("valid"), true);
+    map.insert(QStringLiteral("runStart"), first);
+    map.insert(QStringLiteral("runLength"), last - first + 1);
+    map.insert(QStringLiteral("lastRow"), last);
+    map.insert(QStringLiteral("number"), drawing ? drawing->number.value : 0);
+    return map;
+}
+
+bool SheetController::extendExposure(int level, int row, int frames) {
+    if (frames == 0) return false;
+    const Level* column = m_engine.scene().levelAt(level);
+    if (!column) {
+        reportError(QStringLiteral("Extend exposure: no such column"));
+        return false;
+    }
+    const QVariantMap hold = holdAt(row, level);
+    if (!hold.value(QStringLiteral("valid")).toBool()) {
+        reportError(QStringLiteral("Extend exposure: that frame is empty"));
+        return false;
+    }
+    const int newEnd = hold.value(QStringLiteral("lastRow")).toInt() + frames;
+    return extendTo(level, row, newEnd);
+}
+
+bool SheetController::extendTo(int level, int row, int newEndRow) {
+    const Level* column = m_engine.scene().levelAt(level);
+    if (!column) {
+        reportError(QStringLiteral("Extend exposure: no such column"));
+        return false;
+    }
+    const QVariantMap hold = holdAt(row, level);
+    if (!hold.value(QStringLiteral("valid")).toBool()) {
+        reportError(QStringLiteral("Extend exposure: that frame is empty"));
+        return false;
+    }
+    const int first = hold.value(QStringLiteral("runStart")).toInt();
+    const int last = hold.value(QStringLiteral("lastRow")).toInt();
+
+    if (newEndRow > last) {
+        // D-3: validate *before* writing. Refusing is the default; a ripple would
+        // destroy someone else's timing without being asked.
+        const Exposure cell = column->cell(row);
+        for (int probe = last + 1; probe <= newEndRow; ++probe) {
+            const Exposure& there = column->cell(probe);
+            if (there.empty() || there == cell) continue;
+            const Drawing* other = column->findDrawing(there.drawingId());
+            reportError(QStringLiteral("Frame %1 holds drawing %2 — nothing was changed. "
+                                       "Insert frames instead, or clear that frame first.")
+                            .arg(probe + 1)
+                            .arg(other ? other->number.value : 0));
+            return false;
+        }
+    }
+
+    // holdAt reports inclusive rows; extendHold takes an exclusive end. Passing
+    // inclusive values here would stop the hold one frame short of the drag.
+    const int target = std::max(first, newEndRow);
+    return commitEdit(QStringLiteral("Extend exposure"), [&](Scene& scene, hist::Txn& txn) {
+        return koma::anim::extendHold(scene, txn, level, first, last + 1, target + 1);
+    });
+}
+
+bool SheetController::insertInsteadOfExtend(int level, int row, int frames) {
+    if (frames <= 0) return false;
+    const QVariantMap hold = holdAt(row, level);
+    if (!hold.value(QStringLiteral("valid")).toBool()) {
+        reportError(QStringLiteral("Insert frames: that frame is empty"));
+        return false;
+    }
+    const int afterHold = hold.value(QStringLiteral("lastRow")).toInt() + 1;
+    return insertFrames(level, afterHold, frames);
+}
+
 bool SheetController::insertFrames(int level, int row, int count) {
     if (count <= 0) {
         reportError(QStringLiteral("insertFrames: count must be positive"));
@@ -1042,6 +1132,13 @@ void SheetController::rebindKeepingSelection() {
 
 void SheetController::reloadEverything() { rebindKeepingSelection(); }
 
+
+int SheetController::fps() const {
+    const Rational& rate = m_engine.scene().fps;
+    if (rate.denominator > 0)
+        return std::max(1, rate.numerator / rate.denominator);
+    return 24;
+}
 
 void SheetController::togglePlayback() {
     if (m_playTimer.isActive()) {

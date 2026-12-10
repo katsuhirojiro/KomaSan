@@ -242,9 +242,15 @@ void WorkspaceTest::workspacesShareOneDocument() {
 
     // --- Storyboard: the same document, its page list, nothing re-created.
     QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
+    pump(40);
     QCOMPARE(root->property("workspace").toInt(), 1);
+    // The page manager is on demand: the strip's Pages button opens it over the
+    // canvas (design C.4), so the test asks for it the way the artist does.
+    QVERIFY(clickButton(rig.window(), QStringLiteral("storyboardPagesButton")));
+    pump(40);
     auto* manager = root->findChild<QObject*>(QStringLiteral("pageManager"));
-    QVERIFY(manager != nullptr && manager->property("visible").toBool());
+    QVERIFY2(manager != nullptr && manager->property("visible").toBool(),
+             "the Pages button must open the page manager");
     const int pagesBefore = rig.canvas.pageCount();
     QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerAddButton")));
     QCOMPARE(rig.canvas.pageCount(), pagesBefore + 1);
@@ -296,6 +302,8 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
 
     // --- Storyboard workspace: import through the page manager's own controls.
     QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
+    QVERIFY(clickButton(rig.window(), QStringLiteral("storyboardPagesButton")));
+    pump(40);
     auto* pathField = root->findChild<QObject*>(QStringLiteral("templatePathField"));
     auto* countBox = root->findChild<QObject*>(QStringLiteral("templatePageCount"));
     QVERIFY(pathField != nullptr);

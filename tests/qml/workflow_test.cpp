@@ -143,8 +143,16 @@ private:
     struct Rig : koma::tests::SheetRig {
         //! Enter Animate on the current page and give it one drawing exposed, held
         //! `hold` rows from `row`. Returns the drawing number, or 0.
+        //! Open the X-sheet over the canvas, the way the Animate bar does.
+        bool openSheet() {
+            if (!clickButton(view, QStringLiteral("animateSheetButton"))) return false;
+            pump(60);
+            return true;
+        }
+
         int animateWithDrawing(int row = 0, int hold = 1) {
             if (!clickButton(view, QStringLiteral("workspaceAnimate"))) return 0;
+            if (!openSheet()) return 0;
             const int number = canvas.newDrawingOnSheet(0);
             if (number <= 0) return 0;
             for (int i = 0; i < hold; ++i)
@@ -190,7 +198,11 @@ void WorkflowTest::openArtworkFromExposure() {
 
     // Open the drawing's artwork through the button the artist uses.
     QVERIFY(clickButton(rig.window(), QStringLiteral("openArtworkButton")));
-    QCOMPARE(rig.root()->property("workspace").toInt(), 0);
+    // Opening a drawing stays in Animate: the sheet closes and the canvas shows
+    // the drawing, instead of throwing the artist into another workspace.
+    QCOMPARE(rig.root()->property("workspace").toInt(), 2);
+    QVERIFY2(!rig.root()->property("sheetOpen").toBool(),
+             "opening the artwork must close the sheet so the canvas is drawable");
     QCOMPARE(rig.canvas.pageId(), artworkPage);
     QVERIFY(rig.bridge.showingArtwork());
     QVERIFY(!rig.bridge.openedDrawingLabel().isEmpty());

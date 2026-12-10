@@ -36,6 +36,8 @@ class SheetController : public QObject {
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY documentChanged)
     Q_PROPERTY(QVariantList levelNames READ levelNames NOTIFY documentChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
+    //! Frames per second of the scene, for the compact bar's playback line.
+    Q_PROPERTY(int fps READ fps NOTIFY documentChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorOccurred)
 
 public:
@@ -78,6 +80,7 @@ public:
     QString undoLabel() const;
     QVariantList levelNames() const;
     bool playing() const { return m_playTimer.isActive(); }
+    int fps() const;
     QString lastError() const { return m_lastError; }
 
     // --- virtualised window queries (docs 17 §2) ------------------------
@@ -111,6 +114,21 @@ public:
     Q_INVOKABLE bool cutSelection();
     Q_INVOKABLE bool paste(int level, int row, int mode);  // 0=insert 1=overwrite 2=numbers
     Q_INVOKABLE bool applyPattern(const QString& name, int arg, int arg2);
+
+    // --- exposure (docs/design/07-decision-register, D-3) -------------------
+    //! The hold that contains `row` on `level`: { valid, runStart, runLength,
+    //! number, drawing }. A hold is a run of consecutive rows exposing one drawing.
+    Q_INVOKABLE QVariantMap holdAt(int row, int level) const;
+    //! Grow (or shrink) the hold by `frames`, *refusing* to overwrite frames that
+    //! already expose another drawing. One validated operation, one undo step: the
+    //! compact menu and an X-sheet drag both call it.
+    Q_INVOKABLE bool extendExposure(int level, int row, int frames);
+    //! The drag door: extend the hold that contains `row` so that it ends at
+    //! `newEndRow`. Same validation, same label, same undo step.
+    Q_INVOKABLE bool extendTo(int level, int row, int newEndRow);
+    //! The explicit alternative to a ripple: insert `frames` blank frames at the
+    //! end of the hold, pushing later timing down. Never automatic.
+    Q_INVOKABLE bool insertInsteadOfExtend(int level, int row, int frames);
     Q_INVOKABLE bool undo();
     Q_INVOKABLE bool redo();
 

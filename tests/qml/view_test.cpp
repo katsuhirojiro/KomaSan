@@ -18,11 +18,13 @@ using koma::ui::SheetController;
 
 namespace {
 constexpr int kHeaderWidth = 56;
-constexpr int kRowHeight = 24;
-constexpr int kLevelWidth = 88;
-//! The main toolbar plus the drawing bar under it (docs 23 §A1): the cells start
+//! Touch metrics: a 32 px row and a 170 px column are the sizes a finger can
+//! actually hit (docs/design/02). The view defaults must match these.
+constexpr int kRowHeight = 32;
+constexpr int kLevelWidth = 170;
+//! The main toolbar (44) plus the drawing bar under it (40): the cells start
 //! below both, so every click in this file is offset by their summed height.
-constexpr int kToolbar = 40 + 34;
+constexpr int kToolbar = 44 + 40;
 constexpr int kLevelHeader = 28;  // column-header strip above the sheet
 
 QPoint cellCentre(int row, int level) {

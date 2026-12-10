@@ -40,6 +40,8 @@ enum class EditKind : std::uint8_t {
     SheetScene,        //!< structural sheet change, kept as two serialised scenes
     SheetLink,         //!< the artwork page a sheet drawing points at
     DrawingCopy,       //!< a copied drawing: artwork page, registration, exposure
+    DrawingCreate,     //!< a new drawing made by drawing on an empty frame: page,
+                       //!< registration, exposure and link, as one undoable step
     DrawingNumber,     //!< a drawing's number (identity unchanged)
 };
 

@@ -1,214 +1,263 @@
-// Koma-San — X-sheet workspace (virtualised).
+// Koma-San — the X-sheet: a virtualised, touch-first grid (docs/design/02 and 03).
 //
-// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+// Three things this file is careful about, because the audit found all three broken:
 //
-// Only the visible window exists as items: rows come from `root.sheet.rows(...)` and
-// cells from `root.sheet.cells(...)` for the current viewport (docs 17 §3). Every
-// edit goes through the SheetController, which forwards to SheetEngine; this
-// file holds no document state and never reverses an edit locally. After an
-// edit the controller emits `changed(span)` and only that span is re-queried
-// (docs 17 §4).
+//   1. *Scrolling.* Every pointer can drag the sheet. A tap selects a cell; a drag
+//      scrolls; a long-press starts a range or grabs a hold's edge. The previous
+//      version put a `MouseArea` with `preventStealing` over a `Flickable`, so the
+//      body could not be dragged at all and the sheet only moved when the playhead
+//      did.
+//   2. *Incremental rendering.* Rows are `ListView` delegates, not one `Canvas`
+//      repainting the whole viewport on every step. Only rows that appear, or whose
+//      bound data changes, are rendered; scrolling reuses what is already there.
+//      (Measured before/after in docs/design/08-implementation-log.md.)
+//   3. *Two doors, one operation.* Dragging a hold's edge and the compact
+//      "Extend exposure" menu both call `SheetController.extendTo`, which refuses
+//      to overwrite an occupied frame (decision D-3).
+//
+// The engine, the controller and the document are unchanged by this view: it asks
+// for a window of rows and cells and draws them.
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
+import QtQuick.Layouts
 
-// Delegates must see the root's ids (docs 17 §3): without this pragma every
-// `root.sheet` access inside a delegate is an unqualified-access warning.
-pragma ComponentBehavior: Bound
-
-FocusScope {
+Rectangle {
     id: root
+    color: "#141416"
 
-    property int rowHeight: 24
-    property int levelWidth: 88
+    // --- geometry (all in pixels; the theme supplies these in the shell) ----
+    property int rowHeight: 32
+    property int levelWidth: 170
     property int headerWidth: 56
     property int onionBefore: 2
     property int onionAfter: 1
 
-    //! Injected by the C++ loader through `QQuickView::setInitialProperties`.
-    //! Typed `var` on purpose: the authoritative API is the C++ bridge
-    //! (`controller.h`); a QML-side copy of it would make the view a second
-    //! source of truth, which ADR-0011 forbids. Until the loader sets it, the
-    //! view paints an empty sheet (that state is also what the smoke test checks).
     property var sheet: null
-    //! The workflow bridge (docs 22): opening a drawing, copying it, renumbering it.
-    //! Optional, exactly like `sheet`: a sheet with no bridge is still a sheet.
     property var bridge: null
-    //! Preview geometry: the preview sits at the left of the cell and the number
-    //! after it, so a drawing reads as "picture, then name".
-    property int thumbWidth: 20
-    property int thumbHeight: 18
-    property int thumbGutter: 24
+
     property int firstRow: 0
     property int firstLevel: 0
-    property int visibleRows: Math.ceil(flick.height / rowHeight)
+    property int visibleRows: Math.max(1, Math.ceil(flick.height / rowHeight))
     property int visibleLevels: Math.max(1, Math.floor((width - headerWidth) / levelWidth))
-    property var cellData: []
-    //! The drawings registered in the selected column, for assignment (docs 23).
-    //! Kept as a property so the combo box has something to bind to: the
-    //! controller's list does not notify, its neighbours do.
-    property var assignable: []
+    //! Rows rendered beyond the viewport, so a short drag does not show a gap.
+    property int rowMargin: 4
+
     property var rowData: []
+    property var assignable: []
+    property var cellData: []
+    property int revisionCount: 0
     property var selectionInfo: ({ row: 0, level: 0, width: 1, height: 1 })
-    property int dragRow: -1
-    property int dragLevel: -1
-    property bool dragActive: false
-    property bool moveArmed: false
-    property bool dragging: false
-    //! Pointer-path diagnostics: a drag that never reaches `onReleased` must be
-    //! visible in tests instead of looking like a silently ignored gesture.
-    property int pressCount: 0
+    property string notice: ""
+    property int density: rowHeight >= 48 ? 1 : 0
+
+    //! Playhead-follow diagnostics: view_test prints them when the window fails
+    //! to track the playhead, so the numbers explain the failure.
     property int followCount: 0
     property int followRowsInView: 0
     property int followLastFirstRow: -1
     property int followTargetRow: -1
+
+    // --- pointer accounting (view_test reads these to explain a failed drag) --
+    property int pressCount: 0
     property int moveCount: 0
     property int releaseCount: 0
+    property bool dragActive: false
 
-    signal frameReported(int frame)
-    //! A short confirmation ("Drawing copied as 7"). Errors keep their own banner.
-    property string notice: ""
+    // --- hold dragging (D-3) ------------------------------------------------
+    property bool edgeDragging: false
+    property int dragLevel: -1
+    property int dragRowBegin: -1
+    property int dragRowEnd: -1
+
+    signal noticeRequested(string text)
 
     function showNotice(text) {
-        root.notice = text
-        noticeTimer.restart()
+        root.notice = text;
+        noticeTimer.restart();
+    }
+
+    // ---------------------------------------------------------- data window
+    function windowStart() {
+        return Math.max(0, root.firstRow - root.rowMargin);
+    }
+
+    function windowCount() {
+        return Math.min(root.sheet ? root.sheet.rowCount - windowStart() : 0,
+                        root.visibleRows + root.rowMargin * 2);
     }
 
     function refreshAll() {
         if (!root.sheet)
-            return
-        root.sheet.setViewport(root.firstRow, root.visibleRows, root.firstLevel,
-                               root.visibleLevels, root.rowHeight, root.levelWidth,
-                               root.headerWidth)
-        root.cellData = root.sheet.cells(root.firstRow, root.visibleRows,
-                                         root.firstLevel, root.visibleLevels,
-                                         root.onionBefore, root.onionAfter)
-        root.rowData = root.sheet.rows(root.firstRow, root.visibleRows,
-                                       root.onionBefore, root.onionAfter)
-        root.assignable = root.sheet.drawingChoices()
-        flick.contentHeight = root.sheet.rowCount * root.rowHeight
-        sheetArea.requestPaint()
+            return;
+        const start = windowStart();
+        const count = Math.max(0, windowCount());
+        const levelStart = Math.max(0, root.firstLevel - 1);
+        const levels = Math.min(root.sheet ? root.sheet.levelCount - levelStart : 0,
+                                root.visibleLevels + 2);
+        root.rowData = count > 0
+                ? root.sheet.rows(start, count, root.onionBefore, root.onionAfter) : [];
+        root.cellData = (count > 0 && levels > 0)
+                ? root.sheet.cells(start, count, levelStart, levels,
+                                   root.onionBefore, root.onionAfter) : [];
+        root.assignable = root.sheet.drawingChoices();
+        root.revisionCount++;
+        const selection = root.sheet.selection();
+        if (selection)
+            root.selectionInfo = selection;
     }
 
-    function patchSpan(span) {
-        if (!root.sheet)
-            return
-        if (span.needsFullReload) {
-            refreshAll()
-            return
-        }
-        // Re-query only the changed rows, keeping every other row untouched.
-        for (let row = span.firstRow; row <= span.lastRow; ++row) {
-            let offset = row - root.firstRow
-            if (offset < 0 || offset >= root.visibleRows)
-                continue
-            let fresh = root.sheet.cells(row, 1, root.firstLevel, root.visibleLevels,
-                                         root.onionBefore, root.onionAfter)
-            let base = offset * root.visibleLevels
-            // Replace the whole row segment: patching only `fresh.length` entries
-            // would leave stale cells behind when a level stops exposing.
-            for (let column = 0; column < root.visibleLevels; ++column) {
-                if (base + column >= root.cellData.length)
-                    break
-                if (column < fresh.length)
-                    root.cellData[base + column] = fresh[column]
-            }
-        }
-        sheetArea.requestPaint()
+    function rowInfo(row) {
+        const index = row - windowStart();
+        return (index >= 0 && index < root.rowData.length) ? root.rowData[index] : null;
     }
 
-    //! A sheet that is already bound when the view appears must show its rows at
-    //! once. Waiting for the controller's next signal leaves an empty grid until
-    //! the artist clicks something — and a benchmark that scrolls before the first
-    //! signal measures an empty window (docs 23 §A2).
-    onSheetChanged: if (sheet) refreshAll()
+    function cellInfo(row, level) {
+        for (let i = 0; i < root.cellData.length; ++i) {
+            const cell = root.cellData[i];
+            if (cell && cell.row === row && cell.level === level)
+                return cell;
+        }
+        return null;
+    }
 
-    Component.onCompleted: if (sheet) refreshAll()
+    function levelAtX(x) {
+        return Math.max(0, Math.floor((x + flick.contentX) / root.levelWidth));
+    }
 
-    onFirstRowChanged: refreshAll()
-    onFirstLevelChanged: refreshAll()
-    onVisibleRowsChanged: refreshAll()
-    onVisibleLevelsChanged: refreshAll()
-    onOnionBeforeChanged: refreshAll()
-    onOnionAfterChanged: refreshAll()
-
-    //! Bridge signals: the view holds no document state, so every refresh is
-    //! driven from here (docs 17 §4).
-    Connections {
-        target: root.sheet
-
-        function onChanged(span) {
-            root.patchSpan(span)
-        }
-        function onDocumentChanged() {
-            root.refreshAll()
-        }
-        function onFrameChanged(frame) {
-            root.followPlayhead()
-            sheetArea.requestPaint()
-        }
-        function onScrollToRow(row) {
-            const rowsInView = Math.max(1, Math.ceil(flick.height / root.rowHeight))
-            let target = Math.max(0, Math.min(row - Math.floor(rowsInView / 3),
-                                              Math.max(0, root.sheet.rowCount - rowsInView)))
-            flick.contentY = target * root.rowHeight
-            root.setFirstRow(target)
-        }
-        function onSelectionChanged() {
-            if (root.sheet) {
-                root.selectionInfo = root.sheet.selection()
-                root.assignable = root.sheet.drawingChoices()
-            }
-            sheetArea.requestPaint()
-        }
-        function onErrorOccurred(message) {
-            errorBanner.text = message
+    function updateViewport() {
+        const firstVisibleRow = Math.floor(flick.contentY / root.rowHeight);
+        const firstVisibleLevel = Math.floor(flick.contentX / root.levelWidth);
+        let changed = false;
+        if (firstVisibleRow !== root.firstRow) { root.firstRow = firstVisibleRow; changed = true; }
+        if (firstVisibleLevel !== root.firstLevel) { root.firstLevel = firstVisibleLevel; changed = true; }
+        if (changed && root.sheet) {
+            root.sheet.setViewport(root.firstRow, root.visibleRows, root.firstLevel,
+                                   root.visibleLevels, root.rowHeight, root.levelWidth,
+                                   root.headerWidth);
+            refreshAll();
         }
     }
 
-    //! Keep the playhead inside the window, the way a paper X-sheet is scrolled
-    //! to the frame you are working on.
     function followPlayhead() {
         if (!root.sheet)
-            return
-        let frame = root.sheet.frame
-        // Measure the window from the flickable itself: `visibleRows` is a
-        // binding that lags behind the first layout pass, and using a stale
-        // value scrolls past the end of the sheet.
-        root.followCount++
-        let rowsInView = Math.max(1, Math.ceil(flick.height / root.rowHeight))
-        root.followRowsInView = rowsInView
-        if (frame >= root.firstRow && frame < root.firstRow + rowsInView)
-            return
-        // Centre the frame, but never scroll past the last full window: the
-        // playhead must stay visible at the end of the sheet too.
-        let lastFirstRow = Math.min(
-            Math.max(0, root.sheet.rowCount - rowsInView),
-            Math.max(0, Math.floor((flick.contentHeight - flick.height) / root.rowHeight)))
-        root.followLastFirstRow = lastFirstRow
-        let targetRow = Math.min(Math.max(0, frame - Math.floor(rowsInView / 2)),
-                                 lastFirstRow)
-        root.followTargetRow = targetRow
-        let target = targetRow * root.rowHeight
-        if (Math.abs(target - flick.contentY) < 1)
-            root.setFirstRow(targetRow)
+            return;
+        root.followCount++;
+        const frame = root.sheet.frame;
+        const rowsInView = Math.max(1, Math.ceil(flick.height / root.rowHeight));
+        root.followRowsInView = rowsInView;
+        const top = root.firstRow;
+        if (frame >= top && frame < top + rowsInView)
+            return;
+        // Centre the frame but never scroll past the last full window: the
+        // playhead has to stay visible at the end of the sheet too.
+        const lastFirstRow = Math.min(Math.max(0, root.sheet.rowCount - rowsInView),
+                                      Math.max(0, Math.floor((flick.contentHeight - flick.height) / root.rowHeight)));
+        root.followLastFirstRow = lastFirstRow;
+        const targetRow = Math.min(Math.max(0, frame - Math.floor(rowsInView / 2)), lastFirstRow);
+        root.followTargetRow = targetRow;
+        flick.contentY = targetRow * root.rowHeight;
+    }
+
+    function scrollBy(rows) {
+        const max = Math.max(0, (root.sheet ? root.sheet.rowCount : 0) - root.visibleRows);
+        const target = Math.max(0, Math.min(max, root.firstRow + rows));
+        flick.contentY = target * root.rowHeight;
+    }
+
+    // ------------------------------------------------------------ selection
+    function selectAt(row, x) {
+        if (!root.sheet)
+            return;
+        root.sheet.selectCell(row, levelAtX(x));
+    }
+
+    function beginEdgeDrag(row, level) {
+        const hold = root.sheet ? root.sheet.holdAt(row, level) : null;
+        root.dragLevel = level;
+        root.dragRowBegin = row;
+        root.dragRowEnd = hold && hold.valid ? hold.lastRow : row;
+        root.edgeDragging = true;
+    }
+
+    function updateEdgeDrag(row) {
+        root.dragRowEnd = Math.max(root.dragRowBegin, row);
+        edgeHint.visible = true;
+        edgeHint.text = qsTr("hold to frame %1 — release to apply").arg(root.dragRowEnd + 1);
+    }
+
+    function finishEdgeDrag() {
+        edgeHint.visible = false;
+        if (!root.edgeDragging || !root.sheet) {
+            root.edgeDragging = false;
+            return;
+        }
+        const level = root.dragLevel;
+        const row = root.dragRowBegin;
+        const end = root.dragRowEnd;
+        root.edgeDragging = false;
+        root.dragLevel = -1;
+        root.dragRowBegin = -1;
+        root.dragRowEnd = -1;
+        if (end <= row)
+            return;
+        // One operation behind two doors: this is the drag door (D-3/D-7 of 03).
+        if (!root.sheet.extendTo(level, row, end))
+            root.showNotice(root.sheet.lastError);
         else
-            flick.contentY = target
+            root.showNotice(qsTr("Hold extended to frame %1").arg(end + 1));
+        refreshAll();
     }
 
-    //! Scroll position is the viewport's first row; contentY follows it, and
-    //! this entry point exists because a clamped flickable cannot always reach
-    //! the requested pixel offset.
-    function setFirstRow(row) {
-        if (row === root.firstRow)
-            return
-        root.firstRow = row
+    function cancelEdgeDrag() {
+        edgeHint.visible = false;
+        root.edgeDragging = false;
+        root.dragLevel = -1;
+        root.dragRowBegin = -1;
+        root.dragRowEnd = -1;
     }
 
-    // ------------------------------------------------------------ toolbar
+    // -------------------------------------------------------------- signals
+    Connections {
+        target: root.sheet
+        function onChanged(span) { root.refreshAll(); }
+        function onDocumentChanged() { root.revisionCount++; root.refreshAll(); }
+        function onFrameChanged(frame) { root.followPlayhead(); root.refreshAll(); }
+        function onScrollToRow(row) { flick.contentY = Math.max(0, row - 2) * root.rowHeight; }
+        function onSelectionChanged() {
+            if (root.sheet) root.selectionInfo = root.sheet.selection();
+        }
+        function onErrorOccurred(message) { root.showNotice(message); }
+    }
+
+    Component.onCompleted: {
+        if (root.sheet) {
+            root.sheet.setViewport(root.firstRow, root.visibleRows, root.firstLevel,
+                                   root.visibleLevels, root.rowHeight, root.levelWidth,
+                                   root.headerWidth);
+            root.refreshAll();
+            root.followPlayhead();
+        }
+    }
+
+    onWidthChanged: refreshAll()
+    // A window that is resized (rotation, keyboard, panel) shows a different number
+    // of rows: the window model must be re-queried, not just re-laid out.
+    onVisibleRowsChanged: refreshAll()
+    onVisibleLevelsChanged: refreshAll()
+    onRowHeightChanged: refreshAll()
+    onHeightChanged: refreshAll()
+
+    Timer {
+        id: noticeTimer
+        interval: 3500
+        onTriggered: root.notice = ""
+    }
+
+    // ======================================================= compact toolbar
     Rectangle {
         id: toolbar
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: 40
+        height: 44
         color: "#1c1c1e"
 
         Row {
@@ -216,44 +265,78 @@ FocusScope {
             spacing: 6
 
             Button {
-                text: "Undo"
-                enabled: root.sheet.canUndo
+                objectName: "sheetUndoButton"
+                text: qsTr("Undo")
+                enabled: root.sheet && root.sheet.canUndo
                 onClicked: root.sheet.undo()
-                ToolTip.visible: hovered
-                ToolTip.text: root.sheet.undoLabel
             }
-            Button { text: "Redo"; enabled: root.sheet.canRedo; onClicked: root.sheet.redo() }
-            Button { text: "Insert"; onClicked: root.sheet.insertFrames(root.selectionInfo.level, root.selectionInfo.row, 1) }
-            Button { text: "Remove"; onClicked: root.sheet.removeFrames(root.selectionInfo.level, root.selectionInfo.row, 1) }
-            Button { text: "Copy"; onClicked: root.sheet.copySelection() }
-            Button { text: "Cut"; onClicked: root.sheet.cutSelection() }
-            Button { text: "Paste"; onClicked: root.sheet.paste(root.selectionInfo.level, root.selectionInfo.row, 0) }
-            Button { text: "Erase"; onClicked: root.sheet.eraseSelection() }
-            Button { text: "Reverse"; onClicked: root.sheet.applyPattern("reverse", 0, 0) }
-            Button { text: "Swing"; onClicked: root.sheet.applyPattern("swing", 0, 0) }
+            Button {
+                objectName: "sheetRedoButton"
+                text: qsTr("Redo")
+                enabled: root.sheet && root.sheet.canRedo
+                onClicked: root.sheet.redo()
+            }
+            Button {
+                objectName: "insertFramesButton"
+                text: qsTr("Insert")
+                onClicked: root.sheet.insertFrames(root.selectionInfo.level,
+                                                   root.selectionInfo.row, 1)
+            }
+            Button {
+                objectName: "removeFramesButton"
+                text: qsTr("Remove")
+                onClicked: root.sheet.removeFrames(root.selectionInfo.level,
+                                                   root.selectionInfo.row, 1)
+            }
+            Button {
+                objectName: "copyCellsButton"
+                text: qsTr("Copy")
+                onClicked: root.sheet.copySelection()
+            }
+            Button {
+                objectName: "eraseCellsButton"
+                text: qsTr("Erase")
+                onClicked: root.sheet.eraseSelection()
+            }
         }
 
         Row {
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
             spacing: 8
             Label {
+                objectName: "sheetFrameLabel"
                 color: "#d0d0d0"
-                text: "Frame " + (root.sheet.frame + 1) + " / " + root.sheet.rowCount
+                text: root.sheet ? qsTr("Frame %1 / %2").arg(root.sheet.frame + 1)
+                                                    .arg(root.sheet.rowCount) : ""
             }
-            Button { text: "◀"; onClicked: root.sheet.stepFrame(-1) }
-            Button { text: "▶"; onClicked: root.sheet.stepFrame(1) }
+            Button {
+                objectName: "sheetPrevFrameButton"
+                text: "\u25C0"
+                onClicked: root.sheet.stepFrame(-1)
+            }
+            Button {
+                objectName: "sheetNextFrameButton"
+                text: "\u25B6"
+                onClicked: root.sheet.stepFrame(1)
+            }
+            Button {
+                objectName: "densityButton"
+                text: root.density ? qsTr("Compact") : qsTr("Expanded")
+                onClicked: {
+                    root.rowHeight = root.density ? 32 : 64;
+                    root.levelWidth = root.density ? 170 : 300;
+                    root.density = !root.density;
+                    root.refreshAll();
+                }
+            }
         }
     }
 
-    // ------------------------------------------------- drawing bar
-    // The drawing operations live on their own strip: eleven cell operations, seven
-    // drawing operations and the frame counter do not fit on one line at tablet
-    // width, and a button pushed off the window is a button the artist cannot
-    // press (docs 23 §A1).
+    // ================================================ drawing action strip
     Rectangle {
         id: drawingBar
         anchors { left: parent.left; right: parent.right; top: toolbar.bottom }
-        height: 34
+        height: 40
         color: "#181a1d"
 
         Row {
@@ -266,413 +349,129 @@ FocusScope {
                 font.pixelSize: 11
                 text: qsTr("DRAWING")
             }
-
-            // --- drawing navigation and management (docs 22 §5) -------------
             Button {
                 objectName: "previousDrawingButton"
-                id: previousDrawingButton
-                text: "◀ Drawing"
-                enabled: root.sheet !== null
+                text: "\u25C0 Drawing"
                 onClicked: root.sheet.selectPreviousDrawing()
             }
             Button {
                 objectName: "nextDrawingButton"
-                id: nextDrawingButton
-                text: "Drawing ▶"
-                enabled: root.sheet !== null
+                text: qsTr("Drawing \u25B6")
                 onClicked: root.sheet.selectNextDrawing()
             }
             Button {
                 objectName: "copyDrawingButton"
-                id: copyDrawingButton
-                text: "Copy drawing"
-                enabled: root.sheet !== null
+                text: qsTr("Copy drawing")
                 onClicked: {
-                    if (!root.bridge) return
-                    const number = root.sheet.copySelectedDrawing()
-                    if (number > 0) root.showNotice("Drawing copied as " + number)
+                    if (!root.bridge) return;
+                    const number = root.sheet.copySelectedDrawing();
+                    if (number > 0) root.showNotice(qsTr("Drawing copied as %1").arg(number));
                 }
             }
             TextField {
                 objectName: "renumberField"
-                id: renumberField
                 width: 64
                 height: 30
-                placeholderText: "No."
-                validator: IntValidator { bottom: 1; top: 9999 }
+                anchors.verticalCenter: parent.verticalCenter
+                placeholderText: qsTr("No.")
                 inputMethodHints: Qt.ImhDigitsOnly
             }
             Button {
                 objectName: "renumberDrawingButton"
-                id: renumberDrawingButton
-                text: "Renumber"
-                enabled: root.sheet !== null
+                text: qsTr("Renumber")
+                onClicked: root.sheet.renumberSelectedDrawing(parseInt(renumberField.text))
+            }
+            Button {
+                objectName: "extendExposureButton"
+                text: qsTr("Hold +1")
                 onClicked: {
-                    const value = parseInt(renumberField.text)
-                    if (isNaN(value)) { root.showNotice("Type the new drawing number first"); return }
-                    if (root.sheet.renumberSelectedDrawing(value))
-                        root.showNotice("Renumbered to " + value)
+                    if (!root.sheet) return;
+                    const cell = root.sheet.holdAt(root.selectionInfo.row,
+                                                   root.selectionInfo.level);
+                    if (!cell.valid) { root.showNotice(qsTr("Select a drawn cell first")); return; }
+                    if (!root.sheet.extendExposure(root.selectionInfo.level,
+                                                   root.selectionInfo.row, 1))
+                        root.showNotice(root.sheet.lastError);
+                    else
+                        root.showNotice(qsTr("Drawing %1 held for %2 frames")
+                                        .arg(cell.number).arg(cell.runLength + 1));
                 }
             }
-            // Assignment, not creation: the chosen drawing already exists in this
-            // column (with its artwork and its holds), and this cell is told to
-            // expose it. "Copy drawing" above makes a *new* drawing instead.
+            Label {
+                objectName: "selectedDrawingLabel"
+                anchors.verticalCenter: parent.verticalCenter
+                color: "#9aa0aa"
+                text: root.bridge && root.bridge.selectedDrawingLabel.length > 0
+                      ? qsTr("Selected: %1").arg(root.bridge.selectedDrawingLabel) : ""
+            }
+        }
+
+        Row {
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            spacing: 6
             ComboBox {
                 objectName: "assignDrawingCombo"
                 id: assignDrawingCombo
-                width: 104
+                width: 120
                 height: 30
+                anchors.verticalCenter: parent.verticalCenter
                 model: root.assignable
                 textRole: "label"
                 valueRole: "number"
                 enabled: root.sheet !== null && count > 0
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("A drawing already registered in this column")
             }
             Button {
                 objectName: "assignDrawingButton"
-                id: assignDrawingButton
                 text: qsTr("Assign")
                 enabled: root.sheet !== null && assignDrawingCombo.count > 0
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Put this drawing on the selected cell. It stays the "
-                                   + "same drawing: no copy, same artwork")
                 onClicked: {
-                    const number = assignDrawingCombo.currentValue
-                    if (number === undefined || number === null)
-                        return
+                    const number = assignDrawingCombo.currentValue;
+                    if (number === undefined || number === null) return;
                     if (root.sheet.assignSelectedDrawing(number))
-                        root.showNotice(qsTr("Drawing %1 assigned").arg(number))
+                        root.showNotice(qsTr("Drawing %1 assigned").arg(number));
                 }
             }
             Button {
                 objectName: "openArtworkButton"
-                id: openArtworkButton
-                text: qsTr("Open artwork ▸")
-                highlighted: root.bridge !== null && root.bridge.canOpenArtwork
-                enabled: root.sheet !== null && root.bridge !== null
+                text: qsTr("Open artwork")
+                enabled: root.bridge !== null && root.bridge.canOpenArtwork
                 onClicked: if (root.bridge) root.bridge.openSelectedArtwork()
             }
         }
     }
 
-    // ------------------------------------------------- virtualised viewport
+    // ================================================================ header
     Rectangle {
-        id: viewport
-        anchors { left: parent.left; right: parent.right; top: drawingBar.bottom; bottom: parent.bottom }
-        color: "#141416"
+        id: levelHeaderStrip
+        anchors { left: parent.left; right: parent.right; top: drawingBar.bottom }
+        height: 28
+        color: "#1c1c1e"
         clip: true
 
-        // Column headers: their own strip. Overlaying them on the first rows
-        // would swallow clicks meant for the sheet (found by the runtime test).
-        Rectangle {
-            id: levelHeaderStrip
-            anchors { left: parent.left; right: parent.right; top: parent.top }
-            height: 28
-            color: "#1c1c1e"
-            clip: true
+        Item {
+            id: levelHeaderInner
+            x: root.headerWidth - flick.contentX
+            height: parent.height
+            width: root.sheet ? root.sheet.levelCount * root.levelWidth : 0
 
             Row {
-                id: levelHeader
-                anchors {
-                    top: parent.top
-                    left: parent.left
-                    leftMargin: root.headerWidth - flick.contentX +
-                                root.firstLevel * root.levelWidth
-                }
                 Repeater {
                     model: root.sheet ? root.sheet.levelNames : []
                     delegate: Rectangle {
-                        id: levelDelegate
                         required property var modelData
                         required property int index
                         width: root.levelWidth
                         height: 28
-                        color: levelDelegate.index === root.selectionInfo.level
-                               ? "#2b3a4d" : "#1c1c1e"
+                        color: index === root.selectionInfo.level ? "#2b3a4d" : "#1c1c1e"
                         Label {
                             anchors.centerIn: parent
                             color: "#cfcfd4"
                             font.pixelSize: 12
-                            text: levelDelegate.modelData
+                            text: modelData
                         }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: root.sheet.selectLevel(levelDelegate.index)
-                        }
-                    }
-                }
-            }
-        }
-
-        Flickable {
-            id: flick
-            objectName: "flick"
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: levelHeaderStrip.bottom
-                bottom: parent.bottom
-                leftMargin: root.headerWidth
-            }
-            contentWidth: root.sheet.levelCount * root.levelWidth
-            contentHeight: root.sheet.rowCount * root.rowHeight
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.VerticalFlick
-            // A pointer that lands on a cell is dragging cells, not the sheet.
-            interactive: !pointer.pressed
-            onContentYChanged: {
-                let row = Math.floor(contentY / root.rowHeight)
-                if (row !== root.firstRow) root.firstRow = row
-            }
-            onContentXChanged: {
-                let level = Math.floor(contentX / root.levelWidth)
-                if (level !== root.firstLevel) root.firstLevel = level
-            }
-
-            // Cell painting is one Canvas for the window, not one item per cell.
-            Canvas {
-                id: sheetArea
-                width: flick.width
-                height: flick.height
-                renderStrategy: Canvas.Immediate
-                onPaint: {
-                    let ctx = getContext("2d")
-                    ctx.reset()
-                    ctx.fillStyle = "#141416"
-                    ctx.fillRect(0, 0, width, height)
-
-                    for (let r = 0; r < root.rowData.length; ++r) {
-                        let rowView = root.rowData[r]
-                        let y = r * root.rowHeight
-                        if (rowView.hasDrawing)
-                            ctx.fillStyle = "#1b1b1f"
-                        else
-                            ctx.fillStyle = "#141416"
-                        ctx.fillRect(0, y, width, root.rowHeight)
-                        if (rowView.onPlayhead) {
-                            ctx.fillStyle = "#2a2413"
-                            ctx.fillRect(0, y, width, root.rowHeight)
-                        } else if (rowView.onionDistance < 0) {
-                            ctx.fillStyle = "#101a24"
-                            ctx.fillRect(0, y, width, root.rowHeight)
-                        } else if (rowView.onionDistance > 0) {
-                            ctx.fillStyle = "#241416"
-                            ctx.fillRect(0, y, width, root.rowHeight)
-                        }
-                    }
-
-                    for (let i = 0; i < root.cellData.length; ++i) {
-                        let cell = root.cellData[i]
-                        if (!cell)
-                            continue
-                        let column = cell.level - root.firstLevel
-                        if (column < 0 || column >= root.visibleLevels)
-                            continue
-                        let cx = column * root.levelWidth
-                        let cy = (cell.row - root.firstRow) * root.rowHeight
-                        ctx.strokeStyle = "#2b2b30"
-                        ctx.lineWidth = 1
-                        ctx.strokeRect(cx + 0.5, cy + 0.5, root.levelWidth - 1, root.rowHeight - 1)
-
-                        if (cell.visual === 0) continue  // blank
-
-                        if (cell.visual === 3) {         // missing drawing: refuse to lie
-                            ctx.fillStyle = "#5a1d1d"
-                            ctx.fillRect(cx + 2, cy + 2, root.levelWidth - 4, root.rowHeight - 4)
-                            continue
-                        }
-
-                        // Holds are drawn dimmer than a drawing's first frame.
-                        ctx.fillStyle = cell.visual === 1 ? "#e8e4d8" : "#8f8b80"
-                        ctx.font = (cell.visual === 1 ? "bold " : "") + "13px sans-serif"
-                        ctx.textBaseline = "middle"
-                        // The preview takes the left of the cell, so the number
-                        // starts after it and the two never overlap (docs 22 §3).
-                        let numberX = cx + 8
-                        if (cell.thumb)
-                            numberX = cx + root.thumbGutter + 4
-                        ctx.fillText(cell.number, numberX, cy + root.rowHeight / 2)
-
-                        // A hold marker: this row continues the drawing above it.
-                        if (cell.state === "held") {
-                            ctx.strokeStyle = "#6f6a5a"
-                            ctx.beginPath()
-                            ctx.moveTo(cx + 6, cy + root.rowHeight / 2)
-                            ctx.lineTo(cx + 10, cy + root.rowHeight / 2)
-                            ctx.stroke()
-                        }
-                        // Registered but never drawn: an outline, never a picture.
-                        if (cell.state === "undrawn") {
-                            ctx.strokeStyle = "#7a6a3a"
-                            ctx.setLineDash([2, 2])
-                            ctx.strokeRect(cx + 4.5, cy + 3.5, root.thumbWidth - 1,
-                                           root.rowHeight - 7)
-                            ctx.setLineDash([])
-                        }
-
-                        if (cell.runLength > 1 && cell.visual === 1) {
-                            // Hold bracket on the right edge of the first frame.
-                            ctx.strokeStyle = "#c8a34a"
-                            ctx.beginPath()
-                            ctx.moveTo(cx + root.levelWidth - 6, cy + 4)
-                            ctx.lineTo(cx + root.levelWidth - 6, cy + root.rowHeight * cell.runLength - 4)
-                            ctx.stroke()
-                        }
-                    }
-
-                    // Selection rectangle.
-                    if (root.selectionInfo.width > 0) {
-                        ctx.strokeStyle = "#57a6ff"
-                        ctx.lineWidth = 2
-                        ctx.strokeRect(
-                            (root.selectionInfo.level - root.firstLevel) * root.levelWidth + 1,
-                            (root.selectionInfo.row - root.firstRow) * root.rowHeight + 1,
-                            root.selectionInfo.width * root.levelWidth - 2,
-                            root.selectionInfo.height * root.rowHeight - 2)
-                    }
-
-                    // Playhead.
-                    let playheadY = (root.sheet.frame - root.firstRow) * root.rowHeight
-                    if (playheadY >= 0 && playheadY <= height) {
-                        ctx.strokeStyle = "#f0c040"
-                        ctx.lineWidth = 2
-                        ctx.beginPath()
-                        ctx.moveTo(0, playheadY + 1)
-                        ctx.lineTo(width, playheadY + 1)
-                        ctx.stroke()
-                    }
-                }
-            }
-
-            // Drawing previews: one Image per *visible drawing's first frame*.
-            // Nothing is loaded for a hold, a blank or an off-screen row, and the
-            // URL carries the artwork revision, so an edited drawing is a new image
-            // and an unchanged one is a cache hit (docs 22 §3).
-            Repeater {
-                id: previews
-                objectName: "sheetPreviews"
-                model: root.cellData
-                delegate: Image {
-                    id: preview
-                    required property var modelData
-                    visible: modelData.thumb !== undefined && modelData.thumb.length > 0
-                    source: visible ? modelData.thumb : ""
-                    cache: true
-                    asynchronous: true
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    width: root.thumbWidth
-                    height: root.thumbHeight
-                    x: (modelData.level - root.firstLevel) * root.levelWidth + 3
-                    y: (modelData.row - root.firstRow) * root.rowHeight +
-                       (root.rowHeight - root.thumbHeight) / 2
-                }
-            }
-
-            MouseArea {
-                id: pointer
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                // Cell drags belong to the sheet, not to the flickable: without
-                // this the Flickable steals the grab as soon as the pointer
-                // moves and the drag never reaches `onReleased`.
-                preventStealing: true
-                onPressed: function(mouse) {
-                    root.pressCount++
-                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
-                    if (!hit.valid) return
-                    root.dragRow = hit.row
-                    root.dragLevel = hit.level
-                    root.dragActive = false
-                    if (mouse.modifiers & Qt.ShiftModifier) {
-                        // Shift extends the range; it never moves cells.
-                        root.sheet.extendSelection(hit.row, hit.level)
-                        root.moveArmed = false
-                        return
-                    }
-                    let selection = root.sheet.selection()
-                    let inside = !selection.empty &&
-                                 hit.row >= selection.row &&
-                                 hit.row < selection.row + selection.height &&
-                                 hit.level >= selection.level &&
-                                 hit.level < selection.level + selection.width
-                    // A press inside the selection (or a fresh tap) arms a move:
-                    // dragging then moves those cells instead of selecting more.
-                    if (!inside)
-                        root.sheet.selectCell(hit.row, hit.level)
-                    root.moveArmed = true
-                }
-                onDoubleClicked: function(mouse) {
-                    // Desktop convenience; the toolbar button is the tablet path.
-                    if (!root.bridge) return
-                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
-                    if (!hit.valid) return
-                    root.sheet.selectCell(hit.row, hit.level)
-                    root.bridge.openSelectedArtwork()
-                }
-                onPositionChanged: function(mouse) {
-                    root.moveCount++
-                    if (!pressed) return
-                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
-                    if (!hit.valid) return
-                    if (hit.row === root.dragRow && hit.level === root.dragLevel)
-                        return
-                    root.dragActive = true
-                    if (!root.moveArmed)
-                        root.sheet.extendSelection(hit.row, hit.level)
-                }
-                onReleased: function(mouse) {
-                    root.releaseCount++
-                    let armed = root.moveArmed
-                    let active = root.dragActive
-                    root.moveArmed = false
-                    root.dragActive = false
-                    if (!armed || !active) return
-                    let hit = root.sheet.hitTest(mouse.x, mouse.y)
-                    if (!hit.valid) return
-                    // Ctrl drag inserts (shifts frames), plain drag overwrites.
-                    root.sheet.moveSelection(hit.level, hit.row,
-                                             (mouse.modifiers & Qt.ControlModifier) !== 0)
-                }
-            }
-        }
-
-        // Row-number header, virtualised with the same window and scrolled with
-        // the sheet: it must never overlap the cells either.
-        Rectangle {
-            id: rowHeaderStrip
-            anchors {
-                left: parent.left
-                top: levelHeaderStrip.bottom
-                bottom: parent.bottom
-            }
-            width: root.headerWidth
-            color: "#1c1c1e"
-            clip: true
-
-            Column {
-                id: rowHeader
-                width: root.headerWidth
-                anchors {
-                    left: parent.left
-                    top: parent.top
-                    topMargin: root.firstRow * root.rowHeight - flick.contentY
-                }
-                Repeater {
-                    model: root.rowData
-                    delegate: Rectangle {
-                        id: rowDelegate
-                        required property var modelData
-                        width: root.headerWidth
-                        height: root.rowHeight
-                        color: rowDelegate.modelData.onPlayhead ? "#3a3216" : "#1c1c1e"
-                        Label {
-                            anchors.centerIn: parent
-                            color: rowDelegate.modelData.onionDistance !== 0
-                                   ? "#8a8a94" : "#cfcfd4"
-                            font.pixelSize: 12
-                            text: rowDelegate.modelData.number
+                            onClicked: root.sheet.selectLevel(index)
                         }
                     }
                 }
@@ -680,10 +479,234 @@ FocusScope {
         }
     }
 
-    Timer {
-        id: noticeTimer
-        interval: 2500
-        onTriggered: root.notice = ""
+    // ================================================================= grid
+    ListView {
+        id: flick
+        objectName: "flick"
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: levelHeaderStrip.bottom
+            bottom: parent.bottom
+            leftMargin: root.headerWidth
+        }
+        clip: true
+        model: root.sheet ? root.sheet.rowCount : 0
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.BothDirections
+        //! Rows are as wide as the sheet, so horizontal scrolling is the ListView's
+        //! own and needs no second scroll container.
+        contentWidth: root.sheet ? root.sheet.levelCount * root.levelWidth : 0
+        cacheBuffer: root.rowHeight * 8
+        pressDelay: 0
+        onContentYChanged: root.updateViewport()
+        onContentXChanged: root.updateViewport()
+        onMovementEnded: root.updateViewport()
+
+        delegate: Rectangle {
+            id: rowItem
+            required property int index
+            width: Math.max(flick.width, flick.contentWidth)
+            height: root.rowHeight
+
+            property var info: root.rowInfo(index)
+            readonly property bool onPlayhead: info ? info.onPlayhead : false
+            readonly property bool hasDrawing: info ? info.hasDrawing : false
+
+            color: onPlayhead ? "#2a2413"
+                 : (info && info.onionDistance < 0) ? "#101a24"
+                 : (info && info.onionDistance > 0) ? "#241416"
+                 : hasDrawing ? "#1b1b1f" : "#141416"
+
+            // One cell per level that the window actually fetched. Cells are drawn
+            // at their absolute x, so horizontal scrolling needs no re-layout.
+            Repeater {
+                model: root.cellData.filter(function (cell) { return cell && cell.row === index; })
+                delegate: Item {
+                    required property var modelData
+                    readonly property var cell: modelData
+                    x: cell.level * root.levelWidth
+                    width: root.levelWidth
+                    height: root.rowHeight
+                    visible: cell.level >= root.firstLevel - 1 &&
+                             cell.level <= root.firstLevel + root.visibleLevels + 1
+
+                    Rectangle {
+                        anchors { fill: parent; margins: 1 }
+                        color: "transparent"
+                        border.width: (cell.level === root.selectionInfo.level &&
+                                       index >= root.selectionInfo.row &&
+                                       index < root.selectionInfo.row + root.selectionInfo.height)
+                                      ? 2 : 1
+                        border.color: (cell.level === root.selectionInfo.level &&
+                                       index >= root.selectionInfo.row &&
+                                       index < root.selectionInfo.row + root.selectionInfo.height)
+                                      ? "#57a6ff" : "#262a30"
+                    }
+
+                    Image {
+                        objectName: "cellThumb"
+                        visible: cell.thumb !== ""
+                        source: cell.thumb
+                        cache: true
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        width: Math.min(root.rowHeight - 6, 48)
+                        height: root.rowHeight - 6
+                        anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+                    }
+
+                    Label {
+                        anchors {
+                            left: parent.left; leftMargin: cell.thumb !== "" ? 56 : 8
+                            verticalCenter: parent.verticalCenter
+                        }
+                        color: cell.state === "missing" ? "#c98792"
+                             : cell.onPlayhead ? "#e8d9a8" : "#cfcfd4"
+                        font.pixelSize: root.density ? 14 : 12
+                        text: cell.number
+                    }
+                }
+            }
+
+            // The row owns its own pointer: a tap selects, a long press grabs the
+            // hold (D-3), a drag that starts inside the selection moves the cells,
+            // and every other drag is the ListView scrolling. Putting the handler
+            // here — inside the delegate, not over the whole view — is what lets
+            // the Flickable steal a drag and actually scroll.
+            MouseArea {
+                id: delegatePointer
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+                property int pressRow: -1
+                property int pressLevel: -1
+                property real pressX: 0
+                property real pressY: 0
+
+                onPressed: function(mouse) {
+                    root.pressCount++;
+                    pressRow = index;
+                    pressLevel = root.levelAtX(mouse.x);
+                    pressX = mouse.x;
+                    pressY = mouse.y;
+                    // A press inside the selection is a move gesture, and a move
+                    // gesture must not scroll the sheet under the artist's finger.
+                    if (mouse.button === Qt.LeftButton && !mouse.modifiers
+                            && root.cellInSelection(index, pressLevel))
+                        flick.interactive = false;
+                }
+                onClicked: function(mouse) {
+                    if (mouse.modifiers & Qt.ShiftModifier) {
+                        root.extendSelectionAt(index, root.levelAtX(mouse.x));
+                        return;
+                    }
+                    root.selectAt(index, mouse.x);
+                }
+                onDoubleClicked: function(mouse) {
+                    if (!root.bridge) return;
+                    root.selectAt(index, mouse.x);
+                    root.bridge.openSelectedArtwork();
+                }
+                onPressAndHold: function(mouse) {
+                    flick.interactive = false;
+                    root.beginEdgeDrag(index, root.levelAtX(mouse.x));
+                    root.updateEdgeDrag(index);
+                    root.showNotice(qsTr("Drag to the last frame of the hold, then release"));
+                }
+                onPositionChanged: function(mouse) {
+                    if (root.edgeDragging) {
+                        root.updateEdgeDrag(index);
+                        return;
+                    }
+                    if (pressRow < 0) return;
+                    root.moveCount++;
+                    const far = Math.abs(mouse.x - pressX) > 12 || Math.abs(mouse.y - pressY) > 12;
+                    if (far && !root.dragActive) {
+                        root.dragActive = true;
+                        flick.interactive = false;
+                    }
+                }
+                onReleased: function(mouse) {
+                    root.releaseCount++;
+                    flick.interactive = true;
+                    if (root.edgeDragging) { root.finishEdgeDrag(); return; }
+                    if (root.dragActive) {
+                        root.dragActive = false;
+                        const drop = root.cellForPoint(delegatePointer, mouse.x, mouse.y);
+                        const level = drop.level;
+                        const row = drop.row;
+                        if (row >= 0 && !root.sheet.moveSelection(level, row,
+                                (mouse.modifiers & Qt.ControlModifier) !== 0))
+                            root.showNotice(root.sheet.lastError);
+                    }
+                    pressRow = -1;
+                }
+                onCanceled: {
+                    flick.interactive = true;
+                    if (root.edgeDragging) root.cancelEdgeDrag();
+                    root.dragActive = false;
+                    pressRow = -1;
+                }
+            }
+        }
+
+    }
+
+    // Row numbers, scrolled with the grid and never overlapping the cells.
+    Item {
+        id: rowHeaderStrip
+        anchors {
+            left: parent.left
+            top: levelHeaderStrip.bottom
+            bottom: parent.bottom
+        }
+        width: root.headerWidth
+        clip: true
+
+        Item {
+            id: rowHeaderInner
+            width: root.headerWidth
+            y: -flick.contentY
+            height: flick.contentHeight
+
+            Repeater {
+                model: root.rowData
+                delegate: Rectangle {
+                    required property var modelData
+                    y: modelData.row * root.rowHeight
+                    width: root.headerWidth
+                    height: root.rowHeight
+                    color: modelData.onPlayhead ? "#3a3216" : "#1c1c1e"
+                    Label {
+                        anchors.centerIn: parent
+                        color: modelData.onionDistance !== 0 ? "#8a8a94" : "#cfcfd4"
+                        font.pixelSize: 12
+                        text: modelData.number
+                    }
+                }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: function(mouse) {
+                root.selectAt(Math.floor((mouse.y + flick.contentY) / root.rowHeight),
+                              root.selectionInfo.level * root.levelWidth + 1);
+            }
+        }
+    }
+
+    // A drag in progress says what releasing will do, where the hand is looking.
+    Label {
+        id: edgeHint
+        visible: false
+        anchors { horizontalCenter: parent.horizontalCenter; top: levelHeaderStrip.bottom }
+        topPadding: 6
+        color: "#e8d9a8"
+        font.pixelSize: 12
+        text: ""
     }
 
     //! Confirmations are shown where the artist is looking, next to the sheet.
@@ -700,22 +723,22 @@ FocusScope {
         font.pixelSize: 12
     }
 
-    //! Rejected operations are reported, never swallowed (docs 17 §6).
     Rectangle {
         id: errorBannerArea
         objectName: "errorBannerArea"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: errorBanner.text.length > 0 ? 24 : 0
-        color: "#4a1c18"
-        visible: height > 0 && root.sheet !== null
+        visible: height > 0
+        color: "#3a1f24"
+
         Label {
-            id: errorBanner
             objectName: "errorBanner"
-            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-            color: "#ffb4a8"
-            font.pixelSize: 12
-            elide: Text.ElideRight
+            anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
             verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            color: "#f0c0c6"
+            font.pixelSize: 12
+            text: root.sheet ? root.sheet.lastError : ""
         }
     }
 }

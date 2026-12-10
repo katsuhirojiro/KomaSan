@@ -37,6 +37,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -93,6 +94,20 @@ public:
     enum class TransformOp : std::uint8_t { Move = 0, Scale = 1, Rotate = 2 };
 
 private:
+    // --- Animate drawing mode (D-7, D-8 in docs/design/07-decision-register) ---
+    //! Which frame Animate is on. The sheet owns time; the canvas borrows it so a
+    //! stroke can know which cell it is about to fill.
+    Q_PROPERTY(int frame READ frame WRITE setFrame NOTIFY frameChanged)
+    //! Which column a new drawing lands in, and which drawing columns show.
+    Q_PROPERTY(int animateLevel READ animateLevel WRITE setAnimateLevel NOTIFY animateLevelChanged)
+    //! True while the Animate workspace is in drawing mode: the first stroke on an
+    //! empty frame creates the drawing, its page and its exposure as one edit.
+    Q_PROPERTY(bool animateDrawing READ animateDrawing WRITE setAnimateDrawing NOTIFY animateDrawingChanged)
+    //! "frame 12 / 48 · drawing 7 · level 1 · hold 2" — the one line that says
+    //! which of the four identities (frame, exposure, drawing, artwork) is on screen.
+    Q_PROPERTY(QString drawingIdentity READ drawingIdentity NOTIFY frameChanged)
+    Q_PROPERTY(bool creatingDrawing READ creatingDrawing NOTIFY frameChanged)
+
     Q_PROPERTY(int pageCount READ pageCount NOTIFY documentChanged)
     Q_PROPERTY(int pageIndex READ pageIndex NOTIFY documentChanged)
     Q_PROPERTY(QString pageName READ pageName NOTIFY documentChanged)
@@ -380,6 +395,28 @@ public:
     int lastFrameRebuiltTiles() const { return m_lastFrameRebuilt; }
     int lastFrameDrawnTiles() const { return m_lastFrameDrawn; }
 
+public:
+    int frame() const { return m_frame; }
+    void setFrame(int frame);
+    int animateLevel() const { return m_animateLevel; }
+    void setAnimateLevel(int level);
+    bool animateDrawing() const { return m_animateDrawing; }
+    void setAnimateDrawing(bool on);
+    QString drawingIdentity() const;
+    bool creatingDrawing() const { return m_pendingCreate.has_value(); }
+    //! The cell (frame, level) is blank and a stroke would create a drawing.
+    Q_INVOKABLE bool frameHasDrawing() const;
+    //! The number of the drawing the current frame shows, 0 when blank.
+    Q_INVOKABLE int currentDrawingNumber() const;
+    //! D-3: how many frames the drawing on (frame, level) is held for.
+    Q_INVOKABLE int currentHold() const;
+
+signals:
+    void frameChanged();
+    void animateLevelChanged();
+    void animateDrawingChanged();
+
+private:
     // --- C++ access (tests, and the QML item's render pass) --------------
     const koma::doc::Document& document() const { return m_document; }
     //! Non-const access for the sheet controller, which edits the document's own
@@ -452,6 +489,14 @@ private:
     //! Ends the live stroke under the lock and reports what changed, so the caller
     //! can emit the dirty rectangle after unlocking.
     bool endStrokeLocked(doc::Rect* dirty, bool* pushed);
+    //! D-7: make sure the current frame has an artwork page to draw into, creating
+    //! the drawing, its page, its exposure and the single undoable edit that
+    //! describes all three. Called with the lock held, before the stroke begins.
+    bool ensureAnimateTargetLocked();
+    //! Commit the pending creation edit (with the ink now in its page), or leave the
+    //! document exactly as it was when the stroke was cancelled.
+    bool commitPendingCreateLocked();
+    void abandonPendingCreateLocked();
     bool selectAtLocked(float itemX, float itemY, bool* changed);
     bool transformSelected(TransformOp op, float amount);
     void notifyDocumentChanged();
@@ -534,6 +579,23 @@ private:
     float m_dragDx = 0.0f;
     float m_dragDy = 0.0f;
     koma::doc::Rect m_dragBounds{};
+
+    // --- animate drawing mode (D-7) ----------------------------------------
+    int m_frame = 0;
+    int m_animateLevel = 0;
+    bool m_animateDrawing = false;
+    //! The creation edit, built at press and pushed at commit so it can carry the
+    //! stroke's own ink and still be one undo step (decision D-7).
+    std::optional<koma::doc::Edit> m_pendingCreate;
+    //! The pending edit's artwork page, kept so a cancelled stroke can be rolled
+    //! back without guessing.
+    std::uint32_t m_pendingArtworkId = 0;
+    std::uint32_t m_pendingSheetPageId = 0;
+    int m_pendingArtworkIndex = 0;
+    //! True when a press switched the canvas to the frame's artwork page. The
+    //! switch happens under the document lock, so the model refresh and the signals
+    //! are deferred to after the unlock (emitting under the lock lets QML re-enter).
+    bool m_animateTargetSwitched = false;
 
     // --- pointer statistics and latency -----------------------------------
     PointerState m_lastPointer;
