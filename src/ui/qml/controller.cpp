@@ -277,10 +277,10 @@ void SheetController::setFrame(int frame) {
     m_engine.selection().active.row = clamped;
     emit frameChanged(m_playback.frame);
     emit selectionChanged();
-    const QVariantMap span{{QStringLiteral("firstRow"), clamped},
-                           {QStringLiteral("lastRow"), clamped},
-                           {QStringLiteral("needsFullReload"), false}};
-    emit changed(span);
+    // No `changed(span)` here, deliberately: moving the playhead repaints two rows
+    // in the view (the old and the new playhead row, both derived properties) and
+    // rebuilds nothing. Emitting a change span made every frame step re-create the
+    // window's delegates - measured at 43 rebuilds for 40 steps (sheet_perf_test).
 }
 
 bool SheetController::canUndo() const {

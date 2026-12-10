@@ -328,8 +328,8 @@ void testProcessDeathRecovery(const std::string& dir) {
     CHECK(document.validate(nullptr));
     CHECK(document.pageCount() == 2);
     auto* sheetPage = document.pageAt(0);
-    CHECK(sheetPage != nullptr && sheetPage->scene != nullptr);
-    if (sheetPage != nullptr && sheetPage->scene != nullptr) {
+    CHECK(sheetPage != nullptr && sheetPage->scene.has_value());
+    if (sheetPage != nullptr && sheetPage->scene.has_value()) {
         const auto& sheet = sheetPage->scene->levels.front().sheet;
         CHECK(sheet.size() == 6);
         // The drawing, the hold, and the blank frame between them survived as the

@@ -474,7 +474,7 @@ void AnimateDrawTest::firstStrokeSurvivesAProcessDeath() {
     // the link, the page and the pixels all came back, not just the frame number.
     const koma::doc::Page* sheetPage = second.canvas.animateSheetPage();
     QVERIFY(sheetPage != nullptr);
-    QVERIFY(sheetPage->scene != nullptr);
+    QVERIFY(sheetPage->scene.has_value());
     const auto& sheet = sheetPage->scene->levels.front().sheet;
     QVERIFY(sheet.size() > 3);
     const auto drawing = sheet[3].drawingId();

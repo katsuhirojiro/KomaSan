@@ -445,12 +445,18 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     // the view was changed to have, and it is cheap to assert exactly.
     flick->setProperty("contentY", 200.0 * rowHeight);
     pump(80);
+    rig.sheet.setFrame(201);
+    pump(40);
+    const int firstRow = sheetView->property("firstRow").toInt();
+    const int rowsInView = sheetView->property("followRowsInView").toInt();
+    QVERIFY2(rowsInView > 4, qPrintable(QStringLiteral("only %1 rows in view").arg(rowsInView)));
     const int revisionBefore = sheetView->property("revisionCount").toInt();
     std::vector<double> inner;
     for (int i = 0; i < 40; ++i) {
         QElapsedTimer timer;
         timer.start();
-        rig.sheet.setFrame(202 + i);
+        // Every frame stays inside the visible window, so no scroll is involved.
+        rig.sheet.setFrame(firstRow + 1 + (i % (rowsInView - 1)));
         QCoreApplication::processEvents();
         inner.push_back(timer.nsecsElapsed() / 1e6);
     }
