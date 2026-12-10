@@ -672,22 +672,15 @@ bool SheetController::insertInsteadOfExtend(int level, int row, int frames) {
 
 bool SheetController::addLevel(const QString& name) {
     const QString trimmed = name.trimmed();
+    // Through ops::insertLevel, not scene.addLevel: the operation is what records the
+    // undo primitive, so the engine's own stack and the document history both see a
+    // single step. A level added behind the transaction's back would be un-undoable.
     return commitEdit(QStringLiteral("Add Column"), [&](Scene& scene, hist::Txn& txn) {
-        (void)txn;
         Level level;
-        level.id = scene.allocateLevelId();
         level.name = trimmed.isEmpty()
                          ? QStringLiteral("Level %1").arg(scene.levelCount() + 1).toStdString()
                          : trimmed.toStdString();
-        const int index = scene.addLevel(std::move(level));
-        ChangeSet changes;
-        changes.addLevels();
-        const int rows = scene.rowCount();
-        if (rows > 0) {
-            changes.addCells(static_cast<std::uint16_t>(index), 0,
-                             static_cast<std::uint32_t>(rows - 1));
-        }
-        return changes;
+        return koma::anim::insertLevel(scene, txn, scene.levelCount(), std::move(level));
     });
 }
 
@@ -713,11 +706,7 @@ bool SheetController::removeLevel(int index) {
         return false;
     }
     return commitEdit(QStringLiteral("Remove Column"), [&](Scene& scene, hist::Txn& txn) {
-        (void)txn;
-        scene.removeLevel(index);
-        ChangeSet changes;
-        changes.addLevels();
-        return changes;
+        return koma::anim::removeLevel(scene, txn, index);
     });
 }
 
