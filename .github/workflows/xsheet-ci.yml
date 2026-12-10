@@ -446,7 +446,9 @@ jobs:
         run: |
           set -eu
           python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
-          AV=$(aqt list-qt android || true)
+          # aqt's first argument is the *host*, the second the target: android is a
+          # target, so the listing is `aqt list-qt linux android`.
+          AV=$(aqt list-qt linux android || true)
           V=$(echo "$AV" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           [ -n "$V" ] || { echo "::error::aqt lists no Qt for Android versions"; exit 1; }
           : installing Qt $V for Android
@@ -455,7 +457,7 @@ jobs:
           AVH=$(aqt list-qt linux desktop || true)
           VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' |                grep -F "${V%.*}" | sort -V | tail -1)
           [ -n "$VH" ] || VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-          if ! OUT=$(aqt install-qt android "$V" "$QT_ANDROID_ABI" -O "$HOME/Qt" 2>&1); then
+          if ! OUT=$(aqt install-qt linux android "$V" "$QT_ANDROID_ABI" -O "$HOME/Qt" 2>&1); then
             echo "$OUT" | tail -12 | sed 's/^/::error::aqt android: /'
             exit 1
           fi
