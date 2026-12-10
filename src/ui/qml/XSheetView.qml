@@ -58,6 +58,10 @@ Rectangle {
     property int followTargetRow: -1
 
     // --- pointer accounting (view_test reads these to explain a failed drag) --
+    //! What the last press reported. Shift-extend is decided at press time, so when
+    //! it does not extend, this is the number that says whether the modifier ever
+    //! arrived.
+    property int lastPressModifiers: 0
     property int pressCount: 0
     property int moveCount: 0
     property int releaseCount: 0
@@ -526,6 +530,7 @@ Rectangle {
 
             onPressed: function(mouse) {
                 root.pressCount++;
+                root.lastPressModifiers = mouse.modifiers;
                 pressRow = rowAt(mouse.y);
                 pressLevel = levelAt(mouse.x);
                 pressX = mouse.x;

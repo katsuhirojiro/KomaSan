@@ -100,7 +100,17 @@ void ViewTest::clickSelectsCell() {
 
     // Shift-click extends the range instead of moving the anchor.
     QTest::mouseClick(&view, Qt::LeftButton, Qt::ShiftModifier, cellCentre(9, 2));
-    QTRY_COMPARE_WITH_TIMEOUT(controller.selection().value(QStringLiteral("height")).toInt(), 5, 2000);
+    QTRY_VERIFY2_WITH_TIMEOUT(
+        controller.selection().value(QStringLiteral("height")).toInt() == 5,
+        qPrintable(QStringLiteral("shift-click did not extend: height=%1 width=%2 row=%3 "
+                                  "level=%4 shiftBit=%5 pressModifiers=%6")
+                       .arg(controller.selection().value(QStringLiteral("height")).toInt())
+                       .arg(controller.selection().value(QStringLiteral("width")).toInt())
+                       .arg(controller.selection().value(QStringLiteral("row")).toInt())
+                       .arg(controller.selection().value(QStringLiteral("level")).toInt())
+                       .arg(int(Qt::ShiftModifier))
+                       .arg(view.rootObject()->property("lastPressModifiers").toInt())),
+        2000);
     QCOMPARE(controller.selection().value(QStringLiteral("width")).toInt(), 2);
 }
 
