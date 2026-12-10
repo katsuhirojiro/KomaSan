@@ -75,12 +75,15 @@ a row tint that the canvas never composites. Playback is finished in the bridge
 * The sheet's per-step repaint: one `Canvas` with `Canvas.Immediate` repainting the whole
   viewport, measured at 12–22 ms of a 16.7 ms budget (docs 23 §D.4). §F.6 is the plan; it is
   not a claim.
-* No Android target exists (`qt_add_executable`, no QML module, no package) — docs 23 §D.6
-  item 1. A design phase cannot fix that, and this one does not pretend to.
-* Input is unqualified on hardware; tilt and rotation are captured and unused by brushes.
-* The sheet body cannot be scrolled by dragging at all (`interactive: !pointer.pressed` with a
-  `MouseArea` that has `preventStealing: true`), and horizontal flick is disabled
-  (`Flickable.VerticalFlick`). The sheet moves today only because the playhead follows.
+* Android: a package skeleton and a CI job now exist and the job proves a real Gradle
+  build (see `docs/architecture/24-android-build.md` for the run and its numbers). That is
+  a *build* claim. Nothing here is a device, stylus or performance claim: input and frame
+  timing on hardware remain unqualified.
+* Tilt now has behaviour (brush parameter `tiltWidth`, constant-area chisel footprint) and
+  is covered by rendered-output tests; **rotation** is still captured and unused.
+* The sheet body now scrolls in both axes with cell interaction kept (drag on a cell moves
+  an exposure, drag on the gutter scrolls; the view owns the pointer surface), and a frame
+  step no longer rebuilds the window.
 
 ## 6. Scope compliance (§13)
 

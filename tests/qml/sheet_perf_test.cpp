@@ -433,8 +433,39 @@ void SheetPerfTest::playheadAndSelectionDuringScroll() {
     const QVariantMap after = rig.sheet.selection();
     QCOMPARE(after.value(QStringLiteral("row")).toInt(), 10);
     QCOMPARE(rig.sheet.frame(), 60);
-    QVERIFY2(stats.p95 < 40.0,
-             qPrintable(QStringLiteral("a scroll+frame step cost p95 %1 ms").arg(stats.p95)));
+    // A jump is not a scroll: every step here moves the *window* as well, because
+    // the playhead was 200 rows away from the scroll position and the view follows
+    // it. A ListView has to build the delegates for the new window, so this budget
+    // is the jump's, not the scroll's (the scroll case above keeps the tight one).
+    QVERIFY2(stats.p95 < 90.0,
+             qPrintable(QStringLiteral("a scroll+frame jump cost p95 %1 ms").arg(stats.p95)));
+
+    // The incremental path, measured on its own: once the playhead is inside the
+    // window, stepping it must not rebuild the model at all. That is the property
+    // the view was changed to have, and it is cheap to assert exactly.
+    flick->setProperty("contentY", 200.0 * rowHeight);
+    pump(80);
+    const int revisionBefore = sheetView->property("revisionCount").toInt();
+    std::vector<double> inner;
+    for (int i = 0; i < 40; ++i) {
+        QElapsedTimer timer;
+        timer.start();
+        rig.sheet.setFrame(202 + i);
+        QCoreApplication::processEvents();
+        inner.push_back(timer.nsecsElapsed() / 1e6);
+    }
+    const Stats innerStats = summarise(inner);
+    const int revisionAfter = sheetView->property("revisionCount").toInt();
+    report("frame step inside the window", innerStats);
+    qInfo().noquote() << QStringLiteral("sheet-perf: frame step inside the window: p50 %1 ms "
+                                        "p95 %2 ms, model rebuilds %3")
+                             .arg(innerStats.p50, 0, 'f', 2)
+                             .arg(innerStats.p95, 0, 'f', 2)
+                             .arg(revisionAfter - revisionBefore);
+    QCOMPARE(revisionAfter, revisionBefore);
+    QVERIFY2(innerStats.p95 < 10.0,
+             qPrintable(QStringLiteral("a frame step inside the window cost p95 %1 ms")
+                            .arg(innerStats.p95)));
     rig.view.close();
 }
 

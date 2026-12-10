@@ -59,9 +59,16 @@ the overflow), radial menus (B.3).
 
 * **Pressure** drives width and/or density per the brush's dynamics; this already exists in
   `BrushStudio` and the paint pipeline.
-* **Tilt** is captured (`lastTiltX/Y`) and **is not used by any brush**. The design does not
-  promise tilt behaviour, because none is implemented; when one is, it must be a brush
-  parameter with a name in the brush sheet, not a hidden default.
+* **Tilt** is a brush parameter, `tiltWidth`, and it changes the *shape* of the mark and
+  not its weight: the dab becomes an ellipse laid along `atan2(tiltY, tiltX)` with
+  `stretch = 1 + tiltWidth·2·clamp(degrees/60, 0, 1)`, and coverage is measured in the
+  dab's own space at constant area, so leaning the pen over narrows the mark across the
+  lean and lengthens it along it. Sketching pencil (0.90), shading (0.75), marker (0.60)
+  and pencil (0.30) declare it; ink, technical pen, vector pen and eraser are round nibs
+  with `tiltWidth = 0` and render **byte-identically** with or without tilt (the round
+  path is taken whenever `stretch ≤ 1.0001`). Devices that report no tilt are unaffected.
+  `paint_test` renders the same path upright, leaned along and leaned across and asserts
+  the band heights, the differing images, and the exact identity of the round-nib tools.
 * **Rotation (barrel orientation)** is captured and unused, same rule.
 * **Hover** is used only for palm rejection. No hover preview in this phase.
 * **Eraser end** erases regardless of the selected tool, with the eraser tool's size and

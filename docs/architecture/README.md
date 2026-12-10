@@ -32,6 +32,9 @@ be measured.
 | 19 | Canvas foundation: tiles, camera, cache, compositor, layers, undo, Qt item, measurements | [`19-canvas-foundation.md`](./19-canvas-foundation.md) |
 | 20 | Stylus input, tools, vector editing and the measured canvas | [`20-input-tools-vector.md`](./20-input-tools-vector.md) |
 | 21 | Shared document and workspace integration: one document, one history, three workspaces | [`21-shared-document-integration.md`](./21-shared-document-integration.md) |
+| 22 | Drawing workflow: first stroke, identity, exposure | [`22-drawing-workflow.md`](./22-drawing-workflow.md) |
+| 23 | Workflow closure and audit: what was wrong, what is now measured | [`23-workflow-closure-and-audit.md`](./23-workflow-closure-and-audit.md) |
+| 24 | Android: the same C++/QML application builds and packages in CI; what that does and does not prove | [`24-android-build.md`](./24-android-build.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in
