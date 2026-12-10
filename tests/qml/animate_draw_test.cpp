@@ -136,9 +136,11 @@ void AnimateDrawTest::firstStrokeCreatesOneDrawing() {
     QVERIFY(rig.open());
     QVERIFY(rig.enterAnimate());
 
-    rig.canvas.setFrame(3);
+    // The X-sheet owns time: moving its playhead is what the canvas follows.
+    rig.sheet.setFrame(3);
     rig.canvas.setAnimateLevel(0);
-    pump(40);
+    pump(60);
+    QCOMPARE(rig.canvas.frame(), 3);
     QVERIFY2(!rig.canvas.frameHasDrawing(), "frame 4 must start blank");
 
     const int pagesBefore = rig.canvas.pageCount();
@@ -182,8 +184,9 @@ void AnimateDrawTest::secondStrokeStaysInTheSameDrawing() {
     Rig rig;
     QVERIFY(rig.open());
     QVERIFY(rig.enterAnimate());
-    rig.canvas.setFrame(2);
-    pump(30);
+    rig.sheet.setFrame(2);
+    pump(60);
+    QCOMPARE(rig.canvas.frame(), 2);
     rig.stroke(200, 200, 640, 420);
     QVERIFY(rig.canvas.frameHasDrawing());
     const int number = rig.canvas.currentDrawingNumber();
@@ -205,8 +208,9 @@ void AnimateDrawTest::undoRemovesTheDrawingAndItsPage() {
     QVERIFY(rig.enterAnimate());
     const int pagesBefore = rig.canvas.pageCount();
     const std::uint32_t sheetPageId = static_cast<std::uint32_t>(rig.canvas.pageId());
-    rig.canvas.setFrame(1);
-    pump(30);
+    rig.sheet.setFrame(1);
+    pump(60);
+    QCOMPARE(rig.canvas.frame(), 1);
     rig.stroke();
     QVERIFY(rig.canvas.frameHasDrawing());
     QVERIFY(rig.canvas.pageCount() == pagesBefore + 1);
@@ -245,8 +249,8 @@ void AnimateDrawTest::cancelledFirstStrokeLeavesNothing() {
     Rig rig;
     QVERIFY(rig.open());
     QVERIFY(rig.enterAnimate());
-    rig.canvas.setFrame(1);
-    pump(30);
+    rig.sheet.setFrame(1);
+    pump(60);
     const int pagesBefore = rig.canvas.pageCount();
     const std::size_t undoBefore = rig.canvas.history().undoDepth();
 
@@ -351,11 +355,23 @@ void AnimateDrawTest::playbackAdvancesAndStops() {
     pump(40);
 
     QVERIFY2(rig.sheet.fps() >= 1, "the bar needs a frame rate to report");
+    QVERIFY2(rig.sheet.rowCount() >= 4,
+             qPrintable(QStringLiteral("rows=%1").arg(rig.sheet.rowCount())));
+    QVERIFY(rig.sheet.stepFrame(1));
+    QVERIFY2(rig.sheet.frame() == 1,
+             qPrintable(QStringLiteral("frame=%1").arg(rig.sheet.frame())));
+    rig.sheet.setFrame(0);
+    pump(20);
     QVERIFY(clickButton(rig.view, QStringLiteral("animatePlayButton")));
     QVERIFY2(rig.sheet.playing(), "the Play button must start playback");
     pump(400);
     const int advanced = rig.sheet.frame();
-    QVERIFY2(advanced > 0, qPrintable(QStringLiteral("frame stayed %1").arg(advanced)));
+    QVERIFY2(advanced > 0,
+             qPrintable(QStringLiteral("frame stayed %1 (rows=%2 fps=%3 playing=%4)")
+                            .arg(advanced)
+                            .arg(rig.sheet.rowCount())
+                            .arg(rig.sheet.fps())
+                            .arg(int(rig.sheet.playing()))));
     QVERIFY(rig.sheet.playing());
 
     // Pause: the playhead stays where it was.
