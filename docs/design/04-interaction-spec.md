@@ -161,8 +161,10 @@ Concretely:
   zone.
 * Not mirrored: the top bar (workspace switch, undo/redo/overflow), the animation bar's
   order (prev, play, next), the sheet's row/column headers, the gesture vocabulary.
-* The brush sheet and drawers open from the **trailing** edge in both settings, i.e. from
-  the side the tool rail is not on, so the drawing hand never covers the panel it is using.
+* A **drawer** opens from the trailing edge in both settings, i.e. from the side the tool
+  rail is not on, so the drawing hand never covers the panel it is using.
+* The **brush sheet** rises from the bottom edge, which is hand-neutral, and its Done button
+  sits on the side of the tool rail so whichever thumb is free can reach it.
 * Acceptance: at both settings, every persistent control is reachable by the thumb of the
   drawing hand without crossing the canvas, and the hand zone contains no target.
 

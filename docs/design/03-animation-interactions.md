@@ -119,7 +119,7 @@ duplicate.
 | **Intent** | check drawing against drawing while drawing — the traditional flip, without playback |
 | **From** | `(13, ref->8, 8, page#32)` |
 | **To** | `(15, ref->9, 9, page#33)` — the next *drawing*, skipping holds and blanks on the way |
-| **Input** | `◀ drawing 8` / `drawing 9 ▶` (two 56 px targets beside the onion control); swiping left/right **on the animation bar** (not on the canvas) does the same |
+| **Input** | `◀ drawing 8` / `drawing 9 ▶` — two 56 px targets beside the onion control. **No swipe**: the scrub ribbon occupies the same 96 px strip, and two horizontal gestures one above the other is how a frame step becomes an accidental drawing step |
 | **Document** | **nothing** (I1) |
 | **Feedback** | the bar's frame number jumps to the drawing's first frame; the ribbon's playhead jumps accordingly; the notice line names both: `Drawing 9 · frame 15` |
 | **Forbidden** | stepping by drawing while the *selected column* changes; landing on a held frame's second row and calling it a new drawing; disabling the control at the sheet's end (it wraps to the start of the range, or is disabled **consistently** — decision D-2) |
