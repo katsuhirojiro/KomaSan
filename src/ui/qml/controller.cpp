@@ -670,6 +670,57 @@ bool SheetController::insertInsteadOfExtend(int level, int row, int frames) {
     return insertFrames(level, afterHold, frames);
 }
 
+bool SheetController::addLevel(const QString& name) {
+    const QString trimmed = name.trimmed();
+    return commitEdit(QStringLiteral("Add Column"), [&](Scene& scene, hist::Txn& txn) {
+        (void)txn;
+        Level level;
+        level.id = scene.allocateLevelId();
+        level.name = trimmed.isEmpty()
+                         ? QStringLiteral("Level %1").arg(scene.levelCount() + 1).toStdString()
+                         : trimmed.toStdString();
+        const int index = scene.addLevel(std::move(level));
+        ChangeSet changes;
+        changes.addLevels();
+        const int rows = scene.rowCount();
+        if (rows > 0) {
+            changes.addCells(static_cast<std::uint16_t>(index), 0,
+                             static_cast<std::uint32_t>(rows - 1));
+        }
+        return changes;
+    });
+}
+
+bool SheetController::removeLevel(int index) {
+    const int count = levelCount();
+    if (index < 0 || index >= count) {
+        reportError(QStringLiteral("removeLevel: there is no column %1").arg(index + 1));
+        return false;
+    }
+    if (count <= 1) {
+        reportError(QStringLiteral("removeLevel: a sheet keeps at least one column"));
+        return false;
+    }
+    const Level* level = m_engine.scene().levelAt(index);
+    if (level == nullptr) {
+        reportError(QStringLiteral("removeLevel: there is no column %1").arg(index + 1));
+        return false;
+    }
+    if (level->lastDrawnRow() >= 0) {
+        reportError(
+            QStringLiteral("removeLevel: column %1 still holds drawings; clear it first")
+                .arg(index + 1));
+        return false;
+    }
+    return commitEdit(QStringLiteral("Remove Column"), [&](Scene& scene, hist::Txn& txn) {
+        (void)txn;
+        scene.removeLevel(index);
+        ChangeSet changes;
+        changes.addLevels();
+        return changes;
+    });
+}
+
 bool SheetController::insertFrames(int level, int row, int count) {
     if (count <= 0) {
         reportError(QStringLiteral("insertFrames: count must be positive"));

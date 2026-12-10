@@ -336,9 +336,22 @@ Rectangle {
         height: 44
         color: "#1c1c1e"
 
-        Row {
-            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-            spacing: 6
+        // The left-hand tools live in a horizontally flickable strip: on a phone in
+        // portrait the row is wider than the window, and a clipped button is a button
+        // that cannot be pressed (docs/design/00 §A.3).
+        Flickable {
+            id: toolsScroll
+            anchors { left: parent.left; right: toolsRight.left; top: parent.top; bottom: parent.bottom }
+            contentWidth: Math.max(width, toolsLeft.implicitWidth + 16)
+            contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            Row {
+                id: toolsLeft
+                anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                spacing: 6
 
             Button {
                 objectName: "sheetUndoButton"
@@ -374,9 +387,27 @@ Rectangle {
                 text: qsTr("Erase")
                 onClicked: root.sheet.eraseSelection()
             }
+            // Column management: the sheet has always had one column per level in
+            // the model and no way to add one from the interface (docs 23 Part B).
+            Button {
+                objectName: "addColumnButton"
+                text: qsTr("+ Column")
+                height: 44
+                width: Math.max(96, implicitWidth)
+                onClicked: root.sheet.addLevel("")
+            }
+            Button {
+                objectName: "removeColumnButton"
+                text: qsTr("\u2212 Column")
+                height: 44
+                width: Math.max(96, implicitWidth)
+                onClicked: root.sheet.removeLevel(root.selectionInfo.level)
+            }
+            }
         }
 
         Row {
+            id: toolsRight
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
             spacing: 8
             Label {

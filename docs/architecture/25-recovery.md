@@ -51,12 +51,16 @@ body = u64 sequence | i64 takenAtMs | u32 pathLength | path | .koma bytes
 
 ## 25.4 Tests
 
-`tests/unit/recovery_test.cpp` (Qt-free, 128 checks, run under ASan/UBSan locally with
+`tests/unit/recovery_test.cpp` (Qt-free, 170 checks, run under ASan/UBSan locally with
 zero reports): round trip by **byte identity** (`encodeDocument` of the restored document
 equals the original), truncation refused, payload corruption refused, wrong magic
 refused, discard, throttle behaviour, the invalid-document guard, an empty target, the
 start-up scan ignoring `.tmp` leftovers, the full process-death round trip (ink, links,
-hold identity, then save and reload the recovered document), and the capture cost.
+hold identity, then save and reload the recovered document), the capture cost, a page
+duplicate and an exposure edit surviving death, a save that fails leaving the snapshot
+untouched, recovery attempted twice (the file is not consumed, which is what makes a crash
+during recovery survivable), and an older snapshot in the same directory still restoring
+while the newer is offered first.
 
 `tests/qml/animate_draw_test.cpp` kills the *application*: the first stroke creates a
 drawing through the D-7 transaction, the snapshot is taken, every object holding the

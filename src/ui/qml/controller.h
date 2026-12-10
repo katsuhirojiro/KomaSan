@@ -64,6 +64,16 @@ public:
     std::uint32_t boundPageId() const { return m_pageId; }
 
     Q_INVOKABLE bool newDocument(int levels, int drawingsPerLevel, int hold);
+
+    //! Append a column (level) to the sheet. `name` may be empty, in which case the
+    //! column is called "Level N". One undo step: the history records the sheet's
+    //! shape, so undo restores the column count and the names together.
+    Q_INVOKABLE bool addLevel(const QString& name = QString());
+
+    //! Remove column `index`. Refused while the column still holds drawings (the
+    //! artist clears it first, so no artwork link disappears behind their back) and
+    //! when it is the last column: a sheet always has at least one.
+    Q_INVOKABLE bool removeLevel(int index);
     Q_INVOKABLE bool saveSheet(const QString& path);
     Q_INVOKABLE bool loadSheet(const QString& path);
 

@@ -338,3 +338,26 @@ tags, OpenToonz parity (gate G6 has not started).
 
 **Blocked:** Android qualification (toolchain and hardware absent); `.koma`
 container (gate G5 not started); device-level performance budgets (doc 14 §9).
+
+## 11. Column management (added after the audit)
+
+The model has always had one column per level, with `Scene::addLevel`/`Scene::removeLevel`,
+`Level::name`, `Level::visible` and `Level::locked` — and no interface reached any of it, so
+a sheet's column count was whatever the document was created with (docs 23, Part B).
+
+What was added: `SheetController::addLevel(name)` and `removeLevel(index)`, both through
+`commitEdit`, so each is **one** history entry — `addLevel` records the new column with its
+name, `removeLevel` records the removal, and undo restores the column and the name together.
+`removeLevel` refuses, with a message that names the column, while that column still exposes
+drawings, and refuses to remove the last column: a sheet always has at least one.
+
+Both are reachable from the sheet toolbar (`addColumnButton`, `removeColumnButton`). Adding
+two more buttons to a 44 dp strip risked pushing controls off the window in portrait, so the
+left-hand tools now live in a horizontally flickable strip
+(`Flickable { id: toolsScroll … }`) that scrolls instead of clipping: a clipped button cannot
+be pressed. The right-hand group (frame counter, step, density) stays pinned.
+
+Verified by `view_test::columnManagementIsReachableAndUndoable`, which presses both buttons
+through the real QML, asserts the target is at least 44×44 and inside the window, asserts the
+single undo step, and asserts that removing a column that holds drawings is refused with a
+reason. Still missing from the interface: rename, kind, visibility and lock.

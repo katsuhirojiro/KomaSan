@@ -205,10 +205,161 @@ sequence of §F.8.
 
 ## 12. Closing statement
 
-This phase produced an audit of the tree as it is, a principles-only reading of two reference
-products, nine generated wireframes covering all four required screens in both handednesses,
-eleven interaction flows with the four animation identities kept apart, a gesture and input
-specification with decided conflicts, a component architecture that reuses the engine, a
-ten-step sequence, twelve acceptance criteria — and eight decisions left explicitly open.
+The design phase above produced the audit, the wireframes, the interaction flows, the
+gesture specification, the component architecture and the acceptance criteria. The build
+that followed it, and where the product actually stands now, is Part II.
 
-Nothing was built, because the next instruction is to review the design first.
+---
+
+# Part II — where the product actually stands
+
+Part I is the design report that preceded the build. This part is measured on the tree:
+every row names the run, test or file that produced it. Nothing here is an intention.
+
+## II.1 The starting point, recorded
+
+| | |
+| --- | --- |
+| Branch | `arena/ecc71acc-komasan`, forked from `91983c5` of `main` |
+| Method | fetch, reconcile the earlier audit (`docs/architecture/23`, Part B) against the source, then re-run every suite before changing anything |
+| Latest full CI run quoted below | `48657543503` — `build-test` green, `android-build` green |
+| Suites | 17 binaries, all green: `xsheet_engine_test`, `paint_test`, `canvas_test`, `integration_test`, `workflow_test`, `recovery_test`, `tools_render_test`, `controller_test`, `view_test`, `canvas_ui_test`, `canvas_input_test`, `vector_ui_test`, `canvas_perf_test`, `workflow_ui_test`, `animate_draw_test`, `sheet_perf_test`, `workspace_test` |
+
+The reconciliation found the audit's Part B almost closed: the three workspaces already
+shared one document, storyboard pages and their manager existed, the vector pen produced
+editable vector artwork, and the animation first-stroke transaction was atomic. It found
+one real hole — the X-sheet model has always had one column per level with
+`Scene::addLevel`/`removeLevel`, and no interface reached them. That is closed in this
+phase (§II.2, row 7).
+
+## II.2 Completion matrix
+
+Five buckets, no overlap. "Verified" means an automated test in this repository fails if
+the claim stops being true; a green CI run is named only where the claim is about CI.
+
+### Complete and verified (host, automated)
+
+| # | Capability | Evidence |
+| --- | --- | --- |
+| 1 | One document behind Illustration, Storyboard and Animation | `integration_test` gate G1; `workspace_test::workspacesShareOneDocument` |
+| 2 | Illustration: draw, layers (add/order/visibility/lock), undo/redo, zoom/rotate, independent pages, save/reopen from the UI | `canvas_ui_test` (17 slots, `dragDrawsIntoTheDocument` … `saveAndReopenFromTheUi`) |
+| 3 | Vector: the pen creates *vector* artwork; stroke edit (move/scale/rotate) is undoable; the vector eraser removes one stroke; the brush refuses a vector layer with an explanation; vector artwork survives save and reopen | `vector_ui_test` (6 slots) |
+| 4 | Storyboard: import an image as a repeating template across N pages, pages stay independent, add/duplicate/delete/reorder from the manager, artwork survives a page switch | `workspace_test::storyboardTemplateImportAndPageManager`, `pageSwitchKeepsArtwork`; workflow gate G2 |
+| 5 | Animation drawing mode: first stroke on an empty frame creates drawing + page + exposure as one undo step; a cancelled stroke creates nothing; extending onto an occupied frame is refused; insert-instead-of-extend is a separate edit; holds keep drawing identity | `animate_draw_test` (11 slots) |
+| 6 | X-sheet editing: cell write/erase, drag move, insert vs overwrite, clipboard, undo/redo, playback, selection clamping after structural edits | `xsheet_engine_test`, `controller_test` (12 slots), `view_test` (8 slots before this phase) |
+| 7 | **Column management** (added this phase): `SheetController::addLevel`/`removeLevel`, one undo step for each, removal refused while a column holds drawings and for the last column, both reachable from the sheet toolbar | `view_test::columnManagementIsReachableAndUndoable` |
+| 8 | Virtualised sheet, incremental selection and playhead, no full-viewport rebuild, delegate reuse, blank cells allocate nothing | `sheet_perf_test` (numbers in §II.3) |
+| 9 | Recovery: snapshot/restore by byte identity, truncation/corruption/bad magic refused, invalid document never overwrites good work, start-up scan ignores `.tmp` leftovers, page and exposure edits survive death, failed save keeps the snapshot, recovery is repeatable, an older snapshot is still usable, discard | `recovery_test` (170 checks) + `animate_draw_test::firstStrokeSurvivesAProcessDeath` |
+| 10 | Stylus and touch: pressure/tilt/rotation/identity, a finger is a finger, palm and emulated mouse refused while the stylus is near, eraser end erases with any tool, latency and processing recorded separately | `canvas_input_test` (7 slots) |
+| 11 | Android package: arm64-v8a debug APK, 19 790 224 bytes, 66 native libraries, uploaded as artifact `koma-san-qualification-apk` | run `48657543503`, `android-build` |
+
+### Implemented, incompletely verified
+
+| Capability | What is verified | What is not |
+| --- | --- | --- |
+| Touch targets ≥ 44 dp across all three workspaces and both presentations | asserted for the sheet toolbar buttons this phase touches (`view_test::columnManagementIsReachableAndUndoable`) and for the controls individual suites press | no test walks *every* visible control in every state; the 24-state audit in §II.5 was not executed |
+| Handedness (right/left) | `animate_draw_test::handednessSwapsTheInspectorSide` | Illustration and Storyboard handedness are implemented (`root.leftHanded` + `LayoutMirroring`) but only the animation workspace is asserted |
+| Compact vs expanded sheet presentation | the density toggle exists and the suites render both | no assertion that both presentations keep every control reachable |
+| Landscape vs portrait | every host suite resizes the window; the sheet is measured at two viewport sizes | no device, and no per-orientation layout assertion |
+| Save/reopen inside the Android app | the document round trip is verified on the host | the Android file dialog and app-private paths are untested until the device run |
+
+### Partial
+
+| Item | State | Why it is not complete |
+| --- | --- | --- |
+| Column *rename*, kind, visibility, lock from the interface | model supports all four (`Level::name/kind/visible/locked`), UI exposes add and remove | no control, and therefore no test, for the other four |
+| Storyboard template visibility and lock | the template layer is created locked and is part of the page (`document.cpp`), and importing a template is tested | there is no UI toggle to unlock or hide it temporarily |
+
+### Not implemented
+
+Nothing on the brief's list is missing from the model. The two interface affordances in
+*Partial* are the only places where a capability exists without a control. Everything else
+that is not in *Complete* is either awaiting a device (§ below) or awaiting the verification
+described in the previous table.
+
+### Hardware-blocked
+
+Physical stylus latency and pressure feel, palm rejection in practice, behaviour at 2 000
+rows on 6 GB of RAM, install and first launch of the qualification APK, thermal and battery
+endurance. The protocol with its 35 numbered observations is
+`docs/architecture/26-device-qualification.md`; its status is **pending**, and no device
+result is claimed anywhere in this repository.
+
+## II.3 Interaction budgets, measured
+
+Run `48657543503`, host, offscreen, software rasteriser, 1 200 rows × 3 columns unless
+stated. These are the numbers the annotations of that run carry; the sheet test asserts
+them, so a regression fails the build.
+
+| Path | p50 | p95 | max | Note |
+| --- | --- | --- | --- | --- |
+| Playhead + scroll step, per step (worst of three runs) | 8.55 | 12.44 ms | — | the gate is p95 < 16.7 ms (one 60 Hz frame) |
+| Playhead + scroll step, best of three runs | — | 2.44 ms | — | runner variance is roughly 2×; the gate is on the worst run |
+| Playhead step alone (frame change) | 0.22 ms | — | — | model work for a frame step |
+| Scroll + layout alone (same step) | 0.98 ms | 5.14 ms | — | 57 new renders, 0 model rebuilds |
+| Frame step inside the visible window | 0.06 ms | 0.66 ms | — | asserted: `revisionCount` unchanged, so no rebuild |
+| Jump back to the playhead from 900 rows away | 5.03 | 9.19 ms | 9.64 ms | a jump, not a scroll; separate budget (p95 < 60) |
+| Vertical scroll, 1 200 rows | 2.59 | 6.61 ms | 14.26 ms | 0 of 197 steps over 16.7 ms; 3 588 cells, 0 previews visible |
+| Vertical scroll, 2 000 rows | 2.63 | 7.27 ms | 16.00 ms | at most 18 cell items created per 6-row step |
+| Horizontal scroll, 8 columns | 6.72 ms | 9.15 ms | 9.15 ms | 0 of 696 steps over budget |
+
+What these numbers are not: a frame rate. They are the cost of the model, layout and
+delegate work the artist's step triggers, on a shared CI runner with a software rasteriser.
+The paint cost of the real GPU on the target tablet is a device measurement (§II.6), and
+the device protocol asks for it.
+
+## II.4 Five end-to-end scenarios
+
+Each is a path a person takes, not a unit: it starts at the application window and ends
+with pixels or a file.
+
+| # | Scenario | Where it is executed |
+| --- | --- | --- |
+| 1 | Illustration → X-sheet: draw on a page, hand the drawing to an exposure, open the artwork from that cell, edit it, come back | `workflow_ui_test` gate G1; `workflow_test::openArtworkFromExposure`, `assignDrawingThroughTheSheet`, `fullWorkflow` |
+| 2 | Storyboard: import one image as a template across N pages, add and reorder pages, draw on each page, return to an earlier page with its artwork intact | `workflow_ui_test` gate G2; `workspace_test::storyboardTemplateImportAndPageManager`, `pageSwitchKeepsArtwork` |
+| 3 | Animation: on an empty frame, draw the first stroke (one undo step), extend it into a hold, refuse an extension onto an occupied frame, undo back to blank | `animate_draw_test::firstStrokeCreatesOneDrawing`, `undoRemovesTheDrawingAndItsPage`, `extendingOntoAnOccupiedFrameIsRefused`, `insertingInsteadOfExtendingIsASeparateEdit` |
+| 4 | Death and recovery: draw, let the snapshot be taken, destroy everything, reopen, recover, save | `animate_draw_test::firstStrokeSurvivesAProcessDeath`; `recovery_test::testProcessDeathRecovery`, `testPageAndExposureEditsSurviveDeath` |
+| 5 | Vector: add a vector layer, draw with the pen, edit the stroke, erase a stroke, save, reopen | `vector_ui_test` (whole suite, gate order) |
+
+## II.5 Mobile-layout audit — what was and was not done
+
+The brief asks for 3 workspaces × 2 presentations × 2 orientations × 2 handedness settings =
+24 states. This environment has no display and no device: the app is only exercised
+offscreen at fixed sizes, and no human has looked at it.
+
+| | Illustration | Storyboard | Animation |
+| --- | --- | --- | --- |
+| Landscape, RH / LH | resize-tested, handedness mirrored — **not asserted per state** | resize-tested — **not asserted per state** | resize-tested; handedness asserted |
+| Portrait, RH / LH | resize-tested — **not asserted per state** | resize-tested — **not asserted per state** | resize-tested — **not asserted per state** |
+| Both presentations | sheet density toggle rendered — **not asserted** | page manager opened/closed by test | sheet density toggle rendered — **not asserted** |
+
+The honest summary: the layouts exist, the suites exercise them at one size each, and the
+state-by-state audit is **not done**. It is the first thing to do with the device in hand,
+and the device protocol (docs 26) asks for exactly those combinations.
+
+## II.6 Device qualification
+
+`dist/koma-san-qualification.apk` (artifact `koma-san-qualification-apk`, 30-day retention)
+is the build a person installs on the Redmi Pad SE (6 GB). The protocol, the 35 numbered
+observations and the result form are `docs/architecture/26-device-qualification.md`. Status:
+**pending — no device has run this build.** Automated Android *build* success is not
+physical qualification, and the two are never reported as one.
+
+## II.7 Recovery: the data-loss window, stated
+
+From `docs/architecture/25` §25.5, unchanged and not softened by the tests added in this
+phase: at most four seconds of work can be lost (the snapshot throttle); one session's
+journal replaces the previous session's when it commits its own edit; a file system that
+does not honour `rename` atomically can produce a torn snapshot, which the CRC turns into a
+refusal rather than a corrupt document; no device has been killed mid-stroke — the test
+destroys the objects in one process, which is the same code path but not the same kernel.
+
+A stroke that has not been committed is **not** recovered, and nothing in the UI says it is.
+
+## II.8 The three labels
+
+| Label | Items |
+| --- | --- |
+| **Verified** | every row of §II.2 *Complete and verified*: the three workspaces on one document, illustration, vector, storyboard pages and template, animation first-stroke and holds, X-sheet editing and column management, the interaction budgets in §II.3, the recovery cases in §II.7, stylus/touch input, and the Android *build* |
+| **Implemented, not physically qualified** | everything a finger or a stylus does on glass: the 24 layout states of §II.5 beyond what one host size proves, handedness in Illustration and Storyboard, save/reopen inside the Android app, stylus latency and pressure, palm rejection, 2 000 rows on 6 GB, launch and endurance — all of it the subject of the device protocol |
+| **Incomplete** | two interface affordances exist without a control (column rename/kind/visibility/lock; storyboard template visibility toggle); the state-by-state layout audit of §II.5 has not been executed |

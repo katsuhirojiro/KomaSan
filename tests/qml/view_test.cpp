@@ -50,6 +50,7 @@ private slots:
     void ctrlDragInsertsInsteadOfOverwriting();
     void destroyingTheViewLeavesTheControllerIntact();
     void largeDocumentKeepsItemCountSmall();
+    void columnManagementIsReachableAndUndoable();
 
 private:
     void createView(SheetController& controller, QQuickView& view);
@@ -302,6 +303,82 @@ void ViewTest::largeDocumentKeepsItemCountSmall() {
     QVERIFY(!frame.isNull());
     qInfo("large view: %lld items for %d cells", static_cast<long long>(items.size()),
           controller.rowCount() * controller.levelCount());
+}
+
+// The sheet's columns used to exist only in the model: there was no way to add one
+// from the interface and no way to remove one (docs 23 Part B). This presses the two
+// toolbar buttons a finger would press and checks the three things that matter: the
+// edit happens, it is one undo step, and removing a column that still holds drawings
+// is refused with a reason instead of silently unexposing artwork.
+void ViewTest::columnManagementIsReachableAndUndoable() {
+    SheetController controller;
+    QVERIFY(controller.newDocument(2, 20, 1));
+    QQuickView view;
+    createView(controller, view);
+    QCOMPARE(controller.levelCount(), 2);
+
+    QQuickItem* root = view.rootObject();
+    QVERIFY(root != nullptr);
+    QQuickItem* add = root->findChild<QQuickItem*>(QStringLiteral("addColumnButton"));
+    QQuickItem* remove = root->findChild<QQuickItem*>(QStringLiteral("removeColumnButton"));
+    QVERIFY2(add != nullptr, "the sheet must offer a control that adds a column");
+    QVERIFY2(remove != nullptr, "the sheet must offer a control that removes a column");
+
+    // Touch-safe, and on-screen: a target that overflows the window cannot be hit.
+    for (QQuickItem* item : {add, remove}) {
+        QVERIFY2(item->width() >= 44.0 && item->height() >= 44.0,
+                 qPrintable(QStringLiteral("%1 is %2x%3, smaller than a fingertip")
+                                .arg(item->objectName())
+                                .arg(item->width())
+                                .arg(item->height())));
+        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QVERIFY2(QRectF(0, 0, view.width(), view.height()).contains(centre),
+                 qPrintable(QStringLiteral("%1 sits at %2,%3, outside the %4x%5 window")
+                                .arg(item->objectName())
+                                .arg(centre.x())
+                                .arg(centre.y())
+                                .arg(view.width())
+                                .arg(view.height())));
+    }
+
+    const auto click = [&](QQuickItem* item) {
+        const QPoint point =
+            item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, point);
+        pump(view, 60);
+    };
+
+    click(add);
+    QTRY_COMPARE_WITH_TIMEOUT(controller.levelCount(), 3, 2000);
+    QCOMPARE(controller.levelNames().last().toString(), QStringLiteral("Level 3"));
+
+    // One undo step, not a scene rebuild plus a rename.
+    QVERIFY(controller.undo());
+    QTRY_COMPARE_WITH_TIMEOUT(controller.levelCount(), 2, 2000);
+    QVERIFY(controller.redo());
+    QTRY_COMPARE_WITH_TIMEOUT(controller.levelCount(), 3, 2000);
+
+    // Column 0 holds drawings: removing it must be refused, and it must say why.
+    controller.selectCell(0, 0);
+    pump(view, 40);
+    click(remove);
+    QCOMPARE(controller.levelCount(), 3);
+    QVERIFY2(controller.lastError().contains(QStringLiteral("drawings")),
+             qPrintable(QStringLiteral("removal was refused with '%1'")
+                            .arg(controller.lastError())));
+
+    // The column the test added is empty, so it can go - and come back with undo.
+    controller.selectCell(0, 2);
+    pump(view, 40);
+    click(remove);
+    QTRY_COMPARE_WITH_TIMEOUT(controller.levelCount(), 2, 2000);
+    QVERIFY(controller.lastError().isEmpty());
+    QVERIFY(controller.undo());
+    QTRY_COMPARE_WITH_TIMEOUT(controller.levelCount(), 3, 2000);
+    // The restored column keeps its identity: it is the same third column, named.
+    QCOMPARE(controller.levelNames().last().toString(), QStringLiteral("Level 3"));
+
+    view.close();
 }
 
 QTEST_MAIN(ViewTest)

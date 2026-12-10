@@ -371,9 +371,6 @@ jobs:
             line=$(grep -o "sheet-perf: ${key}[^\"]*" /tmp/sheet-perf.log | head -1)
             [ -n "$line" ] && echo "::warning::${line}"
           done
-          # Every line the benchmark labelled, truncated: if a budget is missing this
-          # dump shows what the test actually printed.
-          echo "::warning::sheet-perf lines ($(grep -c 'sheet-perf:' /tmp/sheet-perf.log 2>/dev/null || echo 0)): $(grep -o 'sheet-perf: .\{0,44\}' /tmp/sheet-perf.log | sed 's/|/\//g' | paste -sd'|' -)"
           # And the tail, so a truncated log names the test it stopped in.
           echo "::notice::sheet-perf log tail: $(tail -c 300 /tmp/sheet-perf.log | tr '\n' '|')"
           if [ $rc -ne 0 ]; then
