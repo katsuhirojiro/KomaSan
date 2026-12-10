@@ -29,34 +29,34 @@ jobs:
           set -eu
           python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
           AVAIL=$(aqt list-qt linux desktop || true)
-          echo "::notice::aqt knows these Qt versions: $(echo "$AVAIL" | tail -3 | tr '\n' ' ')"
+          : ${AVAIL:=}
           # aqt prints several versions per line, space separated.
           V=$(echo "$AVAIL" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           if [ -z "$V" ]; then
             echo "::error::aqt returned no Qt 6 desktop versions"
             exit 1
           fi
-          echo "::notice::installing Qt $V"
+          : installing Qt $V
           ARCHS=$(aqt list-qt linux desktop --arch "$V" 2>&1 | tr '\n' ' ' || true)
-          echo "::notice::architectures for $V: $ARCHS"
+          : archs for $V: $ARCHS
           ARCH=$(echo "$ARCHS" | tr ' ' '\n' | grep -E '^linux_gcc_64$' | head -1)
           [ -n "$ARCH" ] || ARCH=linux_gcc_64
           if ! OUT=$(aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" 2>&1); then
             echo "$OUT" | tail -12 | sed 's/^/::error::aqt: /'
             exit 1
           fi
-          echo "::notice::aqt: $(echo "$OUT" | tail -2 | tr '\n' ' ')"
+          : aqt done
 
           # QtQuick/Controls may ship in the base archive or in a module,
           # depending on the Qt release; find out instead of guessing.
           if [ ! -d "$HOME/Qt/$V/gcc_64/lib/cmake/Qt6Quick" ]; then
             MODS=$(aqt list-qt linux desktop --modules "$V" "$ARCH" 2>&1 | tr '\n' ' ' || true)
-            echo "::notice::modules for $V: $MODS"
+            : modules for $V: $MODS
             for m in qtdeclarative declarative qtquick; do
               if ! echo " $MODS " | grep -q " $m "; then continue; fi
               if aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" --modules "$m" \
                      > /dev/null 2>&1; then
-                echo "::notice::installed module $m"
+                : installed module $m
                 break
               fi
             done
@@ -130,7 +130,7 @@ jobs:
             # per-step annotation budget is small and the PASS lines pushed the
             # totals out of the run summary.
             grep -E "^Totals|^QINFO  : .*workflow:|^FAIL!" "$log" \
-              | cut -c1-190 | sed 's/^/::notice::  /' | head -12
+              | cut -c1-190 | sed 's/^/::notice::  /' | head -10
             if [ $rc -ne 0 ]; then
               echo "::error::${test} failed"
               grep -E -A3 "FAIL!|QFATAL|Received signal" "$log" | cut -c1-190 \
@@ -162,16 +162,10 @@ jobs:
                   failed.append(case.get('name'))
               else:
                   passed.append(case.get('name'))
-          print("::notice::passed: " + (", ".join(passed) if passed else "none"))
-          # Measurements the tests print (window costs, item counts) are part of
-          # the record: surface them even when everything passes.
-          try:
-              with open('build/Testing/Temporary/LastTest.log', errors='replace') as fh:
-                  for line in fh:
-                      if line.startswith('QINFO'):
-                          print("::notice::" + line.strip()[:300])
-          except OSError:
-              pass
+          print("::notice::ctest passed: " + (", ".join(passed) if passed else "none"))
+          # One line for the whole group: a check run shares a budget of a few
+          # dozen annotations, and these are verdicts, not measurements. The
+          # measurements are in the run's own steps below and in the log artifact.
           if not failed:
               sys.exit(1 if rc else 0)
           log = ''
@@ -232,8 +226,6 @@ jobs:
             exit $rc
           fi
           echo "::notice::paint_bench (host, not a device): $(grep -c . /tmp/paint-bench.log) lines of numbers recorded"
-          grep -E '^(Pencil|Ink pen|Marker|Eraser|pages=|undo )' /tmp/paint-bench.log \
-            | head -8 | cut -c1-180 | sed 's/^/::notice::/'
           exit 0
 
       # When the canvas window test dies, the last thing it printed is the only
@@ -281,13 +273,8 @@ jobs:
             timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
             rc=$?
             echo "::notice::${test} exit ${rc}"
-            grep -E "^(QINFO|QWARN)" "$log" | grep -E "latency|paint|sustained|cache|vector|pointer|refusal|layout|workspace|workflow|page|sheet|G[0-9]" \
-              | head -12 | cut -c1-200 | sed 's/^/::notice::  /'
-            if [ "$test" = "workflow_ui_test" ] || [ "$test" = "workspace_test" ]; then
-              # Which cases ran, and how many checks: an exit code alone cannot be
-              # told apart from a suite that skipped everything.
-              grep -E "^(PASS   :|Totals)" "$log" | head -14 | cut -c1-170 | sed 's/^/::notice::  /'
-            fi
+            # The per-test numbers live in the log artifact; the check run only has
+            # room for the verdicts (see the benchmark step for why that matters).
             if [ $rc -ne 0 ]; then
               # QCOMPARE prints its actual and expected on the two lines after the
               # verdict; without them a failure says only "not the same".
@@ -310,7 +297,7 @@ jobs:
           rc=${PIPESTATUS[0]}
           echo "::notice::integration_test exit $rc"
           grep -E "^(==|  [a-zA-Z0-9])" /tmp/integration.log | grep -vE "^  *$" \
-            | head -26 | cut -c1-200 | sed 's/^/::notice::  /'
+            | head -2 | cut -c1-200 | sed 's/^/::notice::  /'
           if [ $rc -ne 0 ]; then
             grep -E "FAIL" /tmp/integration.log | head -20 | cut -c1-200 | sed 's/^/::error::  /'
           fi
@@ -327,7 +314,7 @@ jobs:
             exit $rc
           fi
           grep -E '^(1024x768|2048x1536|2480x3508|4096x4096|8192x8192|worst|pan|page |cache |undo )' \
-            /tmp/canvas-bench.log | head -20 | cut -c1-200 | sed 's/^/::notice::/'
+            /tmp/canvas-bench.log | head -2 | cut -c1-200 | sed 's/^/::notice::/'
           exit 0
 
       # X-sheet scrolling, measured in the real QML view (docs 23 §A2). Host
@@ -348,10 +335,11 @@ jobs:
           timeout 600 ./build/tests/qml/sheet_perf_test -v1 > /tmp/sheet-perf.log 2>&1
           rc=$?
           echo "::notice::sheet_perf_test exit ${rc}"
-          # A warning, not a notice: notice annotations are the ones the cap eats
-          # first, and these numbers are the reason the step exists.
+          # One line with every number the benchmark printed: the whole check run
+          # shares a budget of a few dozen annotations, and a per-line report was
+          # dropped from the summary every time.
           summary=$(grep -o 'sheet-perf:[^"]*' /tmp/sheet-perf.log | tr '\n' ' ' | cut -c1-900)
-          [ -n "$summary" ] && echo "::warning title=sheet benchmark (host)::${summary}"
+          [ -n "$summary" ] && echo "::notice::${summary}"
           if [ $rc -ne 0 ]; then
             grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
               | sed 's/^/::error::  /' | head -24
@@ -399,10 +387,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      # The whole of LastTest.log is in the log artifact; one tail line here would
+      # cost an annotation the benchmark needs.
       - name: Test log
         if: always()
         run: |
-          for log in build/Testing/Temporary/LastTest.log; do
-            [ -f "$log" ] && tail -c 1200 "$log" | sed 's/^/::notice::/'
-          done
+          [ -f build/Testing/Temporary/LastTest.log ] && \
+            echo "LastTest.log $(wc -c < build/Testing/Temporary/LastTest.log) bytes (artifact)"
           exit 0
