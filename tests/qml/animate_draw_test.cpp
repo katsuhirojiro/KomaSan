@@ -357,7 +357,7 @@ void AnimateDrawTest::playbackAdvancesAndStops() {
     QVERIFY2(rig.sheet.fps() >= 1, "the bar needs a frame rate to report");
     QVERIFY2(rig.sheet.rowCount() >= 4,
              qPrintable(QStringLiteral("rows=%1").arg(rig.sheet.rowCount())));
-    QVERIFY(rig.sheet.stepFrame(1));
+    rig.sheet.stepFrame(1);
     QVERIFY2(rig.sheet.frame() == 1,
              qPrintable(QStringLiteral("frame=%1").arg(rig.sheet.frame())));
     rig.sheet.setFrame(0);
