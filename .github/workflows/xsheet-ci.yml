@@ -436,6 +436,10 @@ jobs:
   android-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # Publishing the package as a release asset is the only write this job needs;
+    # nothing else in the workflow is granted more than it had.
+    permissions:
+      contents: write
     env:
       QT_ANDROID_ABI: android_arm64_v8a
       ANDROID_NDK_VERSION: 26.1.10909125
@@ -653,6 +657,85 @@ jobs:
             dist/QUALIFY.txt
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish the direct APK download
+        # A tablet cannot run `gh` or `adb`, so the package is also attached to a
+        # release: that asset URL is a plain https link a browser can open and tap.
+        # Pull requests get a read-only token, so they upload the artifact only.
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG=qualification-latest
+          cat > dist/RELEASE.md <<EOF
+          ## Koma-San qualification build
+
+          | | |
+          | --- | --- |
+          | commit | \`$GITHUB_SHA\` |
+          | run | [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) |
+          | built | $(date -u +%Y-%m-%dT%H:%M:%SZ) |
+          | bytes | $APK_SIZE |
+          | sha256 | \`$APK_SHA256\` |
+          | abi | arm64-v8a, debug-signed, minSdk 28, targetSdk 34 |
+
+          ### Install on the tablet
+
+          1. On the tablet, open this page and tap **koma-san-qualification.apk** under *Assets*.
+          2. If Chrome warns about the file type, choose **Download anyway**.
+          3. Open the download (notification or **Downloads**), tap the file, and if asked allow
+             installing unknown apps for the browser or Files app.
+          4. Play Protect may warn about an unknown developer: choose **More details -> Install anyway**.
+          5. Open **Koma-San** from the launcher. A project browser with *New project* should appear.
+
+          No computer, no command line, no ADB. A cable and \`adb\` are optional diagnostics, used
+          only to collect logcat or meminfo while testing.
+
+          ### What this file is
+
+          The same APK the \`android-build\` job built in the run linked above, with the same
+          signing configuration and application id \`org.komasan.app\`. The hash beside it is the
+          one the building job computed; \`koma-san-qualification.apk.sha256\` and
+          \`QUALIFY.txt\` are attached next to the package so the download can be checked.
+
+          This release tag is replaced by each green build. The run id, commit and sha256 in this
+          body identify which build you have; per-run artifacts keep older builds available.
+
+          Protocol: \`docs/architecture/26-device-qualification.md\`.
+          Report form: \`docs/architecture/28-redmi-pad-se-qualification.md\`.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file dist/RELEASE.md --latest
+          else
+            gh release create "$TAG" --title "Koma-San qualification build" \
+              --notes-file dist/RELEASE.md --latest
+          fi
+          gh release upload "$TAG" \
+            dist/koma-san-qualification.apk \
+            dist/koma-san-qualification.apk.sha256 \
+            dist/QUALIFY.txt --clobber
+
+          # Read the published asset back and compare it with the build's hash: the
+          # claim "the link serves this build" is only true if this comparison passes.
+          rm -rf /tmp/published && mkdir -p /tmp/published
+          gh release download "$TAG" --pattern 'koma-san-qualification.apk' -D /tmp/published
+          PUB=$(sha256sum /tmp/published/koma-san-qualification.apk | cut -d' ' -f1)
+          URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/koma-san-qualification.apk"
+          echo "::notice title=Direct APK download::$URL"
+          if [ "$PUB" != "$APK_SHA256" ]; then
+            echo "::error::the published APK hashes to $PUB, the build made $APK_SHA256"
+            exit 1
+          fi
+          echo "::notice::published APK verified: sha256 $PUB, $(stat -c%s /tmp/published/koma-san-qualification.apk) bytes, matches the build job"
+          {
+            echo "### Direct download"
+            echo
+            echo "[koma-san-qualification.apk]($URL) — $APK_SIZE bytes, sha256 \`$APK_SHA256\`"
+            echo
+            echo "Older builds stay available as this run's artifact; \`adb\` is optional."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Qualification notes
         run: |

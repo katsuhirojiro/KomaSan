@@ -15,7 +15,7 @@ operator runs, and the form their result goes into.
 | Frame timing on a tablet | nothing | **Not verified** |
 | Battery/thermal behaviour over a session | nothing | **Not verified** |
 
-## 26.2 The artifact
+## 26.2 The artifact, and how it gets onto the tablet
 
 CI artifact `koma-san-qualification-apk` (30-day retention on the workflow run) contains
 three files, so that the package and its provenance travel together:
@@ -26,25 +26,35 @@ three files, so that the package and its provenance travel together:
 * `QUALIFY.txt` — commit, run, build time, byte count, sha256, native library count and the
   install line.
 
-The hash is computed in the job that built the package, so it identifies *that* build; it is
-also printed as a notice on the run. Download it from the run that matches the commit you
-mean to test:
+The hash is computed in the job that built the package, so it identifies *that* build. It is
+printed as a notice on the run, and the job reads the published package back after uploading
+it and fails if the downloadable bytes do not hash to it.
+
+**Direct download, no computer.** The same three files are attached to the moving release
+tag `qualification-latest`, whose asset URL is an ordinary https link:
+
+```
+https://github.com/katsuhirojiro/KomaSan/releases/download/qualification-latest/koma-san-qualification.apk
+```
+
+Open that on the tablet, tap the file in *Assets*, and install it — `adb`, `gh` and a cable
+are not involved. The release body carries the commit, run id, byte count and sha256 of the
+build it currently holds, because the tag is replaced by each green build; older builds stay
+available as per-run artifacts for 30 days.
+
+**Optional: over a cable.** `adb` is a diagnostic tool here, not a prerequisite:
 
 ```
 gh run download <run-id> -n koma-san-qualification-apk -D qualify
 cd qualify && sha256sum -c koma-san-qualification.apk.sha256
-```
-
-Install (and check the hash first — do not install on a mismatch):
-
-```
 adb install -r koma-san-qualification.apk
 adb shell pm list packages | grep komasan        # expect: package:org.komasan.app
 ```
 
 `tools/qualify-device.sh verify-apk`, `install`, `identify`, `watch`, `memory`, `shot`,
-`crash-report` and `stop` do the collection steps this protocol asks for, and write their
-output as timestamped evidence; they decide nothing.
+`crash-report` and `stop` do the collection steps this protocol asks for when a computer is
+attached, and write their output as timestamped evidence; they decide nothing. None of them
+is needed to install or to test the application.
 
 ## 26.3 Target device
 

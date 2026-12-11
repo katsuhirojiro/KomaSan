@@ -45,35 +45,51 @@ differs from `dfb78ad` (the last documentation commit before it) in
 `374190a` in this phase are documentation: they cannot change the package, and the hash above
 is what identifies the build under test.
 
-**Download and verify:**
+**Direct download on the tablet — no computer, no `adb`, no `gh`:**
 
 ```
-gh run download 48768769188 -n koma-san-qualification-apk -D qualify
+https://github.com/katsuhirojiro/KomaSan/releases/download/qualification-latest/koma-san-qualification.apk
+```
+
+The short form
+`https://github.com/katsuhirojiro/KomaSan/releases/latest/download/koma-san-qualification.apk`
+resolves to the same file.
+
+1. Open the link in the tablet's browser. The page is the release; the file is under *Assets*.
+2. Tap **koma-san-qualification.apk**. If the browser warns that this type of file can harm
+   the device, choose **Download anyway** — it is our own debug-signed build.
+3. Open it from the download notification, or from **Files → Downloads**.
+4. Android will ask to allow installing unknown apps for the browser (or Files). Allow it for
+   that app, then tap **Install**. On HyperOS/Play Protect, choose **More details → Install
+   anyway**.
+5. Open **Koma-San** from the launcher. The project browser with *New project* should appear.
+
+The release tag `qualification-latest` is replaced by each green build, so the page always
+serves the newest green package; its body names that build's commit, run id, byte count and
+sha256, and `koma-san-qualification.apk.sha256` sits beside the APK. The table above pins the
+build this document was written against (run `48768769188`); a download whose hash differs is a
+newer build of the same application code.
+
+**Optional: over a cable.** A computer with `gh` and `adb` can do the same and verify first:
+
+```
+gh run download <run-id> -n koma-san-qualification-apk -D qualify
 cd qualify
 sha256sum -c koma-san-qualification.apk.sha256      # expect: OK
-cat QUALIFY.txt                                     # commit, run, bytes, sha256, install line
-```
-
-Without `gh`, the same artifact is on the run page under *Artifacts*. If the printed hash is
-not `b2b73abf…1ea9`, the download is corrupt or the wrong run — do not install it.
-
-**Install:**
-
-```
-adb devices                                         # the tablet must say "device"
-tools/qualify-device.sh identify                    # record the block it prints (§28.3)
 adb install -r koma-san-qualification.apk
-adb shell pm list packages | grep komasan           # expect: package:org.komasan.app
 ```
 
-`adb install -r` replacing an older build keeps the app's data (recent projects, the recovery
-journal). For a clean pass, uninstall first (`adb uninstall org.komasan.app`) and say so in the
-report; both orders are legitimate, they test different starts.
+The build job reads its own published release asset back after uploading and fails if the
+downloadable bytes do not hash to the build's sha256 — so the link and the hash in this table
+describe the same file, not two files that were supposed to be the same.
 
 ## 28.3 The device under test
 
-Fill this in from `tools/qualify-device.sh identify` — the script prints exactly these props,
-so the values are copied, never typed from memory.
+Fill this in by copying what the device reports. With a computer,
+`tools/qualify-device.sh identify` prints exactly these props (that is the optional path);
+without one, **Settings → About tablet** gives the model, Android version and build number, and
+**Settings → Storage** gives free space. Either way the values are copied, never typed from
+memory.
 
 | Field | `adb` | Value |
 | --- | --- | --- |
@@ -109,13 +125,19 @@ differently on another ROM build.
 * **Logs and screenshots are evidence, not decoration.** Name each file after the row it
   belongs to (`A3-new-project-storyboard.png`, `E4-drag-exposure-hold.mp4`).
 
-Collect while testing, in one folder per session:
+Collect while testing. A computer is optional: screenshots and screen recordings can be taken
+on the tablet itself (power + volume down; the screen recorder in the quick settings), and those
+are the evidence a browser-only tester needs. With a computer, the helper collects the rest:
 
 ```
 tools/qualify-device.sh watch   qualify/<date>     # terminal 1: logcat, timestamped file
 tools/qualify-device.sh memory  qualify/<date> 5   # terminal 2: meminfo every 5 min
 tools/qualify-device.sh shot    qualify/<date> A3  # after each visual check
 ```
+
+Rows whose third column expects logcat (`F5`, and the log excerpt in a failure block) are only
+as good as the logs that exist: without a computer they may have to be marked `not tested` with
+that reason, which is honest, rather than filled with a guess.
 
 Keep the folder out of Git if it holds recordings; record its name in the report instead.
 
