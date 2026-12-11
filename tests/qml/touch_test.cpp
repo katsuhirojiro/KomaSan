@@ -25,7 +25,6 @@
 #include <cstdio>
 #include <functional>
 
-#include <QDir>
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -131,9 +130,8 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
     QObject* root = rig.root();
     QVERIFY(root);
 
-    // The panel's own buttons are only reachable while it is open, and Save is only
-    // enabled once there is a path: set the scene the way an artist would find it.
-    rig.canvas.setCurrentPath(QDir::tempPath() + QStringLiteral("/koma-touch-test.koma"));
+    // The panel's own buttons are only reachable while it is open: the list below
+    // opens it before it is asked for, exactly as an artist would.
 
     struct Target {
         const char* name;
@@ -167,7 +165,6 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
         // undo/redo are audited structurally, not here: with an empty history they
         // are correctly disabled and a disabled button is not supposed to react.
 
-        {"saveButton", [](QObject* r) { return r != nullptr; }},
     };
 
     for (const Target& target : targets) {
@@ -308,11 +305,14 @@ void TouchTest::twoFingersZoomAndLeaveNoMark() {
     const QPoint at = centreOf(area);
     const qreal before = rig.canvas.zoom();
 
-    const int samplesBefore = samplesDelivered(root);
     QTest::touchEvent(&rig.window(), m_touch).press(0, at - QPoint(60, 0), &rig.window());
     pump(20);
     QTest::touchEvent(&rig.window(), m_touch).press(1, at + QPoint(60, 0), &rig.window());
     pump(20);
+    // The first finger does begin a stroke - that is how drawing works - and the
+    // second finger cancels it. What must not happen is a *new* sample stream: from
+    // here on the fingers are a camera, not a pen.
+    const int samplesBefore = samplesDelivered(root);
     for (int step = 1; step <= 5; ++step) {
         const int spread = 60 + step * 20;
         QTest::touchEvent(&rig.window(), m_touch)

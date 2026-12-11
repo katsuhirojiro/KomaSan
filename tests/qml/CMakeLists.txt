@@ -47,7 +47,8 @@ set(KOMA_CANVAS_QML
     ../../src/ui/qml/ToolIcon.qml
     ../../src/ui/qml/AppShell.qml
     ../../src/ui/qml/ProjectBrowser.qml
-    ../../src/ui/qml/NewProjectView.qml)
+    ../../src/ui/qml/NewProjectView.qml
+    ../../src/ui/qml/Theme.js)
 
 function(add_canvas_test name source)
     qt_add_executable(${name} ${source} ${KOMA_CANVAS_SOURCES})

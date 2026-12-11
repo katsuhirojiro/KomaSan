@@ -107,6 +107,15 @@ built in parallel; cloud/network/database dependencies.
 - No Android device has run this architecture.
 - No Qt version has been built in this repository.
 
+## Interface and input
+
+| Doc | Subject |
+|---|---|
+| [`27-application-shell-and-tool-rail.md`](27-application-shell-and-tool-rail.md) | the shell and the tool rail |
+| [`30-input-and-interface-reset.md`](30-input-and-interface-reset.md) | why the interface did not respond: the window-wide event filter, the missing gestures, the per-sample costs, the fix, and the runtime tests that prove it |
+
+The visual language those surfaces are drawn in lives in docs/design/08.
+
 ## Decision gates (chronological)
 
 | Gate | Question | Evidence required | Blocks |

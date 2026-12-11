@@ -50,6 +50,20 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/ToolRail.qml
         qml/BrushMenu.qml
         qml/ToolIcon.qml
+        qml/Theme.js
+)
+
+# The typeface ships with the application: a drawing tool that renders its own
+# interface in whatever the device happens to call sans-serif is not a designed
+# product. Inter, SIL OFL 1.1 (LICENSES/Inter-OFL.txt).
+qt_add_resources(koma_xsheet "xsheet_fonts"
+    PREFIX "/fonts"
+    BASE assets/fonts
+    FILES
+        assets/fonts/Inter-Regular.ttf
+        assets/fonts/Inter-Medium.ttf
+        assets/fonts/Inter-SemiBold.ttf
+        assets/fonts/Inter-Bold.ttf
 )
 
 set_target_properties(koma_xsheet PROPERTIES

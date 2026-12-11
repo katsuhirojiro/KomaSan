@@ -578,22 +578,26 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
     QVERIFY(clickButton(rig.view, QStringLiteral("layersButton")));
     pump(120);
     QVERIFY2(panel->isVisible(), "Layers opens the panel");
-    const qreal panelRight = panel->mapToScene(QPointF(0, 0)).x();
-    const qreal canvasLeft = area->mapToScene(QPointF(0, 0)).x();
-    QVERIFY2(panelRight > canvasLeft,
-             qPrintable(QStringLiteral("right-handed: inspector at %1, canvas at %2")
-                            .arg(panelRight)
-                            .arg(canvasLeft)));
+
+    // The panel is an overlay *inside* the canvas area, so "which side" is a
+    // question about the canvas, not about the window: the panel's centre is either
+    // right of the canvas centre or left of it.
+    const auto panelSide = [&]() {
+        const qreal centre = area->mapToScene(QPointF(area->width() / 2.0, 0)).x();
+        const qreal at = panel->mapToScene(QPointF(panel->width() / 2.0, 0)).x();
+        return at > centre ? 1 : -1;
+    };
+    QCOMPARE(panelSide(), 1);
+    const qreal widthWithPanel = area->width();
 
     QVERIFY(clickButton(rig.view, QStringLiteral("handedButton")));
     pump(140);
-    const qreal panelLeft = panel->mapToScene(QPointF(0, 0)).x();
-    const qreal canvasNow = area->mapToScene(QPointF(0, 0)).x();
-    QVERIFY2(panelLeft < canvasNow,
-             qPrintable(QStringLiteral("left-handed: inspector at %1, canvas at %2")
-                            .arg(panelLeft)
-                            .arg(canvasNow)));
-    // The canvas keeps its size: swapping sides is not squeezing the drawing area.
+    QCOMPARE(panelSide(), -1);
+    // The canvas keeps its size: a panel covers the page, it never takes its width.
+    QVERIFY2(qAbs(area->width() - widthWithPanel) < 1.0,
+             qPrintable(QStringLiteral("canvas width %1 -> %2")
+                            .arg(widthWithPanel)
+                            .arg(area->width())));
     QVERIFY2(area->width() > 240.0,
              qPrintable(QStringLiteral("canvas width %1").arg(area->width())));
 

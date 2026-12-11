@@ -23,6 +23,7 @@
 #include "workspace_binding.h"
 #include "workspace_bridge.h"
 
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QQuickView>
@@ -51,6 +52,13 @@ int main(int argc, char** argv) {
     const int storyboardPages = intAfter(QStringLiteral("--storyboard"), 0);
     const int animationFrames = intAfter(QStringLiteral("--animation"), 0);
     const QString openPath = stringAfter(QStringLiteral("--open"));
+
+    // The interface is set in Inter, shipped inside the package: the same metrics
+    // on the emulator, on the tablet and on the desktop. The fallback is the
+    // platform's own sans only if the resource is ever missing.
+    for (const char* face : {":/fonts/Inter-Regular.ttf", ":/fonts/Inter-Medium.ttf",
+                             ":/fonts/Inter-SemiBold.ttf", ":/fonts/Inter-Bold.ttf"})
+        QFontDatabase::addApplicationFont(QString::fromLatin1(face));
 
     qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
     qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");

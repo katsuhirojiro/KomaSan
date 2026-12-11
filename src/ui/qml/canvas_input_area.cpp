@@ -12,6 +12,7 @@
 #include <QtMath>
 
 #include <cmath>
+#include <functional>
 
 namespace koma::ui {
 
@@ -147,9 +148,68 @@ void CanvasInputArea::noteTablet(QTabletEvent* event) {
     m_tabletKind = (device && device->pointerType() == QPointingDevice::PointerType::Eraser)
                        ? koma::paint::PointerKind::Eraser
                        : koma::paint::PointerKind::Stylus;
-    if (event->type() != QEvent::TabletRelease) m_stylusInProximity = true;
     ++m_tabletEvents;
-    emit sampleReceived();
+
+    if (!m_controller) return;
+
+    // A tablet event is not delivered to items by Qt Quick, so this filter is the
+    // only place a stylus can become a stroke. It is *not* a licence to take every
+    // stylus press on the window: the press belongs to the canvas only if the
+    // deepest item under it is the canvas. A stylus tap on a panel, a sheet or a
+    // button is that control's tap, and this filter returns false either way, so
+    // nothing downstream is swallowed.
+    const QPointF scenePos = event->position();
+    const bool press = event->type() == QEvent::TabletPress;
+    if (press) {
+        if (itemAtScene(scenePos) != this) return;
+        m_tabletActive = true;
+        m_tabletCaps = koma::paint::CapPressure | koma::paint::CapTilt;
+        if (device && device->capabilities().testFlag(QInputDevice::Capability::Rotation))
+            m_tabletCaps |= koma::paint::CapOrientation;
+        if (!qFuzzyIsNull(event->rotation()))
+            m_tabletCaps |= koma::paint::CapOrientation;
+    } else if (!m_tabletActive) {
+        return;  // a hover sample: recorded for the inspector, never a stroke
+    }
+
+    PointerState state;
+    const QPointF local = mapFromScene(scenePos);
+    state.x = static_cast<float>(local.x());
+    state.y = static_cast<float>(local.y());
+    state.pressure = static_cast<float>(event->pressure());
+    state.tiltX = static_cast<float>(event->xTilt());
+    state.tiltY = static_cast<float>(event->yTilt());
+    state.orientation = static_cast<float>(event->rotation());
+    state.kind = m_tabletKind;
+    state.capabilities = m_tabletCaps;
+    state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
+    state.pointerId = device ? device->uniqueId().numericId() : 0;
+    state.phase = press ? koma::paint::Phase::Press
+                        : (event->type() == QEvent::TabletRelease ? koma::paint::Phase::Release
+                                                                  : koma::paint::Phase::Move);
+    if (!press) state.capabilities = m_tabletCaps;
+    if (event->type() == QEvent::TabletRelease) m_tabletActive = false;
+    m_stylusInProximity = event->type() != QEvent::TabletRelease;
+    deliver(state);
+}
+
+QQuickItem* CanvasInputArea::itemAtScene(const QPointF& scenePos) const {
+    QQuickWindow* w = window();
+    if (!w || !w->contentItem()) return nullptr;
+    std::function<QQuickItem*(QQuickItem*, const QPointF&)> walk =
+        [&walk](QQuickItem* root, const QPointF& scene) -> QQuickItem* {
+        QQuickItem* hit = nullptr;
+        const QList<QQuickItem*> children = root->childItems();
+        for (QQuickItem* child : children) {
+            if (!child->isVisible() || !child->isEnabled()) continue;
+            if (!child->contains(child->mapFromScene(scene))) continue;
+            QQuickItem* deeper = walk(child, scene);
+            hit = deeper ? deeper : child;
+        }
+        return hit;
+    };
+    QQuickItem* hit = walk(w->contentItem(), scenePos);
+    return hit ? hit : w->contentItem();
 }
 
 bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
@@ -182,7 +242,12 @@ PointerState CanvasInputArea::stateFromMouse(QMouseEvent* event, koma::paint::Ph
     PointerState state;
     state.x = static_cast<float>(point.position().x());
     state.y = static_cast<float>(point.position().y());
-    state.kind = kindForDevice(device);
+    // A synthesised mouse event may arrive with no device at all. It is still a
+    // mouse: calling it "Unknown" made the inspector lie and made a plain mouse
+    // stroke disappear from the counts.
+    state.kind = device ? kindForDevice(device) : koma::paint::PointerKind::Mouse;
+    if (state.kind == koma::paint::PointerKind::Unknown)
+        state.kind = koma::paint::PointerKind::Mouse;
     state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
     state.pointerId = device ? device->uniqueId().numericId() : 0;
     state.phase = phase;

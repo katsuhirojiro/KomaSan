@@ -19,6 +19,19 @@ argued with.
 | [`04-interaction-spec.md`](04-interaction-spec.md) | E | input channels, gesture vocabulary, panels, selection, undo, handedness, adaptation, conflicts, error states |
 | [`05-implementation-plan.md`](05-implementation-plan.md) | F | 20 components: reuse, new, re-homed; the one core question; a ten-step sequence |
 | [`06-report.md`](06-report.md) | §14 | the report, gates G1–G9, acceptance criteria AC-1…AC-12, and eight decisions left open |
+| [`08-visual-identity.md`](08-visual-identity.md) | visual identity | the design system: measured palette, type scale, spacing, radii, icons, components, states, responsive rules, and the layout proportion of all three workspaces |
+
+## The visual mockups
+
+Rendered from the same tokens the QML uses (`src/ui/qml/Theme.js`), at the Redmi Pad SE's
+logical size — they are specifications, not photographs of a device:
+
+```sh
+python3 tools/design/mockups.py
+```
+
+`mockups/01-illustration-1568x972.png`, `02-storyboard-1568x972.png`,
+`03-animate-1568x972.png`, `04-design-system.png`.
 
 ## The wireframes
 

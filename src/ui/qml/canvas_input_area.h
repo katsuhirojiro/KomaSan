@@ -116,9 +116,13 @@ private:
     //! One touch event, already mapped into item coordinates. Returns true when it
     //! belonged to the canvas.
     bool handleTouch(QTouchEvent* event, const QPointF& local);
-    //! Records a tablet sample without consuming the event: the stylus still has
-    //! to reach Qt Quick's hit-testing like every other pointer.
+    //! Records a tablet sample and, when the sample lands on this item, delivers it
+    //! as a stroke. The event is never consumed: Qt Quick still hit-tests the scene,
+    //! and a stylus press on a control above the canvas is that control's press.
     void noteTablet(QTabletEvent* event);
+    //! The deepest visible item at a scene position - the same question Qt Quick's
+    //! delivery agent asks, asked here because tablet events have no item delivery.
+    QQuickItem* itemAtScene(const QPointF& scenePos) const;
     //! The state for a mouse or stylus press, with pressure and tilt taken from
     //! whichever source actually reported them.
     PointerState stateFromMouse(QMouseEvent* event, koma::paint::Phase phase);
@@ -154,6 +158,7 @@ private:
     float m_tabletRotation = 0.0f;
     koma::paint::PointerKind m_tabletKind = koma::paint::PointerKind::Stylus;
     std::int64_t m_tabletSampleUs = 0;
+    std::uint8_t m_tabletCaps = 0;
 
     // Two-finger camera gesture.
     bool m_gestureActive = false;
