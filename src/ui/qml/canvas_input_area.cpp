@@ -290,6 +290,18 @@ void CanvasInputArea::mousePressEvent(QMouseEvent* event) {
         event->ignore();
         return;
     }
+    // Qt derives a mouse event from every touch for the benefit of items that only
+    // understand mice. This item understands touch - it is the one item that must -
+    // so accepting the derived press would mean two strokes from one finger, and a
+    // second finger would draw as well as navigate.
+    if (event->source() == Qt::MouseEventSynthesizedByQt) {
+        event->accept();
+        return;
+    }
+    // A press that arrives while a stroke is still open means the release was lost
+    // to a panel, a popup or a platform hiccup. Close it rather than leaving the
+    // document with an unterminated stroke.
+    if (m_mouseActive || m_drawing) cancelInput();
     const koma::paint::PointerKind kind = kindForDevice(event->pointingDevice());
     const bool fromStylus = kind == koma::paint::PointerKind::Stylus ||
                             kind == koma::paint::PointerKind::Eraser;
