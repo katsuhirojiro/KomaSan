@@ -310,7 +310,7 @@ void ShellTest::fileMenuSavesAndReopensAProject() {
     pump(200);
 
     QVERIFY2(QFileInfo::exists(path), "Save As wrote the project file");
-    QCOMPARE(rig.canvas.currentPath, path);
+    QCOMPARE(rig.canvas.currentPath(), path);
     QCOMPARE(rig.canvas.dirty(), false);
 
     // File → Save is enabled now, and saving again keeps the file.
@@ -327,7 +327,7 @@ void ShellTest::fileMenuSavesAndReopensAProject() {
     QVERIFY2(trigger(shell, "fileRecent0"), "the saved project is the first recent entry");
     pump(260);
     QCOMPARE(shell->property("projectOpen").toBool(), true);
-    QCOMPARE(rig.canvas.currentPath, path);
+    QCOMPARE(rig.canvas.currentPath(), path);
     QCOMPARE(rig.canvas.projectSummary().value(QStringLiteral("width")).toInt(), 900);
     QCOMPARE(rig.canvas.projectSummary().value(QStringLiteral("dpi")).toInt(), 200);
 }
