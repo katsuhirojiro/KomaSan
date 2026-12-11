@@ -202,3 +202,29 @@ qt_add_resources(workspace_test "workspace_test_qml"
 add_test(NAME workspace_test COMMAND workspace_test)
 set_tests_properties(workspace_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+# --- the component library ---------------------------------------------------
+#
+# The design system is QML the application and the tests load from the same
+# resource. This target instantiates every control and asserts the promises the
+# design system makes about its metrics, its numbers and its signals. A component
+# that stops loading fails here instead of failing in whichever screen used it.
+qt_add_executable(design_ui_test design_ui_test.cpp)
+target_include_directories(design_ui_test PRIVATE ../../src/ui/qml)
+target_link_libraries(design_ui_test PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(design_ui_test "design_ui_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES
+        ../../src/ui/qml/Theme.js
+        ../../src/ui/qml/Koma/Controls/KomaButton.qml
+        ../../src/ui/qml/Koma/Controls/KomaIconButton.qml
+        ../../src/ui/qml/Koma/Controls/KomaSegmented.qml
+        ../../src/ui/qml/Koma/Controls/KomaField.qml
+        ../../src/ui/qml/Koma/Controls/KomaSlider.qml
+        ../../src/ui/qml/Koma/Controls/KomaValueChip.qml
+        ../../src/ui/qml/Koma/Controls/KomaRow.qml)
+add_test(NAME design_ui_test COMMAND design_ui_test)
+set_tests_properties(design_ui_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

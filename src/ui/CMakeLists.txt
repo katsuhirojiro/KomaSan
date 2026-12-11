@@ -51,6 +51,14 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/BrushMenu.qml
         qml/ToolIcon.qml
         qml/Theme.js
+        qml/Koma/Controls/qmldir
+        qml/Koma/Controls/KomaButton.qml
+        qml/Koma/Controls/KomaIconButton.qml
+        qml/Koma/Controls/KomaSegmented.qml
+        qml/Koma/Controls/KomaField.qml
+        qml/Koma/Controls/KomaSlider.qml
+        qml/Koma/Controls/KomaValueChip.qml
+        qml/Koma/Controls/KomaRow.qml
 )
 
 # The typeface ships with the application: a drawing tool that renders its own

@@ -83,6 +83,7 @@ private slots:
     void noControlIsCoveredBySomethingInvisible();
     void aTouchOnTheCanvasDrawsAndNothingElseMoves();
     void aPanelOverTheCanvasSwallowsTheTouch();
+    void aDialogTakesTheWholeScreen();
     void twoFingersZoomAndLeaveNoMark();
     void aStrokeIsCheapEnoughToRepeat();
 
@@ -301,6 +302,46 @@ void TouchTest::aPanelOverTheCanvasSwallowsTheTouch() {
 
     QCOMPARE(samplesDelivered(root), before);
     QVERIFY2(!rig.canvas.canUndo(), "no stroke was drawn under the panel");
+}
+
+void TouchTest::aDialogTakesTheWholeScreen() {
+    SheetRig rig;
+    QVERIFY(rig.open(1200, 900));
+    pump(200);
+    QObject* root = rig.root();
+    auto* area = itemNamed(root, QStringLiteral("canvasArea"));
+    QVERIFY(area);
+
+    // Something worth saving, so the window has a reason to ask before it closes.
+    const QPoint at = centreOf(area);
+    QTest::touchEvent(&rig.window(), m_touch).press(0, at, &rig.window());
+    pump(20);
+    QTest::touchEvent(&rig.window(), m_touch).move(0, at + QPoint(40, 20), &rig.window());
+    pump(20);
+    QTest::touchEvent(&rig.window(), m_touch).release(0, at + QPoint(40, 20), &rig.window());
+    pump(120);
+    QVERIFY(rig.canvas.canUndo());
+
+    QSignalSpy closed(rig.window().rootObject(), SIGNAL(closeAccepted()));
+    QVERIFY(closed.isValid());
+    QVERIFY(QMetaObject::invokeMethod(rig.window().rootObject(), "requestCloseProject"));
+    pump(120);
+
+    auto* dialog = rig.window().rootObject()->findChild<QObject*>(QStringLiteral("unsavedDialog"));
+    QVERIFY2(dialog && dialog->property("visible").toBool(), "the window asks before it closes");
+
+    // A modal question is asked over the whole screen: a finger that lands on the
+    // canvas while it is open must not draw behind it, and must not answer it.
+    const int before = samplesDelivered(root);
+    QTest::touchEvent(&rig.window(), m_touch).press(0, at, &rig.window());
+    pump(20);
+    QTest::touchEvent(&rig.window(), m_touch).move(0, at + QPoint(50, 25), &rig.window());
+    pump(20);
+    QTest::touchEvent(&rig.window(), m_touch).release(0, at + QPoint(50, 25), &rig.window());
+    pump(80);
+
+    QCOMPARE(samplesDelivered(root), before);
+    QCOMPARE(closed.count(), 0);
 }
 
 void TouchTest::twoFingersZoomAndLeaveNoMark() {
