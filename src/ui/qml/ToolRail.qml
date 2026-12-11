@@ -36,6 +36,12 @@ Item {
     readonly property var catalog: controller ? controller.brushCatalog() : []
     readonly property int brushCount: catalog.length
 
+    //! Buttons that exist right now. A repeater's delegates are the evidence that the
+    //! rail offers the tools; counting them from the delegates themselves is the only
+    //! statement that stays true if a delegate never arrives.
+    property int brushButtons: 0
+    property int modeButtons: 0
+
     function selectBrush(index) {
         if (!controller || index < 0 || index >= catalog.length) return;
         controller.brushIndex = index;
@@ -57,12 +63,12 @@ Item {
     function iconFor(name) {
         switch (name) {
         case "Pencil": return 0;
-        case "Sketching Pencil": return 1;
-        case "Ink Pen": return 2;
+        case "Sketch pencil": return 1;
+        case "Ink pen": return 2;
         case "Marker": return 3;
         case "Eraser": return 4;
-        case "Vector Pen": return 5;
-        case "Technical Pen": return 6;
+        case "Vector pen": return 5;
+        case "Technical pen": return 6;
         case "Shading": return 7;
         default: return 0;
         }
@@ -135,10 +141,15 @@ Item {
             spacing: 4
 
             Repeater {
-                model: rail.catalog
+                // An integer model: one delegate per catalogue entry, indexed into the
+                // catalogue. A model whose *shape* has to be understood by the
+                // repeater is one more way for a tool to go missing.
+                model: rail.brushCount
                 delegate: RailButton {
                     objectName: "railBrush" + index
-                    iconKind: rail.iconFor(modelData.name)
+                    Component.onCompleted: rail.brushButtons++
+                    Component.onDestruction: rail.brushButtons--
+                    iconKind: rail.iconFor(rail.catalog[index].name)
                     active: rail.controller && rail.controller.brushIndex === index
                     onActivated: {
                         // Pressing the tool already in hand opens its menu (that is
@@ -161,9 +172,11 @@ Item {
             }
 
             Repeater {
-                model: rail.controller ? rail.controller.toolModeNames : []
+                model: rail.controller ? rail.controller.toolModeNames.length : 0
                 delegate: RailButton {
                     objectName: "railMode" + index
+                    Component.onCompleted: rail.modeButtons++
+                    Component.onDestruction: rail.modeButtons--
                     iconKind: 8 + index      // freehand, line, curve, select
                     active: rail.controller && rail.controller.toolMode === index
                     onActivated: if (rail.controller) rail.controller.toolMode = index

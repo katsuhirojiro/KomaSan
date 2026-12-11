@@ -455,6 +455,8 @@ void ShellTest::toolRailScrollsAndSelects() {
     // Every brush the pipeline has is on the rail, and the column is taller than
     // the window: that is what "scrollable" has to mean.
     QCOMPARE(rig.canvas.brushNames().size(), 8);
+    QCOMPARE(rail->property("brushButtons").toInt(), 8);
+    QCOMPARE(rail->property("modeButtons").toInt(), 4);
     for (int i = 0; i < 8; ++i) {
         const QString name = QStringLiteral("railBrush%1").arg(i);
         QVERIFY2(itemNamed(editor, name) != nullptr,
@@ -477,7 +479,7 @@ void ShellTest::toolRailScrollsAndSelects() {
     QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(ink));
     pump(80);
     QCOMPARE(rig.canvas.brushIndex(), 2);
-    QCOMPARE(rig.canvas.toolName(), QStringLiteral("Ink Pen"));
+    QCOMPARE(rig.canvas.toolName(), QStringLiteral("Ink pen"));
 
     // Scrolling moves the column.
     const double before = scroll->property("contentY").toDouble();
@@ -623,7 +625,7 @@ void ShellTest::brushMenuSelectsAndTheNameFollows() {
     // Every row carries the name and the category the pipeline knows.
     const QVariantList catalog = menu->property("catalog").toList();
     QCOMPARE(catalog.at(2).toMap().value(QStringLiteral("name")).toString(),
-             QStringLiteral("Ink Pen"));
+             QStringLiteral("Ink pen"));
     QCOMPARE(catalog.at(2).toMap().value(QStringLiteral("category")).toString(),
              QStringLiteral("Inking"));
 
@@ -631,8 +633,8 @@ void ShellTest::brushMenuSelectsAndTheNameFollows() {
     QVERIFY(QMetaObject::invokeMethod(menu, "brushChosen", Q_ARG(int, 2)));
     pump(120);
     QCOMPARE(rig.canvas.brushIndex(), 2);
-    QCOMPARE(rig.canvas.toolName(), QStringLiteral("Ink Pen"));
-    QCOMPARE(label->property("text").toString(), QStringLiteral("Ink Pen"));
+    QCOMPARE(rig.canvas.toolName(), QStringLiteral("Ink pen"));
+    QCOMPARE(label->property("text").toString(), QStringLiteral("Ink pen"));
 
     // The change reaches the renderer: a stroke drawn now is ink, and it is undoable.
     QVERIFY(rig.canvas.beginStroke(100, 100, 0.7f));
@@ -645,7 +647,7 @@ void ShellTest::brushMenuSelectsAndTheNameFollows() {
     // and the mark cannot disagree.
     QVERIFY(QMetaObject::invokeMethod(menu, "brushChosen", Q_ARG(int, 5)));
     pump(80);
-    QCOMPARE(rig.canvas.toolName(), QStringLiteral("Vector Pen"));
+    QCOMPARE(rig.canvas.toolName(), QStringLiteral("Vector pen"));
     QCOMPARE(rig.canvas.toolMode(), 3);
 }
 
