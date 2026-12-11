@@ -130,7 +130,8 @@ qt_add_executable(shell_test shell_test.cpp
     ../../src/ui/qml/workspace_bridge.cpp)
 target_include_directories(shell_test PRIVATE ../../src/ui/qml)
 target_link_libraries(shell_test PRIVATE
-    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
+    Qt6::QuickControls2 Qt6::Test)
 qt_add_resources(shell_test "shell_test_qml"
     PREFIX "/"
     BASE ../../src/ui/qml

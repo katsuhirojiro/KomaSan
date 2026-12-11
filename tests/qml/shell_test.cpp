@@ -10,6 +10,9 @@
 // Menu lives in its own popup window, and synthesising a click into a second window
 // would test the platform plugin rather than the action. The *actions* are real —
 // the same handler a tap runs.
+#include "brush_preview.h"
+#include "canvas_input_area.h"
+#include "canvas_item.h"
 #include "sheet_rig.h"
 
 #include <cstdio>
@@ -20,6 +23,8 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QtQml>
+
 #include <QtTest>
 
 namespace {
@@ -130,6 +135,11 @@ void ShellTest::initTestCase() {
     // QSettings and the recovery journal must not touch the developer's real
     // configuration or recovery directory.
     QStandardPaths::setTestModeEnabled(true);
+    // The editor imports the Koma module; a test that does not register the types
+    // loads every QML file except the one the shell opens into.
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
     g_previousHandler = qInstallMessageHandler(flushedHandler);
     QVERIFY(m_dir.isValid());
 }
