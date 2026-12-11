@@ -89,8 +89,8 @@ fi
 if [ -x "$AAPT2" ]; then
     BADGING=$(mktemp)
     if "$AAPT2" dump badging "$APK" > "$BADGING" 2>/dev/null; then
-        PKG=$(grep -m1 '^package:' "$BADGING" | sed -E "s/.*name='([^']+)'.*/\1/")
-        VCODE=$(grep -m1 '^package:' "$BADGING" | sed -E "s/.*versionCode='([^']+)'.*/\1/")
+        PKG=$(grep -m1 '^package:' "$BADGING" | sed -E "s/^package: name='([^']+)'.*/\1/")
+        VCODE=$(grep -m1 '^package:' "$BADGING" | sed -E "s/^package:.*versionCode='([^']+)'.*/\1/")
         MINSDK=$(grep -m1 '^sdkVersion:' "$BADGING" | sed -E "s/sdkVersion:'([^']+)'.*/\1/")
         TSDK=$(grep -m1 '^targetSdkVersion:' "$BADGING" | sed -E "s/targetSdkVersion:'([^']+)'.*/\1/")
         NATIVE=$(grep -m1 '^native-code:' "$BADGING" | sed -E "s/native-code: (.*)/\1/")

@@ -598,6 +598,45 @@ jobs:
           fi
           echo "::notice::Gradle build finished"
 
+      - name: Sign the package
+        # Qt's `apk` target builds the *release* variant and, with no keystore
+        # configured, leaves it unsigned: `android-build-release-unsigned.apk`. Every
+        # package this pipeline published before this step existed was therefore
+        # unsigned, and Android answered "Package invalid" — which is exactly what it
+        # says to a file with no signature, not a complaint about the code inside it.
+        #
+        # The key is committed on purpose: a qualification build replaces the previous
+        # one on the same tablet, and that only works if successive builds share a
+        # signing identity. It is a debug-grade key, public by construction, and must
+        # never sign a store release.
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          KS="android/qualification-signing.p12"
+          [ -f "$KS" ] || { echo "::error::the qualification keystore is missing from the checkout"; exit 1; }
+          mkdir -p dist
+          UNSIGNED=$(find build-android -path '*/outputs/apk/*' -name '*-unsigned.apk' -type f | sort | head -1)
+          if [ -z "$UNSIGNED" ]; then
+            echo "::error::Gradle produced no unsigned release APK; the files it did produce are listed below"
+            find build-android -name '*.apk' -type f | sed 's/^/::error::  /' | head -10
+            exit 1
+          fi
+          echo "::notice::signing ${UNSIGNED#build-android/} with the qualification key"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" dist/koma-san-qualification.apk
+          "$BT/apksigner" sign \
+            --ks "$KS" --ks-type PKCS12 \
+            --ks-pass pass:komasan-qualification \
+            --ks-key-alias komasan --key-pass pass:komasan-qualification \
+            --min-sdk-version 28 \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            dist/koma-san-qualification.apk
+          "$BT/zipalign" -c -v 4 dist/koma-san-qualification.apk > /dev/null
+          "$BT/apksigner" verify --verbose --print-certs dist/koma-san-qualification.apk > /tmp/sign-verify.txt
+          SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r')
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme \([A-Za-z0-9]+\): true" /tmp/sign-verify.txt | tr '\n' ' ')
+          echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
+          echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
+
       - name: Audit what the build produced
         continue-on-error: true
         # A successful Gradle run proves the sources compile; it says nothing about
@@ -630,59 +669,26 @@ jobs:
 
       - name: Verify the package
         run: |
-          set -eu
-          # Which file is "the package"? The one Gradle *signed and laid out* — under
-          # build/outputs/apk — never whichever intermediate an arbitrary `find`
-          # happened to return first. Intermediates include unaligned and unsigned
-          # copies, and shipping one of those is exactly how a build turns green while
-          # Android answers "Package invalid".
+          set -euo pipefail
           BT="$ANDROID_HOME/build-tools/34.0.0"
-          FINAL=$(find build-android/android-build/build/outputs/apk -name '*.apk' -type f 2>/dev/null \
-                    | grep -v -e '-unaligned' -e '-unsigned' | sort || true)
-          if [ -z "$FINAL" ]; then
-            FINAL=$(find build-android -name '*.apk' -type f \
-                      | grep -v -e '-unaligned' -e '-unsigned' | sort || true)
-          fi
-          if [ -z "$FINAL" ]; then
-            echo "::error::the Android build produced no APK, so it proved nothing"
-            find build-android -name '*.apk' -o -name '*.aab' | head
-            exit 1
-          fi
-          echo "candidate packages:"
-          printf '  %s\n' $FINAL
-          echo "::notice title=selection::candidates: $(printf '%s ' $FINAL)"
-          APK=""
-          n=0
-          for candidate in $FINAL; do
-            n=$((n + 1))
-            LOG="/tmp/apk-audit-$n.txt"
-            if bash tools/apk-audit.sh "$candidate" "$BT" > "$LOG" 2>&1; then
-              APK="$candidate"
-              echo "::notice title=APK install audit::${candidate#build-android/} passes: $(grep -E 'audit: (signature|package|minSdk|targetSdk|native-code)=' "$LOG" | tr '\n' '; ' | cut -c1-600)"
-              break
-            fi
-            # Plain stdout is invisible to whoever reads the run, so every reason the
-            # file was rejected is repeated as an annotation.
-            LABEL="${candidate#build-android/}"
+          APK=dist/koma-san-qualification.apk
+          [ -f "$APK" ] || { echo "::error::the signing step produced no package"; exit 1; }
+          LOG=/tmp/apk-audit-final.txt
+          if ! bash tools/apk-audit.sh "$APK" "$BT" > "$LOG" 2>&1; then
+            LABEL="koma-san-qualification.apk"
             while IFS= read -r line; do
               echo "::error::APK $LABEL: ${line#audit: FAIL }"
             done < <(grep -E "audit: FAIL" "$LOG" | cut -c1-220 || true)
-            echo "=== audit of $candidate ===" ; cat "$LOG"
-          done
-          if [ -z "$APK" ]; then
-            echo "::error::no package the build produced passes the install audit; see the notices above"
+            echo "=== full audit ==="; cat "$LOG"
+            echo "::error::the package under test would not install; it is not published"
             exit 1
           fi
-          echo "::notice title=Package under test::${APK#build-android/} — audited installable"
-          mkdir -p dist
-          cp "$APK" dist/koma-san-qualification.apk
-          SIZE=$(stat -c%s dist/koma-san-qualification.apk)
-          LIBS=$(unzip -l dist/koma-san-qualification.apk | grep -c 'lib/arm64-v8a/.*\.so' || true)
-          # The hash is computed *here*, on the machine that built the package, because a
-          # device tester needs to prove the file they installed is the file this commit
-          # produced. It travels in three places: beside the APK as a `sha256sum -c` file,
-          # in QUALIFY.txt, and as a notice annotation on this run.
-          SHA=$(sha256sum dist/koma-san-qualification.apk | cut -d' ' -f1)
+          echo "::notice title=APK install audit::$(grep -E 'audit: (signature|package|versionCode|minSdk|targetSdk|native-code)=' "$LOG" | tr '\n' '; ' | cut -c1-700)"
+          SIZE=$(stat -c%s "$APK")
+          LIBS=$(unzip -l "$APK" | grep -c 'lib/arm64-v8a/.*\.so' || true)
+          test "$SIZE" -gt 1000000 || { echo "::error::package is implausibly small"; exit 1; }
+          test "$LIBS" -ge 2 || { echo "::error::package carries fewer native libraries than Qt needs"; exit 1; }
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           (cd dist && echo "$SHA  koma-san-qualification.apk" > koma-san-qualification.apk.sha256)
           {
             echo "package: koma-san-qualification.apk"
@@ -698,7 +704,7 @@ jobs:
             echo "target-sdk: 34"
             echo "application-id: org.komasan.app"
             echo "qt: $QT_ANDROID_VERSION (android, $QT_ANDROID_ABI)"
-            echo "signing: debug keystore generated by Gradle on the build host"
+            echo "signing: android/qualification-signing.p12, certificate sha256 $SIGNER_SHA256"
             echo
             echo "install:"
             echo "  adb install -r koma-san-qualification.apk"
@@ -707,13 +713,8 @@ jobs:
             echo "protocol: docs/architecture/26-device-qualification.md"
             echo "report:   docs/architecture/28-redmi-pad-se-qualification.md"
           } > dist/QUALIFY.txt
-          echo "::notice::Android package built: koma-san-qualification.apk, $SIZE bytes, $LIBS native libraries"
+          echo "::notice::Android package built and audited: koma-san-qualification.apk, $SIZE bytes, $LIBS native libraries, sha256 $SHA"
           echo "::notice title=Qualification APK::commit $GITHUB_SHA, run $GITHUB_RUN_ID, $SIZE bytes, sha256 $SHA"
-          test "$SIZE" -gt 1000000 || { echo "::error::package is implausibly small"; exit 1; }
-          test "$LIBS" -ge 2 || { echo "::error::package carries fewer native libraries than Qt needs"; exit 1; }
-          # The package is a *qualification* artifact: it exists so a person with the
-          # target device can test this exact build. It is uploaded as a CI artifact
-          # (retained 30 days) and is not published as a release.
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
 
