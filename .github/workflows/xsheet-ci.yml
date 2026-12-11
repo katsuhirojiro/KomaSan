@@ -858,6 +858,11 @@ jobs:
   # everywhere it is reported — it proves the package installs and the application reaches
   # its window on a given API level, not that it behaves on a Redmi Pad SE.
   android-emulator-build:
+    # On demand: `gh workflow run xsheet-ci` (or the Actions "Run workflow" button).
+    # The package it builds is signed and audited like the tablet one, which is the part
+    # that catches packaging defects; the emulator jobs below add runtime evidence when a
+    # runner can boot one. Pushes do not pay for it.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -1083,8 +1088,9 @@ jobs:
 
   android-emulator-install:
     needs: android-emulator-build
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     # Advisory, because this is a runner limitation and not a package verdict: two runs
     # (48812712101, 48816089012) showed /dev/kvm present and virtualisation flags in
     # /proc/cpuinfo, and the emulator still did not boot inside 25 minutes on either API
