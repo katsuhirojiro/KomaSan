@@ -146,8 +146,14 @@ Item {
                 // repeater is one more way for a tool to go missing.
                 model: rail.brushCount
                 delegate: RailButton {
-                    objectName: "railBrush" + index
-                    Component.onCompleted: rail.brushButtons++
+                    // The button names itself when it arrives. A name built by a
+                    // binding that reads the repeater's index was empty in the built
+                    // application (eight delegates, no names); the counter cannot be
+                    // undefined, and delegates complete in model order.
+                    Component.onCompleted: {
+                        objectName = "railBrush" + rail.brushButtons;
+                        rail.brushButtons++;
+                    }
                     Component.onDestruction: rail.brushButtons--
                     iconKind: rail.iconFor(rail.catalog[index].name)
                     active: rail.controller && rail.controller.brushIndex === index
@@ -174,8 +180,10 @@ Item {
             Repeater {
                 model: rail.controller ? rail.controller.toolModeNames.length : 0
                 delegate: RailButton {
-                    objectName: "railMode" + index
-                    Component.onCompleted: rail.modeButtons++
+                    Component.onCompleted: {
+                        objectName = "railMode" + rail.modeButtons;
+                        rail.modeButtons++;
+                    }
                     Component.onDestruction: rail.modeButtons--
                     iconKind: 8 + index      // freehand, line, curve, select
                     active: rail.controller && rail.controller.toolMode === index

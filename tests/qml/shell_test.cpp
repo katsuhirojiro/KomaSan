@@ -723,6 +723,8 @@ void ShellTest::handednessMovesTheRail() {
     QVERIFY(rail && canvas);
     const QPointF railBefore = rail->mapToScene(QPointF(0, 0));
     const QPointF canvasBefore = canvas->mapToScene(QPointF(0, 0));
+    const qreal canvasWidthBefore = canvas->width();
+    const qreal canvasHeightBefore = canvas->height();
     QVERIFY2(railBefore.x() < canvasBefore.x() + 1,
              "right-handed: the tools are on the leading edge of the canvas");
 
@@ -736,8 +738,13 @@ void ShellTest::handednessMovesTheRail() {
                             .arg(railBefore.x()).arg(railAfter.x())));
     QVERIFY2(railAfter.x() > canvasAfter.x(),
              "left-handed: the tools sit on the drawing hand's side");
-    // The canvas keeps its size: handedness is a mirror, not a resize.
-    QVERIFY2(std::abs(canvasAfter.x() - canvasBefore.x()) < 1.0, "the canvas did not resize");
+    // The canvas keeps its size: handedness is a mirror, not a resize. Its origin may
+    // move, because the rail no longer stands in front of it.
+    QVERIFY2(std::abs(canvas->width() - canvasWidthBefore) < 1.0
+                 && std::abs(canvas->height() - canvasHeightBefore) < 1.0,
+             qPrintable(QStringLiteral("the canvas went from %1x%2 to %3x%4")
+                            .arg(canvasWidthBefore).arg(canvasHeightBefore)
+                            .arg(canvas->width()).arg(canvas->height())));
 }
 
 QTEST_MAIN(ShellTest)
