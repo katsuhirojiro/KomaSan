@@ -49,7 +49,6 @@ set(KOMA_CANVAS_QML
     ../../src/ui/qml/ProjectBrowser.qml
     ../../src/ui/qml/NewProjectView.qml
     ../../src/ui/qml/Theme.js
-    ../../src/ui/qml/Koma/Controls/qmldir
     ../../src/ui/qml/Koma/Controls/KomaButton.qml
     ../../src/ui/qml/Koma/Controls/KomaIconButton.qml
     ../../src/ui/qml/Koma/Controls/KomaSegmented.qml

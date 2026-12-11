@@ -51,7 +51,6 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/BrushMenu.qml
         qml/ToolIcon.qml
         qml/Theme.js
-        qml/Koma/Controls/qmldir
         qml/Koma/Controls/KomaButton.qml
         qml/Koma/Controls/KomaIconButton.qml
         qml/Koma/Controls/KomaSegmented.qml

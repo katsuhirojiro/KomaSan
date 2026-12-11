@@ -200,7 +200,11 @@ void ShellTest::openShell(SheetRig& rig) {
     const bool loaded = rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml")));
     std::fprintf(stderr, "[shell] attach returned %d\n", int(loaded));
     std::fflush(stderr);
-    QVERIFY(loaded);
+    // Report the QML error itself: "did not load" names a symptom, and a broken
+    // component somewhere in the shell is the cause.
+    QVERIFY2(loaded, qPrintable(rig.view.errors().isEmpty()
+                                    ? QStringLiteral("AppShell did not load, with no error")
+                                    : rig.view.errors().first().toString()));
     rig.canvas.setRecoveryDirectory(m_dir.filePath(QStringLiteral("recovery")));
     std::fprintf(stderr, "[shell] root=%p\n", static_cast<void*>(rig.root()));
     std::fflush(stderr);
