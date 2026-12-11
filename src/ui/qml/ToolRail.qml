@@ -42,6 +42,19 @@ Item {
     property int brushButtons: 0
     property int modeButtons: 0
 
+    //! Hand the repeaters their sizes. A repeater that is handed its model *once*,
+    //! while the editor is still wiring the controller in, keeps the size it was born
+    //! with — the built application showed eight brushes in the catalogue and an empty
+    //! column, so the size is now pushed whenever the catalogue or the controller
+    //! changes, not left to a binding.
+    function syncModels() {
+        brushRepeater.model = catalog.length;
+        modeRepeater.model = controller ? controller.toolModeNames.length : 0;
+    }
+    onCatalogChanged: syncModels()
+    onControllerChanged: syncModels()
+    Component.onCompleted: syncModels()
+
     function selectBrush(index) {
         if (!controller || index < 0 || index >= catalog.length) return;
         controller.brushIndex = index;
@@ -141,10 +154,10 @@ Item {
             spacing: 4
 
             Repeater {
-                // An integer model: one delegate per catalogue entry, indexed into the
-                // catalogue. A model whose *shape* has to be understood by the
-                // repeater is one more way for a tool to go missing.
-                model: rail.brushCount
+                id: brushRepeater
+                // An integer model, handed over by syncModels(): one delegate per
+                // catalogue entry, indexed into the catalogue.
+                model: 0
                 delegate: RailButton {
                     // The button names itself when it arrives. A name built by a
                     // binding that reads the repeater's index was empty in the built
@@ -178,7 +191,8 @@ Item {
             }
 
             Repeater {
-                model: rail.controller ? rail.controller.toolModeNames.length : 0
+                id: modeRepeater
+                model: 0
                 delegate: RailButton {
                     Component.onCompleted: {
                         objectName = "railMode" + rail.modeButtons;

@@ -489,6 +489,10 @@ void ShellTest::toolRailScrollsAndSelects() {
     QCOMPARE(rail->property("brushButtons").toInt(), 8);
     QCOMPARE(rail->property("modeButtons").toInt(), modeCount);
 
+    std::fprintf(stderr, "[shell] editor=%p still=%p rail=%p children=%d\n",
+                 static_cast<void*>(editor), static_cast<void*>(editorOf(shell)),
+                 static_cast<void*>(rail), int(rail->children().size()));
+    std::fflush(stderr);
     dumpTree(rail);
     const QList<QQuickItem*> buttons = railButtons(rail);
     QStringList seen;
