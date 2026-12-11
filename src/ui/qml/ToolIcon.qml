@@ -212,6 +212,33 @@ Canvas {
             icon.dab(ctx, 23 * s, 21 * s, 2.6 * s);
             break;
         }
+        case 12: {  // vector pen: a node curve with its handles
+            ctx.beginPath();
+            ctx.moveTo(6 * s, 22 * s);
+            ctx.bezierCurveTo(11 * s, 8 * s, 19 * s, 8 * s, 24 * s, 20 * s);
+            ctx.stroke();
+            ctx.fillStyle = accent;
+            icon.dab(ctx, 6 * s, 22 * s, 2.6 * s);
+            icon.dab(ctx, 24 * s, 20 * s, 2.6 * s);
+            ctx.globalAlpha = 0.5;
+            ctx.beginPath();
+            ctx.moveTo(6 * s, 22 * s); ctx.lineTo(13 * s, 10 * s);
+            ctx.moveTo(24 * s, 20 * s); ctx.lineTo(17 * s, 10 * s);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            break;
+        }
+        case 13: {  // vector erase: a node curve with a cut stroke across it
+            ctx.beginPath();
+            ctx.moveTo(6 * s, 21 * s);
+            ctx.bezierCurveTo(11 * s, 9 * s, 19 * s, 9 * s, 24 * s, 19 * s);
+            ctx.stroke();
+            ctx.strokeStyle = accent;
+            ctx.beginPath();
+            ctx.moveTo(14 * s, 6 * s); ctx.lineTo(21 * s, 26 * s);
+            ctx.stroke();
+            break;
+        }
         default:
             icon.dab(ctx, cx, cy, 4 * s);
             break;

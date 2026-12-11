@@ -456,7 +456,7 @@ void ShellTest::toolRailScrollsAndSelects() {
     // the window: that is what "scrollable" has to mean.
     QCOMPARE(rig.canvas.brushNames().size(), 8);
     QCOMPARE(rail->property("brushButtons").toInt(), 8);
-    QCOMPARE(rail->property("modeButtons").toInt(), 4);
+    QCOMPARE(rail->property("modeButtons").toInt(), rig.canvas.toolModeNames().size());
     for (int i = 0; i < 8; ++i) {
         const QString name = QStringLiteral("railBrush%1").arg(i);
         QVERIFY2(itemNamed(editor, name) != nullptr,
@@ -645,7 +645,19 @@ void ShellTest::brushMenuSelectsAndTheNameFollows() {
 
     // A vector pen brush also puts the canvas in the vector pen mode, so the tool
     // and the mark cannot disagree.
-    QVERIFY(QMetaObject::invokeMethod(menu, "brushChosen", Q_ARG(int, 5)));
+    // The catalogue's own order puts the vector pen last, so the index comes from
+    // the pipeline rather than from a list this test remembers.
+    const QVariantList brushes = rig.canvas.brushCatalog();
+    int vectorIndex = -1;
+    for (int i = 0; i < brushes.size(); ++i) {
+        if (brushes.at(i).toMap().value(QStringLiteral("name")).toString()
+                == QStringLiteral("Vector pen")) {
+            vectorIndex = i;
+            break;
+        }
+    }
+    QVERIFY2(vectorIndex >= 0, "the pipeline has a vector pen brush");
+    QVERIFY(QMetaObject::invokeMethod(menu, "brushChosen", Q_ARG(int, vectorIndex)));
     pump(80);
     QCOMPARE(rig.canvas.toolName(), QStringLiteral("Vector pen"));
     QCOMPARE(rig.canvas.toolMode(), 3);
