@@ -98,13 +98,23 @@ standalone: no Play Store, no split, no companion APK.
 
 ## 29.6 Emulator installation: what has actually run
 
-Run `48812712101` built and signed the x86_64 package (artifact `koma-san-emulator-x86_64`)
-and started two installation jobs. Both ended with **"Timeout waiting for emulator to boot"**
-— the emulator never reached a state where `adb install` could run, so *no* installation
-result exists from that run, on either API level. The jobs keep the runner's virtualisation
-facts (presence of `/dev/kvm`, CPU flags) as notices, and the boot budget is now 25 minutes;
-a boot timeout is a statement about the runner, not about the package, and is recorded here
-rather than counted as a pass.
+Runs `48812712101` and `48816089012` built and signed the x86_64 package (artifact
+`koma-san-emulator-x86_64`) and started two installation jobs each. All four ended with
+**"Timeout waiting for emulator to boot"**, so *no* installation result exists on any API
+level. The second run ruled out the obvious explanation: the runner reported `/dev/kvm`
+present and eight CPU ids with virtualisation flags, allowed 25 minutes, and the emulator
+still never reached a state where `adb install` could run.
+
+That is a statement about this CI runner's virtualisation, not about the package, and it is
+recorded as such rather than counted as a pass. The emulator jobs stay in the pipeline as
+advisory (`continue-on-error`): the day a runner boots one, the install evidence is produced
+automatically, and until then a boot timeout is not reported as "the package does not
+install". The package's own gate is the audit, which *does* fail the build.
+
+What this means for the compatibility claim: **no emulator install has been observed yet.**
+The x86_64 package is built, signed and audited by the same steps as the tablet package, so a
+packaging defect would show up in `android-emulator-build`; what is missing is the runtime
+proof, and the first honest place to get it is the tablet in docs 28.
 
 The x86_64 package itself is built, signed and audited by the same steps as the tablet
 package, so packaging defects show up in `android-emulator-build` whether or not an emulator

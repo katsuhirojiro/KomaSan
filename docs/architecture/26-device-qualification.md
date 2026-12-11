@@ -8,7 +8,7 @@ operator runs, and the form their result goes into.
 
 | Claim | Evidence | Status |
 | --- | --- | --- |
-| The same C++/QML source configures and packages for Android | CI job `android-build`: `cmake --build --target apk` succeeds, `koma-san-qualification.apk`, 19,819,028 bytes, 66 native libraries, sha256 published with the artifact (docs 28 §28.2) | **Verified (build)** |
+| The same C++/QML source configures and packages for Android | CI job `android-build`: `cmake --build --target apk` succeeds, `koma-san-qualification.apk`, 19,842,665 bytes, 66 native libraries, signed with the qualification key, sha256 published with the artifact | **Verified (build)** |
 | The application runs, draws and navigates | desktop/offscreen runtime suites (17 targets) | **Verified (host)** |
 | It runs on Android | nothing | **Not verified** |
 | Pressure, tilt, palm rejection on a stylus | core + pipeline tests with synthetic samples | **Implemented, not physically qualified** |
@@ -20,8 +20,8 @@ operator runs, and the form their result goes into.
 CI artifact `koma-san-qualification-apk` (30-day retention on the workflow run) contains
 three files, so that the package and its provenance travel together:
 
-* `koma-san-qualification.apk` — package `org.komasan.app`, debug-signed, `arm64-v8a`,
-  minSdk 28, targetSdk 34;
+* `koma-san-qualification.apk` — package `org.komasan.app`, signed with the committed
+  qualification key (docs 29 §29.3), `arm64-v8a`, minSdk 28, targetSdk 34;
 * `koma-san-qualification.apk.sha256` — the hash, as `sha256sum -c` expects it;
 * `QUALIFY.txt` — commit, run, build time, byte count, sha256, native library count and the
   install line.

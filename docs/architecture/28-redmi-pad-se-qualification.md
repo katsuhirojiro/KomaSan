@@ -31,7 +31,8 @@ Everything in this table was read from CI, not from memory.
 | APK size | **19 819 024 bytes** |
 | APK SHA-256 | `dc35fa56770405e3601781abca68811164f658940823c87db5a6ffa421944f04` |
 | Native libraries | 66 (`lib/arm64-v8a/*.so`) |
-| ABI / SDK | `arm64-v8a`, debug-signed, minSdk 28, targetSdk 34, `org.komasan.app` |
+| ABI / SDK | `arm64-v8a`, minSdk 28, targetSdk 34, `org.komasan.app` |
+| Signing | the committed qualification key, v1+v2+v3 (docs 29 §29.3) |
 | Qt | 6.7.3 for Android (`android_arm64_v8a`), host 6.7.3 gcc_64 |
 
 The hash is computed by the job that built the package, published beside the APK as a
@@ -61,7 +62,7 @@ resolves to the same file.
 
 1. Open the link in the tablet's browser. The page is the release; the file is under *Assets*.
 2. Tap **koma-san-qualification.apk**. If the browser warns that this type of file can harm
-   the device, choose **Download anyway** — it is our own debug-signed build.
+   the device, choose **Download anyway** — it is our own build, signed with the project's qualification key.
 3. Open it from the download notification, or from **Files → Downloads**.
 4. Android will ask to allow installing unknown apps for the browser (or Files). Allow it for
    that app, then tap **Install**. On HyperOS/Play Protect, choose **More details → Install
@@ -268,7 +269,7 @@ These are known *before* the tablet is picked up; a pass does not remove them.
 | Pressure, tilt and palm behaviour are implemented and unit-tested with synthetic samples, never on glass (docs 20, docs 26) | C1, C2 and C5 are the first real evidence; treat any discrepancy as the pipeline's, and record it |
 | The X-sheet view logs one binding-loop warning on its row repeater's model (docs 27 §27.11) | noise in logcat; it is not a failure by itself, but do not let it hide a real one |
 | The storyboard template cannot yet be shown or hidden per page and cannot be unlocked (docs 06 §II, rows marked `X`) | D2 tests *repeat and lock*, not visibility and unlocking |
-| The APK is debug-signed and not published as a release (docs 24) | install with `adb`, expect the "unknown sources"/debug prompt; not a Play-Store path |
+| The APK is signed with a public qualification key, not a distribution key (docs 29 §29.3) | install with `adb` or by tapping the download; expect the "unknown sources" prompt; not a Play-Store path |
 | The package targets `arm64-v8a` only | a 32-bit-only device is out of scope by construction |
 
 ## 28.9 Failure record

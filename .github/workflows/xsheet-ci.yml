@@ -769,7 +769,8 @@ jobs:
           | built | $(date -u +%Y-%m-%dT%H:%M:%SZ) |
           | bytes | $APK_SIZE |
           | sha256 | \`$APK_SHA256\` |
-          | abi | arm64-v8a, debug-signed, minSdk 28, targetSdk 34 |
+          | abi | arm64-v8a, minSdk 28, targetSdk 34 |
+          | signing | the committed qualification key (v1+v2+v3) |
 
           ### Install on the tablet
 
@@ -785,8 +786,8 @@ jobs:
 
           ### What this file is
 
-          The same APK the \`android-build\` job built in the run linked above, with the same
-          signing configuration and application id \`org.komasan.app\`. The hash beside it is the
+          The same APK the \`android-build\` job built and signed in the run linked above, with the
+          committed qualification key and application id \`org.komasan.app\`. The hash beside it is the
           one the building job computed; \`koma-san-qualification.apk.sha256\` and
           \`QUALIFY.txt\` are attached next to the package so the download can be checked.
 
@@ -837,7 +838,7 @@ jobs:
 
       - name: Qualification notes
         run: |
-          echo "::notice::qualification APK: artifact 'koma-san-qualification-apk' ($APK_SIZE bytes, arm64-v8a, debug, sha256 in QUALIFY.txt). Physical-device qualification status: pending (no device attached to CI); the protocol and the report form are docs/architecture/26 and 28."
+          echo "::notice::qualification APK: artifact 'koma-san-qualification-apk' ($APK_SIZE bytes, arm64-v8a, signed with the qualification key, sha256 in QUALIFY.txt). Physical-device qualification status: pending (no device attached to CI); the protocol and the report form are docs/architecture/26 and 28."
           {
             echo "### Qualification package"
             echo
@@ -1083,7 +1084,14 @@ jobs:
   android-emulator-install:
     needs: android-emulator-build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    # Advisory, because this is a runner limitation and not a package verdict: two runs
+    # (48812712101, 48816089012) showed /dev/kvm present and virtualisation flags in
+    # /proc/cpuinfo, and the emulator still did not boot inside 25 minutes on either API
+    # level. The job keeps trying — the day a runner boots one, the install evidence is
+    # there — but a boot timeout must not be reported as "the package does not install".
+    # The package's own gate is the audit in android-build, which fails the build.
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
