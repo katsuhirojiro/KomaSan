@@ -74,7 +74,21 @@ add_canvas_test(canvas_ui_test canvas_test.cpp)
 # and two fingers zooming without leaving a mark. This is the regression test for
 # the window-wide event filter that made the interface untouchable while it looked
 # perfectly fine (docs 30).
-add_canvas_test(touch_ui_test touch_test.cpp)
+qt_add_executable(touch_ui_test touch_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
+target_include_directories(touch_ui_test PRIVATE ../../src/ui/qml)
+target_link_libraries(touch_ui_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(touch_ui_test "touch_ui_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME touch_ui_test COMMAND touch_ui_test)
+set_tests_properties(touch_ui_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 # P1: stylus pressure/tilt/rotation/identity, finger drawing, palm rejection, the
 # eraser end, and the two timing numbers recorded separately.
