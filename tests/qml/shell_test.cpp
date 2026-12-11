@@ -153,6 +153,8 @@ void ShellTest::openShell(SheetRig& rig) {
 }
 
 void ShellTest::shellStartsWithAMenuBarAndABrowser() {
+    std::fprintf(stderr, "[shell] begin shellStartsWithAMenuBarAndABrowser\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -174,6 +176,8 @@ void ShellTest::shellStartsWithAMenuBarAndABrowser() {
 }
 
 void ShellTest::newIllustrationProjectOpensTheIllustrationWorkspace() {
+    std::fprintf(stderr, "[shell] begin newIllustrationProjectOpensTheIllustrationWorkspace\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -221,6 +225,8 @@ void ShellTest::newIllustrationProjectOpensTheIllustrationWorkspace() {
 }
 
 void ShellTest::newStoryboardProjectHasItsPages() {
+    std::fprintf(stderr, "[shell] begin newStoryboardProjectHasItsPages\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -249,6 +255,8 @@ void ShellTest::newStoryboardProjectHasItsPages() {
 }
 
 void ShellTest::newAnimationProjectHasItsSheet() {
+    std::fprintf(stderr, "[shell] begin newAnimationProjectHasItsSheet\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -269,6 +277,8 @@ void ShellTest::newAnimationProjectHasItsSheet() {
 }
 
 void ShellTest::everyMenuHasRealActions() {
+    std::fprintf(stderr, "[shell] begin everyMenuHasRealActions\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -320,6 +330,8 @@ void ShellTest::everyMenuHasRealActions() {
 }
 
 void ShellTest::fileMenuSavesAndReopensAProject() {
+    std::fprintf(stderr, "[shell] begin fileMenuSavesAndReopensAProject\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -362,6 +374,8 @@ void ShellTest::fileMenuSavesAndReopensAProject() {
 }
 
 void ShellTest::recentProjectsSurviveAndReopen() {
+    std::fprintf(stderr, "[shell] begin recentProjectsSurviveAndReopen\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -396,6 +410,8 @@ void ShellTest::recentProjectsSurviveAndReopen() {
 }
 
 void ShellTest::toolRailScrollsAndSelects() {
+    std::fprintf(stderr, "[shell] begin toolRailScrollsAndSelects\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -452,6 +468,8 @@ void ShellTest::toolRailScrollsAndSelects() {
 }
 
 void ShellTest::sizeDialAdjustsByDragging() {
+    std::fprintf(stderr, "[shell] begin sizeDialAdjustsByDragging\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -495,6 +513,8 @@ void ShellTest::sizeDialAdjustsByDragging() {
 }
 
 void ShellTest::opacityDialAdjustsByDragging() {
+    std::fprintf(stderr, "[shell] begin opacityDialAdjustsByDragging\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -521,6 +541,8 @@ void ShellTest::opacityDialAdjustsByDragging() {
 }
 
 void ShellTest::adjustingADialNeverDraws() {
+    std::fprintf(stderr, "[shell] begin adjustingADialNeverDraws\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -541,6 +563,8 @@ void ShellTest::adjustingADialNeverDraws() {
 }
 
 void ShellTest::brushMenuSelectsAndTheNameFollows() {
+    std::fprintf(stderr, "[shell] begin brushMenuSelectsAndTheNameFollows\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -596,6 +620,8 @@ void ShellTest::brushMenuSelectsAndTheNameFollows() {
 }
 
 void ShellTest::closingAProjectAsksAboutUnsavedWork() {
+    std::fprintf(stderr, "[shell] begin closingAProjectAsksAboutUnsavedWork\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
@@ -638,6 +664,8 @@ void ShellTest::closingAProjectAsksAboutUnsavedWork() {
 }
 
 void ShellTest::handednessMovesTheRail() {
+    std::fprintf(stderr, "[shell] begin handednessMovesTheRail\n");
+    std::fflush(stderr);
     SheetRig rig;
     openShell(rig);
     QObject* shell = rig.root();
