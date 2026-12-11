@@ -15,6 +15,7 @@
 #include "canvas_item.h"
 #include "sheet_rig.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -60,6 +61,22 @@ QObject* childObject(QObject* root, const QString& name) {
 QPoint centreOf(QQuickItem* item) {
     if (!item) return {};
     return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+}
+
+//! The rail's buttons, in the order they stand on it. Discovery is by class name and
+//! position, not by objectName: a delegate's name is a convenience, its presence and
+//! its place are the behaviour under test.
+QList<QQuickItem*> railButtons(const QObject* root) {
+    QList<QQuickItem*> buttons;
+    for (QObject* object : root->findChildren<QObject*>()) {
+        const QString type = QString::fromLatin1(object->metaObject()->className());
+        if (!type.startsWith(QStringLiteral("RailButton"))) continue;
+        if (auto* item = qobject_cast<QQuickItem*>(object)) buttons << item;
+    }
+    std::sort(buttons.begin(), buttons.end(), [](QQuickItem* a, QQuickItem* b) {
+        return a->mapToScene(QPointF(0, 0)).y() < b->mapToScene(QPointF(0, 0)).y();
+    });
+    return buttons;
 }
 
 //! A real press, a few moves and a release, in window coordinates.
@@ -452,30 +469,35 @@ void ShellTest::toolRailScrollsAndSelects() {
     QVERIFY2(scroll != nullptr, "the tool rail is a scrollable column");
     QQuickItem* rail = itemNamed(editor, "toolRail");
     QVERIFY(rail);
-    // Every brush the pipeline has is on the rail, and the column is taller than
-    // the window: that is what "scrollable" has to mean.
+    // Every brush the pipeline has is on the rail, in the pipeline's order, and the
+    // column is taller than the window: that is what "scrollable" has to mean.
+    const int modeCount = rig.canvas.toolModeNames().size();
     QCOMPARE(rig.canvas.brushNames().size(), 8);
     QCOMPARE(rail->property("brushButtons").toInt(), 8);
-    QCOMPARE(rail->property("modeButtons").toInt(), rig.canvas.toolModeNames().size());
-    for (int i = 0; i < 8; ++i) {
-        const QString name = QStringLiteral("railBrush%1").arg(i);
-        QVERIFY2(itemNamed(editor, name) != nullptr,
-                 qPrintable(QStringLiteral("brush %1 is missing from the rail "
-                                           "(catalogue %2, buttons %3)")
-                                .arg(i)
-                                .arg(rail->property("brushCount").toInt())
-                                .arg(rail->findChildren<QObject*>(
-                                         QRegularExpression(QStringLiteral("^railBrush"))).size())));
+    QCOMPARE(rail->property("modeButtons").toInt(), modeCount);
+
+    const QList<QQuickItem*> buttons = railButtons(rail);
+    QStringList seen;
+    for (QQuickItem* button : buttons) seen << button->objectName();
+    QVERIFY2(buttons.size() == 8 + modeCount,
+             qPrintable(QStringLiteral("the rail offers %1 tools, not %2 (%3)")
+                            .arg(buttons.size()).arg(8 + modeCount).arg(seen.join(QLatin1Char(' ')))));
+    const QList<QQuickItem*> brushes = buttons.mid(0, 8);
+    const QList<QQuickItem*> modes = buttons.mid(8);
+    for (QQuickItem* button : brushes) {
+        QVERIFY2(button->width() >= 44 && button->height() >= 44,
+                 "a rail target is a fingertip, not a mouse row");
     }
+
+    // The column is taller than the window it stands in, so it has to scroll.
     QVERIFY2(scroll->property("contentHeight").toDouble() > scroll->height(),
              qPrintable(QStringLiteral("rail content %1 vs height %2")
                             .arg(scroll->property("contentHeight").toDouble())
                             .arg(scroll->height())));
 
-    // The selected tool is the one the pipeline will use.
-    QQuickItem* ink = itemNamed(editor, "railBrush2");
-    QVERIFY(ink);
-    QVERIFY2(ink->width() >= 44 && ink->height() >= 44, "a rail target is a fingertip");
+    // The third brush is the ink pen, and pressing it selects the pen the rasteriser
+    // will use.
+    QQuickItem* ink = brushes.at(2);
     QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(ink));
     pump(80);
     QCOMPARE(rig.canvas.brushIndex(), 2);
@@ -491,9 +513,8 @@ void ShellTest::toolRailScrollsAndSelects() {
     pump(40);
 
     // The mode tools are on the rail too, and they change what a press means.
-    QQuickItem* lineMode = itemNamed(editor, "railMode1");
-    QVERIFY(lineMode);
-    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(lineMode));
+    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier,
+                      centreOf(modes.at(1)));
     pump(60);
     QCOMPARE(rig.canvas.toolMode(), 1);
 }
