@@ -459,7 +459,7 @@ Rectangle {
             // above, so a left-handed artist reaches them with the same hand.
             ToolRail {
                 id: toolRail
-                objectName: "toolRailHost"
+                objectName: "toolRail"
                 controller: root.controller
                 leftHanded: root.leftHanded
                 Layout.fillHeight: true

@@ -269,7 +269,7 @@ Item {
                              ? qsTr("Size %1 px").arg(Math.round(dial.holdStartValue * 10) / 10)
                              : qsTr("Opacity %1%").arg(Math.round(dial.holdStartValue * 100));
                 rail.readoutVisible = true;
-                rail.readoutTimer.stop();
+                readoutTimer.stop();
             }
             onPositionChanged: (mouse) => {
                 if (!dial.held) return;
@@ -277,7 +277,7 @@ Item {
             }
             onReleased: {
                 dial.held = false;
-                rail.readoutTimer.restart();
+                readoutTimer.restart();
             }
             onCanceled: {
                 dial.held = false;

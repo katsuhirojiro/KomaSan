@@ -15,6 +15,7 @@
 #include "canvas_item.h"
 #include "sheet_rig.h"
 
+#include <cstdint>
 #include <cstdio>
 
 #include <QFileInfo>
@@ -250,18 +251,27 @@ void ShellTest::newStoryboardProjectHasItsPages() {
     QCOMPARE(rig.canvas.pageCount(), 5);
     QCOMPARE(rig.canvas.projectSummary().value(QStringLiteral("kind")).toInt(), 1);
 
-    // Independent pages: drawing on the first must not appear on the second.
+    // Independent pages: a stroke on the first must not appear on the second, and
+    // each page has its own identity.
     rig.canvas.selectPage(0);
     pump(40);
+    const std::uint32_t firstId = rig.canvas.activePage()->id;
+    rig.canvas.selectPage(1);
+    pump(40);
+    const std::uint32_t secondId = rig.canvas.activePage()->id;
+    QVERIFY2(firstId != secondId, "a storyboard page has its own identity");
+    const auto untouched = rig.canvas.pageArtworkRevision(secondId);
+
+    rig.canvas.selectPage(0);
+    pump(40);
+    const auto before = rig.canvas.pageArtworkRevision(firstId);
     QVERIFY(rig.canvas.beginStroke(60, 60, 0.8f));
     QVERIFY(rig.canvas.continueStroke(120, 90, 0.8f));
     QVERIFY(rig.canvas.endStroke());
     pump(60);
-    const auto revisionFirst = rig.canvas.pageArtworkRevision(rig.canvas.activePage()->id);
-    rig.canvas.selectPage(1);
-    pump(40);
-    QVERIFY2(rig.canvas.pageArtworkRevision(rig.canvas.activePage()->id) != revisionFirst,
-             "the second page starts with its own artwork");
+    QVERIFY2(rig.canvas.pageArtworkRevision(firstId) > before,
+             "the stroke lands on the page that was drawn on");
+    QCOMPARE(rig.canvas.pageArtworkRevision(secondId), untouched);
 }
 
 void ShellTest::newAnimationProjectHasItsSheet() {
@@ -513,6 +523,7 @@ void ShellTest::sizeDialAdjustsByDragging() {
 
     // The readout was visible while the finger was moving.
     QQuickItem* railItem = itemNamed(editor, "toolRail");
+    QVERIFY2(railItem != nullptr, "the rail is the item that shows the readout");
     QVERIFY(railItem->property("readout").toString().contains(QStringLiteral("Size")));
 
     // Clamped, not unbounded: a long drag cannot make a 5000 px brush.

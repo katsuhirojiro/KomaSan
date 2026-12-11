@@ -128,6 +128,23 @@ Rectangle {
         return false;
     }
 
+    //! Everything the Project info dialog states, from the document itself.
+    function describeProject() {
+        if (!controller) return "";
+        const s = controller.projectSummary();
+        const kind = s.kind === 2 ? qsTr("Animation")
+                   : s.kind === 1 ? qsTr("Storyboard") : qsTr("Illustration");
+        let text = qsTr("%1\n%2 — page %3 of %4\n%5 × %6 px at %7 dpi (%8 × %9 mm)")
+                   .arg(s.title).arg(kind).arg(s.page).arg(s.pages)
+                   .arg(s.width).arg(s.height).arg(s.dpi)
+                   .arg(Math.round(s.widthMm)).arg(Math.round(s.heightMm));
+        if (s.animated)
+            text += qsTr("\nX-sheet: %1 frames at %2 fps").arg(s.frames).arg(s.fps);
+        text += "\n" + (s.path.length > 0 ? s.path : qsTr("not saved yet"));
+        if (s.dirty) text += qsTr("\nunsaved changes");
+        return text;
+    }
+
     function setWorkspace(index) {
         if (!projectOpen) {
             say(qsTr("Open or create a project to switch workspaces"));
@@ -727,6 +744,11 @@ Rectangle {
         title: qsTr("Project info")
         standardButtons: Dialog.Close
         implicitWidth: 420
+        // A binding that calls a function has no dependency to re-evaluate: the text
+        // is computed when the dialog opens, from the document as it is then.
+        property string summary: ""
+        onOpened: summary = shell.describeProject()
+        onClosed: summary = ""
 
         contentItem: ColumnLayout {
             spacing: 6
@@ -736,21 +758,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 color: "#dbe0e8"
                 font.pixelSize: 12
-                text: {
-                    if (!shell.controller) return "";
-                    const s = shell.controller.projectSummary();
-                    const kind = s.kind === 2 ? qsTr("Animation")
-                               : s.kind === 1 ? qsTr("Storyboard") : qsTr("Illustration");
-                    let text = qsTr("%1\n%2 — page %3 of %4\n%5 × %6 px at %7 dpi (%8 × %9 mm)")
-                               .arg(s.title).arg(kind).arg(s.page).arg(s.pages)
-                               .arg(s.width).arg(s.height).arg(s.dpi)
-                               .arg(Math.round(s.widthMm)).arg(Math.round(s.heightMm));
-                    if (s.animated)
-                        text += qsTr("\nX-sheet: %1 frames at %2 fps").arg(s.frames).arg(s.fps);
-                    text += "\n" + (s.path.length > 0 ? s.path : qsTr("not saved yet"));
-                    if (s.dirty) text += qsTr("\nunsaved changes");
-                    return text;
-                }
+                text: projectInfoDialog.summary
             }
         }
     }
