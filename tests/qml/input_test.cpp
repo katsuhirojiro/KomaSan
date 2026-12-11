@@ -24,11 +24,13 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QImage>
+#include <QEventPoint>
 #include <QMouseEvent>
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QTabletEvent>
+#include <QTouchEvent>
 #include <QtTest>
 #include <qqml.h>
 
@@ -162,7 +164,14 @@ private:
         void touch(QEvent::Type type, QPoint at, QEventPoint::State state) {
             const QPointF scene(at);
             QEventPoint point(0, state, scene, scene);
-            QTouchEvent event(type, touchDevice(), Qt::NoModifier, {point});
+            // The point has to name its device. Qt Quick's delivery agent uses the
+            // point's device to decide which window and which item own the touch; a
+            // point with no device is dropped before hit-testing, and the window
+            // filter that used to catch these events is gone - it was the defect.
+            QMutableEventPoint routedPoint = QMutableEventPoint::from(point);
+            routedPoint.setDevice(touchDevice());
+            const QEventPoint routed(routedPoint);
+            QTouchEvent event(type, touchDevice(), Qt::NoModifier, {routed});
             QCoreApplication::sendEvent(static_cast<QQuickWindow*>(&view), &event);
         }
 

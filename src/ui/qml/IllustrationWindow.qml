@@ -619,7 +619,7 @@ Rectangle {
                         BrushStudio {
                             objectName: "brushStudio"
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(300, parent.height * 0.42)
+                            Layout.preferredHeight: 300
                             controller: root.controller
                         }
                         InputInspector {
