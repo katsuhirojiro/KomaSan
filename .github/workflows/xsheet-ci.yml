@@ -606,22 +606,67 @@ jobs:
           cp "$APK" dist/koma-san-qualification.apk
           SIZE=$(stat -c%s dist/koma-san-qualification.apk)
           LIBS=$(unzip -l dist/koma-san-qualification.apk | grep -c 'lib/arm64-v8a/.*\.so' || true)
+          # The hash is computed *here*, on the machine that built the package, because a
+          # device tester needs to prove the file they installed is the file this commit
+          # produced. It travels in three places: beside the APK as a `sha256sum -c` file,
+          # in QUALIFY.txt, and as a notice annotation on this run.
+          SHA=$(sha256sum dist/koma-san-qualification.apk | cut -d' ' -f1)
+          (cd dist && echo "$SHA  koma-san-qualification.apk" > koma-san-qualification.apk.sha256)
+          {
+            echo "package: koma-san-qualification.apk"
+            echo "commit: $GITHUB_SHA"
+            echo "run: $GITHUB_RUN_ID"
+            echo "workflow: $GITHUB_WORKFLOW"
+            echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "bytes: $SIZE"
+            echo "sha256: $SHA"
+            echo "native-libraries: $LIBS"
+            echo "abi: arm64-v8a, debug-signed, minSdk 28, targetSdk 34, applicationId org.komasan.app"
+            echo
+            echo "install:"
+            echo "  adb install -r koma-san-qualification.apk"
+            echo "verify the download:"
+            echo "  sha256sum -c koma-san-qualification.apk.sha256"
+            echo "protocol: docs/architecture/26-device-qualification.md"
+            echo "report:   docs/architecture/28-redmi-pad-se-qualification.md"
+          } > dist/QUALIFY.txt
           echo "::notice::Android package built: koma-san-qualification.apk, $SIZE bytes, $LIBS native libraries"
+          echo "::notice title=Qualification APK::commit $GITHUB_SHA, run $GITHUB_RUN_ID, $SIZE bytes, sha256 $SHA"
           test "$SIZE" -gt 1000000 || { echo "::error::package is implausibly small"; exit 1; }
           test "$LIBS" -ge 2 || { echo "::error::package carries fewer native libraries than Qt needs"; exit 1; }
           # The package is a *qualification* artifact: it exists so a person with the
           # target device can test this exact build. It is uploaded as a CI artifact
           # (retained 30 days) and is not published as a release.
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
 
       - name: Upload the qualification APK
         uses: actions/upload-artifact@v4
         with:
           name: koma-san-qualification-apk
-          path: dist/koma-san-qualification.apk
+          # The package, its checksum and the sheet that names its commit: a tester who can
+          # only download the artifact still has everything needed to install and to prove
+          # what they installed.
+          path: |
+            dist/koma-san-qualification.apk
+            dist/koma-san-qualification.apk.sha256
+            dist/QUALIFY.txt
           retention-days: 30
           if-no-files-found: error
 
       - name: Qualification notes
         run: |
-          echo "::notice::qualification APK: artifact 'koma-san-qualification-apk' ($APK_SIZE bytes, arm64-v8a, debug). Physical-device qualification status: pending (no device attached to CI)."
+          echo "::notice::qualification APK: artifact 'koma-san-qualification-apk' ($APK_SIZE bytes, arm64-v8a, debug, sha256 in QUALIFY.txt). Physical-device qualification status: pending (no device attached to CI); the protocol and the report form are docs/architecture/26 and 28."
+          {
+            echo "### Qualification package"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| APK | koma-san-qualification.apk |"
+            echo "| bytes | $APK_SIZE |"
+            echo "| commit | \`$GITHUB_SHA\` |"
+            echo "| run | $GITHUB_RUN_ID |"
+            echo "| sha256 | \`$APK_SHA256\` |"
+            echo
+            echo "Install: \`adb install -r koma-san-qualification.apk\`. Protocol: docs/architecture/26; report form: docs/architecture/28."
+          } >> "$GITHUB_STEP_SUMMARY"
