@@ -599,12 +599,14 @@ jobs:
           echo "::notice::Gradle build finished"
 
       - name: Audit what the build produced
+        continue-on-error: true
         # A successful Gradle run proves the sources compile; it says nothing about
         # whether Android will accept the file. This step reads every APK the build
         # left behind with the platform's own tools (aapt2, apksigner, zipalign) and
         # says, per file, whether it is installable and why not.
         run: |
-          set -uo pipefail
+          set -euo pipefail
+          trap 'echo "::error::audit step line $LINENO failed: $BASH_COMMAND"' ERR
           BT="$ANDROID_HOME/build-tools/34.0.0"
           echo "::notice::Qt for Android $QT_ANDROID_VERSION, ABI $QT_ANDROID_ABI, build-tools 34.0.0"
           mapfile -t APKS < <(find build-android -name '*.apk' -type f | sort)
@@ -620,12 +622,10 @@ jobs:
             echo "=== $apk ==="
             echo "bytes=$(stat -c%s "$apk")  sha256=$(sha256sum "$apk" | cut -d' ' -f1)"
             tools/apk-audit.sh "$apk" "$BT" || true
-            if [ "$i" -le 6 ]; then
-              summary=$(tools/apk-audit.sh "$apk" "$BT" 2>&1 \
-                | grep -E "verdict=|signature=|package=|minSdk=|targetSdk=|native-code=|entry:classes.dex|zipalign=" \
-                | tr '\n' '; ' | cut -c1-900)
-              echo "::notice title=APK $i: ${apk#build-android/}::$summary"
-            fi
+            summary=$(bash tools/apk-audit.sh "$apk" "$BT" 2>&1 \
+              | grep -E "verdict=|signature|package=|minSdk=|targetSdk=|native-code=|entry:|zipalign=|abi\." \
+              | tr '\n' '; ' | cut -c1-900 || true)
+            echo "::notice title=APK-$i::${apk#build-android/} :: ${summary:-<no audit output>}"
           done
 
       - name: Verify the package
@@ -650,12 +650,13 @@ jobs:
           fi
           echo "candidate packages:"
           printf '  %s\n' $FINAL
+          echo "::notice title=selection::candidates: $(printf '%s ' $FINAL)"
           APK=""
           n=0
           for candidate in $FINAL; do
             n=$((n + 1))
             LOG="/tmp/apk-audit-$n.txt"
-            if tools/apk-audit.sh "$candidate" "$BT" > "$LOG" 2>&1; then
+            if bash tools/apk-audit.sh "$candidate" "$BT" > "$LOG" 2>&1; then
               APK="$candidate"
               echo "::notice title=APK install audit::${candidate#build-android/} passes: $(grep -E 'audit: (signature|package|minSdk|targetSdk|native-code)=' "$LOG" | tr '\n' '; ' | cut -c1-600)"
               break
