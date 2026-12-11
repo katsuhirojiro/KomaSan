@@ -650,7 +650,7 @@ jobs:
             exit 1
           fi
           SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r' || true)
-          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: true" /tmp/sign-verify.txt | tr '\n' '; ' || true)
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: (true|false)" /tmp/sign-verify.txt | tr '\n' '; ' || true)
           echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
           echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
 
@@ -770,7 +770,7 @@ jobs:
           | bytes | $APK_SIZE |
           | sha256 | \`$APK_SHA256\` |
           | abi | arm64-v8a, minSdk 28, targetSdk 34 |
-          | signing | the committed qualification key (v1+v2+v3) |
+          | signing | the committed qualification key, `android/SIGNING.md` |
 
           ### Install on the tablet
 
@@ -1074,7 +1074,7 @@ jobs:
             exit 1
           fi
           SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r' || true)
-          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: true" /tmp/sign-verify.txt | tr '\n' '; ' || true)
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: (true|false)" /tmp/sign-verify.txt | tr '\n' '; ' || true)
           echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification-x86_64.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
           echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
 

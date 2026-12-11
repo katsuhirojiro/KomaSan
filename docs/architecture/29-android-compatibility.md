@@ -57,7 +57,7 @@ stopped at step 2.
 | Alias / passwords | `komasan` / `komasan-qualification` (documented in `android/SIGNING.md`) |
 | Subject | `CN=Koma-San Qualification, O=Koma-San, C=AE` |
 | Certificate SHA-256 | `c7edd4ce487dd660c253ef138e97c5d733eb5eca11742373288c285e145d0fd0` |
-| Schemes | v1, v2 and v3 (v3 confirmed by `apksigner verify` on the published file) |
+| Schemes | `apksigner` is asked for v1, v2 and v3; what the published file actually carries is what `apksigner verify` prints, and that is the line the job reports |
 
 It is committed deliberately: successive qualification builds must share a certificate or
 Android refuses to *update* one with the other, and a per-run debug keystore would have forced
@@ -75,7 +75,7 @@ proof of consistency, not of authorship — and it must never sign a store relea
 | `targetSdk` | 34 | same | behaviour under 35+ platform requirements (16 KB page alignment) is unverified |
 | Graphics | OpenGL ES 2.0 minimum | Qt Quick's OpenGL RHI backend; the emulator runs on SwiftShader software GL, which is a stricter-than-typical GLES implementation | no Vulkan claim; no per-GPU claim; frame rate on Mali/Adreno hardware is unmeasured |
 | Play services | none | the package declares no Google dependency; the APK is standalone | — |
-| Signing | one committed qualification key | `apksigner verify` on the published asset | not a distribution key |
+| Signing | one committed qualification key | `apksigner verify` on the published asset: `signature=valid`, signer `c7edd4ce…0fd0` | not a distribution key; the scheme mix is reported per build, not assumed |
 | Install path | direct APK download, `adb install -r`, in-place update over an earlier qualification build | release asset + same-signer rule | no Play Store, no split APK, no bundletool |
 
 **On the OpenGL ES question.** The build does not raise Qt's graphics floor: Qt Quick on
