@@ -42,11 +42,10 @@ Item {
     property int brushButtons: 0
     property int modeButtons: 0
 
-    //! Hand the repeaters their sizes. A repeater that is handed its model *once*,
-    //! while the editor is still wiring the controller in, keeps the size it was born
-    //! with — the built application showed eight brushes in the catalogue and an empty
-    //! column, so the size is now pushed whenever the catalogue or the controller
-    //! changes, not left to a binding.
+    //! Hand the repeaters their sizes. The rail is built while its window is still
+    //! wiring the controller in, so the catalogue is empty at construction and arrives
+    //! a moment later; the sizes are pushed on every change rather than left to a
+    //! binding that would have to be re-evaluated in the right order.
     function syncModels() {
         brushRepeater.model = catalog.length;
         modeRepeater.model = controller ? controller.toolModeNames.length : 0;
@@ -159,10 +158,10 @@ Item {
                 // catalogue entry, indexed into the catalogue.
                 model: 0
                 delegate: RailButton {
-                    // The button names itself when it arrives. A name built by a
-                    // binding that reads the repeater's index was empty in the built
-                    // application (eight delegates, no names); the counter cannot be
-                    // undefined, and delegates complete in model order.
+                    // The button names itself when it arrives, from the rail's own
+                    // counter: delegates complete in model order, so the names are
+                    // the catalogue's order, and nothing depends on the repeater's
+                    // index being visible inside an inline component.
                     Component.onCompleted: {
                         objectName = "railBrush" + rail.brushButtons;
                         rail.brushButtons++;

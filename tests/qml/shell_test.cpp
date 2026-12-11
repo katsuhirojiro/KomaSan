@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <cstdio>
 
 #include <QFileInfo>
@@ -74,18 +75,30 @@ void dumpTree(const QObject* root, int depth = 0, int* budget = nullptr) {
                  root->metaObject()->className(), qPrintable(root->objectName()));
     std::fflush(stderr);
     for (const QObject* child : root->children()) dumpTree(child, depth + 1, budget);
+    if (const auto* item = qobject_cast<const QQuickItem*>(root)) {
+        for (const QQuickItem* child : item->childItems()) {
+            if (child->parent() == root) continue;   // already listed above
+            dumpTree(child, depth + 1, budget);
+        }
+    }
 }
 
 //! The rail's buttons, in the order they stand on it. Discovery is by class name and
 //! position, not by objectName: a delegate's name is a convenience, its presence and
 //! its place are the behaviour under test.
-QList<QQuickItem*> railButtons(const QObject* root) {
+QList<QQuickItem*> railButtons(const QQuickItem* root) {
     QList<QQuickItem*> buttons;
-    for (QObject* object : root->findChildren<QObject*>()) {
-        const QString type = QString::fromLatin1(object->metaObject()->className());
-        if (!type.startsWith(QStringLiteral("RailButton"))) continue;
-        if (auto* item = qobject_cast<QQuickItem*>(object)) buttons << item;
-    }
+    // A repeater's delegates are *visual* children of the column that holds the
+    // repeater: they are not in the QObject child list, so findChild cannot see them
+    // and this walk has to use childItems().
+    std::function<void(const QQuickItem*)> walk = [&](const QQuickItem* item) {
+        for (QQuickItem* child : item->childItems()) {
+            const QString type = QString::fromLatin1(child->metaObject()->className());
+            if (type.startsWith(QStringLiteral("RailButton"))) buttons << child;
+            walk(child);
+        }
+    };
+    walk(root);
     std::sort(buttons.begin(), buttons.end(), [](QQuickItem* a, QQuickItem* b) {
         return a->mapToScene(QPointF(0, 0)).y() < b->mapToScene(QPointF(0, 0)).y();
     });
