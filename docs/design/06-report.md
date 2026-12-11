@@ -391,8 +391,76 @@ this run; `I` = implemented, awaiting the device; `X` = incomplete.
 | 15 | Storyboard: template visibility and lock | X | the template layer is born locked; there is no UI toggle to hide or unlock it |
 | 16 | Recovery hardened beyond one journal and a 4 s throttle, data-loss window documented | V | `recovery_test` 170 checks including failed save, repeated recovery, older snapshot; window stated in §II.7 |
 | 17 | Layout audit: 3 workspaces × compact/expanded × landscape/portrait × RH/LH | X | not executed — no display and no device in this environment (§II.5) |
-| 18 | Installable qualification APK, device protocol, no fabricated device results | I | APK built and uploaded (run `48661756872`); protocol in docs 26; status pending |
+| 18 | Installable qualification APK, device protocol, no fabricated device results | I | APK built and uploaded (run `48752292320`, `koma-san-qualification-apk`, 16 831 134 bytes); protocol in docs 26; status pending |
 
 Count: 12 `V`, 3 `I`, 2 `X`, and row 1 is `V` for the controls the suites press — which is
 the honest reading of "every visible control": every control is either pressed by a test or
 named in §II.5 as unexamined.
+
+## III. The unified shell phase, recorded
+
+Part II described an application with three workspaces and no way to start work. This part
+records the phase that made it one application with a launch experience, a project concept
+and the drawing interface's tool rail — and the eight defects the new runtime suite found in
+it.
+
+### III.1 What changed, and what did not
+
+Added: `AppShell.qml` (one window: menu bar, browser or editor, dialogs, status line),
+`ProjectBrowser.qml`, `NewProjectView.qml` (type screen → that type's settings),
+`ToolRail.qml` (scrollable tool column, hold-and-drag size and opacity), `BrushMenu.qml`,
+`ToolIcon.qml`, a rewritten `main.cpp`, `Page::dpi` and `.koma` **format v4**.
+
+Not changed: the shared document, the history, the recovery journal, the animation link
+architecture, the X-sheet, the canvas, the renderer. Every command in the new shell calls an
+entry point that already existed; the shell adds a way in, not a second engine.
+
+`IllustrationWindow.qml` did not become a second application: it is loaded into the shell by
+a `Loader` and keeps the object names the older suites press.
+
+### III.2 New evidence
+
+CI run **48752292320**: `build-test` green (18 targets, all green, `shell_test` included),
+`android-build` green, APK artifact `koma-san-qualification-apk` at 16 831 134 bytes.
+
+`tests/qml/shell_test.cpp`: fifteen cases in a real offscreen window, listed with what each
+claims in docs 27 §27.10. They press the controls an artist presses: menu items emit their
+own `triggered` (the action, not the platform's popup), buttons receive real mouse events,
+the dials receive a real press, six moves and a release.
+
+### III.3 The phase's own acceptance criteria, re-run
+
+| # | Criterion (the brief's list) | | Evidence / why not |
+| --- | --- | --- | --- |
+| 19 | One APK holds all three project types | V | the same binary opens Illustration, Storyboard and Animation projects (`shell_test` cases 2–5); `android-build` packages that binary |
+| 20 | One unified top menu, every entry a real action | V | `everyMenuHasRealActions`: File, Edit, View, Project, Help; the entries that cannot act are disabled, and no entry is a placeholder |
+| 21 | File menu works: New, Open, Save, Save As, Close, Recent | V | cases 6–8, 14: Save As writes, Close clears, Open reads back, recents survive a new window, closing a dirty project asks |
+| 22 | New Project offers all three types with type-appropriate configuration | V | case 4 presses the assistant itself: a storyboard is offered a template and *not* a frame rate; case 5 shows the animation's frame rate and range |
+| 23 | A new project enters the correct workspace | V | cases 2, 4, 5: workspace 0, 1 and 2 respectively |
+| 24 | Existing formats and architecture still work | V | the other 17 test targets are unchanged and green in the same run; a pre-v4 file reads as 72 dpi |
+| 25 | The tool panel scrolls and follows the reference | V | case 9: eight brushes and six modes, fingertip targets, the column scrolls on a 1000 × 520 window, tools are reached by scrolling |
+| 26 | Size and opacity by vertical finger drag, continuous, no drawing | V | cases 10–12: 60 px doubles the size, the readout says the value, both clamp, the artwork revision does not move |
+| 27 | The brush menu works and the brush name is visible | V | case 13: the name is at the top, pressing it opens the menu, choosing reaches the document with an undoable stroke and switches the tool mode for a vector brush |
+| 28 | Tool changes affect rendered strokes | V | case 13's stroke is taken with the chosen brush and is undoable; `canvas_test`/`vector_ui_test` keep their own rendering assertions |
+| 29 | Controls work in both handedness modes | I | the rail crosses the canvas and the canvas keeps its size (case 15); touch reach with either hand on glass is the device protocol's item |
+| 30 | Canvas responsiveness preserved | I | the interaction budgets of §II.3 are unchanged in this run and pass; no budget was measured *while dragging a dial* |
+| 31 | Save, reopen and recovery still work | V | cases 7–8 plus the unchanged `recovery_test` and `workflow_test` in the same run |
+
+Count across the whole document after this phase: Part II's 12 `V` / 3 `I` / 2 `X` plus this
+phase's 11 `V` / 2 `I` / 0 `X` — **23 `V`, 5 `I`, 2 `X`**. The two `X` rows are unchanged
+from Part II (storyboard template visibility and lock; the state-by-state layout audit).
+
+### III.4 What the suite found
+
+Eight defects, all in the application, all fixed; docs 27 §27.9 has the table. Three of them
+would have shipped silently: a project-info dialog that never updated, four brush icons that
+were all pencils, and two tool modes with no glyph. Two of them were only visible because
+the test walks the interface the way Qt actually parents it (a repeater's delegates are
+visual children, not QObject children).
+
+### III.5 What is still not claimed
+
+The APK was not run on a device; stylus pressure, reach on glass, frame rate on a tablet and
+the four-breakpoint layout audit remain outstanding (§II.5, §II.6, docs 26). The X-sheet view
+still logs a binding-loop warning and one undefined `flickableDirection` on a document with
+no scene; both predate this phase and are not fixed by it.
