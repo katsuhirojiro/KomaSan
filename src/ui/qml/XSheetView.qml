@@ -600,7 +600,10 @@ Rectangle {
         clip: true
         model: root.sheet ? root.sheet.rowCount : 0
         boundsBehavior: Flickable.StopAtBounds
-        flickableDirection: Flickable.BothDirections
+        // Both axes scroll and the content is larger than the view on both, so the
+        // default (auto) direction already allows both. Naming a direction here
+        // asked for an enum value this Qt no longer knows, which the log reported as
+        // "Unable to assign [undefined] to FlickableDirection" on every sheet.
         //! Rows are as wide as the sheet, so horizontal scrolling is the ListView's
         //! own and needs no second scroll container.
         contentWidth: root.sheet ? root.sheet.levelCount * root.levelWidth : 0

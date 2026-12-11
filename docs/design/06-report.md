@@ -462,5 +462,7 @@ visual children, not QObject children).
 
 The APK was not run on a device; stylus pressure, reach on glass, frame rate on a tablet and
 the four-breakpoint layout audit remain outstanding (§II.5, §II.6, docs 26). The X-sheet view
-still logs a binding-loop warning and one undefined `flickableDirection` on a document with
-no scene; both predate this phase and are not fixed by it.
+still logs one binding-loop warning on the row repeater's `model`; it predates this phase, the
+sheet's item budgets pass with it, and it is not fixed by it. The undefined
+`flickableDirection` that used to accompany it is gone: the line named an enum value this Qt
+no longer knows, and the sheet now takes the default, which already allows both axes.

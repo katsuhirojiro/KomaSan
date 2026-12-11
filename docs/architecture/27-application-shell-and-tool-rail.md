@@ -222,6 +222,8 @@ sixteen cases, each in a real offscreen window:
 * **Two window sizes only.** 1200 × 860 and 1000 × 520 (the short window the rail scrolls
   in). The state-by-state layout audit across four breakpoints and two handednesses is
   still the outstanding item of docs 06 §II.5.
-* **The X-sheet view still warns** about a binding loop on its repeater's model and one
-  undefined `flickableDirection` when it is loaded on a document without a scene. Those are
-  pre-existing in `XSheetView.qml`, not introduced here, and not fixed here.
+* **The X-sheet view still warns** about a binding loop on its row repeater's `model`. It is
+  pre-existing in `XSheetView.qml`, not introduced here, and not fixed here; the sheet's item
+  budgets pass with it. One warning that used to sit beside it is gone: the sheet named a
+  `flickableDirection` this Qt no longer knows, and now takes the default, which already
+  allows both axes.
