@@ -178,11 +178,12 @@ jobs:
               print(f"::error::{name} FAILED")
               section = log.split(f"Test: {name}", 1)
               body = section[1] if len(section) > 1 else log
-              # One annotation per failing test: the whole section, trimmed.
-              # Verbatim from the start of the section: the first FAIL! line is
-              # the one that names the assertion and its message, and a filtered
-              # list kept losing it.
-              head = [l.strip() for l in body.splitlines() if l.strip()][:26]
+              # Only the fault lines. A whole section overflowed the annotation
+              # budget and the test that actually failed was the part that fell
+              # off the end; the assertion, its two values and the file:line are
+              # what a diagnosis needs, and they are at most five lines.
+              head = [l.strip() for l in body.splitlines()
+                      if l.strip().startswith(('FAIL!', 'QFATAL', 'Received signal'))][:4]
               for line in head:
                   print(f"::error::  {line[:300]}")
               # A crashed test (segfault, abort, timeout) ends the section before any

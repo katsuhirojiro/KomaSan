@@ -81,11 +81,13 @@ QPointingDevice* eraserDevice() {
     return &device;
 }
 
+//! The platform's own test touchscreen. A hand-constructed QPointingDevice is not
+//! registered with Qt's input-device registry, so Qt Quick cannot resolve it when a
+//! touch arrives and drops the event before hit-testing - which is exactly the
+//! behaviour this suite is here to catch.
 QPointingDevice* touchDevice() {
-    static QPointingDevice device(
-        QStringLiteral("KomaSan test touchscreen"), 4103, QInputDevice::DeviceType::TouchScreen,
-        QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 10, 0);
-    return &device;
+    static QPointingDevice* device = QTest::createTouchDevice();
+    return device;
 }
 
 }  // namespace
