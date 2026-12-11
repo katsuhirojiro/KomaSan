@@ -196,20 +196,47 @@ private:
     Q_PROPERTY(QString recoverableSummary READ recoverableSummary NOTIFY recoverableChanged)
     Q_PROPERTY(bool hasVectorSelection READ hasVectorSelection NOTIFY vectorSelectionChanged)
     Q_PROPERTY(QString vectorSelectionLabel READ vectorSelectionLabel NOTIFY vectorSelectionChanged)
+    //! Recent projects, newest first: {path, title, kind}. Persisted in QSettings,
+    //! so the project browser survives a restart without any account or cloud.
+    Q_PROPERTY(QVariantList recentProjects READ recentProjects NOTIFY recentProjectsChanged)
 
 public:
     explicit CanvasController(QObject* parent = nullptr);
     ~CanvasController() override;
 
+    // --- recent projects -------------------------------------------------
+    QVariantList recentProjects() const { return m_recent; }
+    //! Record a project the artist opened or saved, newest first, at most eight
+    //! entries, duplicates moved to the top. Persisted in QSettings.
+    Q_INVOKABLE void rememberRecentProject(const QString& path);
+    Q_INVOKABLE void clearRecentProjects();
+
     // --- document -------------------------------------------------------
-    Q_INVOKABLE bool newIllustration(int width, int height);
-    Q_INVOKABLE bool newStoryboard(int pages, int width, int height);
+    Q_INVOKABLE bool newIllustration(int width, int height, int dpi = 72);
+    Q_INVOKABLE bool newStoryboard(int pages, int width, int height, int dpi = 72);
+    //! A traditional animation project: one page, its X-sheet, the requested frame
+    //! rate and an initial length in frames. The sheet's rows are blank: the first
+    //! stroke still creates the first drawing (decision D-7).
+    Q_INVOKABLE bool newAnimationProject(int width, int height, int fps, int frames,
+                                         int dpi = 72);
+    //! What the current project is, for the Project → Info dialog and the shell.
+    Q_INVOKABLE QVariantMap projectSummary() const;
+    //! A sane place to put a project that has never been saved: the document's own
+    //! title in the platform's documents directory, with a .koma suffix.
+    Q_INVOKABLE QString suggestedProjectPath() const;
+    //! Every brush the pipeline can draw with: index, name, category, size,
+    //! opacity, hardness and whether it erases or produces vector strokes. The
+    //! brush menu is built from this, so it cannot drift from the renderer.
+    Q_INVOKABLE QVariantList brushCatalog() const;
+    //! Press a named brush into service (the menu's action). Returns false when the
+    //! name is unknown, so a menu entry can never select nothing.
+    Q_INVOKABLE bool selectBrushByName(const QString& name);
     //! The storyboard template workflow: import one image, generate `pages`
     //! independent pages, each with a locked template layer that references the
     //! *same* stored asset. The image is decoded once and stored once; nothing is
     //! copied per page. Replaces the current pages (the document's assets stay).
     Q_INVOKABLE bool importStoryboardTemplate(const QString& path, int pages,
-                                              int width, int height);
+                                              int width, int height, int dpi = 72);
     Q_INVOKABLE bool save(const QString& path);
     Q_INVOKABLE bool load(const QString& path);
     //! Saves to the current path, and marks the document clean only when the file
@@ -500,6 +527,7 @@ signals:
     //! A close was refused because the document is dirty: the workspace asks the
     //! artist what to do. Emitted from the window's close guard, never swallowed.
     void closeRequested();
+    void recentProjectsChanged();
 
 private:
     void reportError(const QString& message);
@@ -657,6 +685,9 @@ private:
     std::int64_t m_rateWindowUs = 0;
     int m_rateCount = 0;
     std::int64_t m_lastSampleArrivalUs = 0;
+
+    // --- recent projects ---------------------------------------------------
+    QVariantList m_recent;
 };
 
 }  // namespace koma::ui

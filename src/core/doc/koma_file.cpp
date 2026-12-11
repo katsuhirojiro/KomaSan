@@ -5,6 +5,7 @@
 
 #include "animation/xsheet/serialise.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -270,6 +271,7 @@ EncodeResult encodeDocument(const Document& document) {
         header.str(page.name);
         header.u32(static_cast<std::uint32_t>(page.width));
         header.u32(static_cast<std::uint32_t>(page.height));
+        header.u16(static_cast<std::uint16_t>(std::clamp(page.dpi, 1, 2400)));
         header.u32(static_cast<std::uint32_t>(page.layers.size()));
         payload.u32(kTagPage);
         payload.u32(static_cast<std::uint32_t>(header.bytes().size()));
@@ -454,6 +456,9 @@ LoadResult decodeDocument(const std::uint8_t* data, std::size_t size) {
             page.name = body.str();
             page.width = static_cast<int>(body.u32());
             page.height = static_cast<int>(body.u32());
+            // Version 4 writes the intended print resolution here; older files
+            // simply have none, and 72 dpi is the honest default for them.
+            if (version >= 4) page.dpi = static_cast<int>(body.u16());
             body.u32();  // layer count: layers arrive as their own sections
             document.pages.push_back(std::move(page));
             break;

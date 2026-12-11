@@ -30,8 +30,8 @@
 
 namespace koma::doc {
 
-inline constexpr std::uint16_t kKomaFormatVersion = 3;
-//! Files this build can read: 2 (no animation links) and 3.
+inline constexpr std::uint16_t kKomaFormatVersion = 4;
+//! Files this build can read: 2 (no animation links), 3, and 4 (page dpi).
 inline constexpr std::uint16_t kMinReadableVersion = 2;
 inline constexpr char kKomaMagic[4] = {'K', 'O', 'M', 'A'};
 

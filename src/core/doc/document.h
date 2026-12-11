@@ -44,6 +44,10 @@ struct Page {
     std::string name;
     int width = 0;   //!< document pixels
     int height = 0;
+    //! Intended print resolution, dots per inch. Metadata: it is stored, shown in
+    //! the project summary and used for the physical size line, but it never
+    //! rescales artwork - a page is its pixel grid (docs 05).
+    int dpi = 72;
     std::vector<Layer> layers;
     //! The page's X-sheet, live and typed — the same `anim::Scene` the engine
     //! edits, not a serialised copy. Absent on pages that carry no animation

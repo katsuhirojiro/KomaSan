@@ -41,7 +41,13 @@ set(KOMA_CANVAS_QML
     ../../src/ui/qml/IllustrationWindow.qml
     ../../src/ui/qml/LayerPanel.qml
     ../../src/ui/qml/BrushStudio.qml
-    ../../src/ui/qml/InputInspector.qml)
+    ../../src/ui/qml/InputInspector.qml
+    ../../src/ui/qml/ToolRail.qml
+    ../../src/ui/qml/BrushMenu.qml
+    ../../src/ui/qml/ToolIcon.qml
+    ../../src/ui/qml/AppShell.qml
+    ../../src/ui/qml/ProjectBrowser.qml
+    ../../src/ui/qml/NewProjectView.qml)
 
 function(add_canvas_test name source)
     qt_add_executable(${name} ${source} ${KOMA_CANVAS_SOURCES})
@@ -111,6 +117,26 @@ qt_add_resources(animate_draw_test "animate_draw_test_qml"
     FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
 add_test(NAME animate_draw_test COMMAND animate_draw_test)
 set_tests_properties(animate_draw_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+# The application shell: the menu bar, the project browser, New Project for all
+# three project types, the scrollable tool rail, the hold-and-drag size and opacity
+# dials, the brush menu and the brush name. It compiles the sheet controller because
+# creating an animation project has to produce a real X-sheet.
+qt_add_executable(shell_test shell_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
+target_include_directories(shell_test PRIVATE ../../src/ui/qml)
+target_link_libraries(shell_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(shell_test "shell_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME shell_test COMMAND shell_test)
+set_tests_properties(shell_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 # The X-sheet scrolling benchmark (docs 23 §A2): a 1,200-row, 3-column sheet and a

@@ -53,7 +53,9 @@ struct SheetRig {
     //! Wire the window to the document the controller already holds. A benchmark
     //! builds its sheet *before* the window exists: the cost of filling the sheet
     //! is not the cost of scrolling it.
-    bool attach() {
+    //! `source` is what the window loads. The default is the drawing window; the
+    //! shell test passes `qrc:/AppShell.qml` and gets the same wiring inside it.
+    bool attach(const QUrl& source = QUrl(QStringLiteral("qrc:/IllustrationWindow.qml"))) {
         view.guard = &canvas;
         koma::ui::followCanvasPage(sheet, canvas);
         // Previews: the sheet asks the canvas for a drawing's revision and hands
@@ -71,7 +73,7 @@ struct SheetRig {
             {{QStringLiteral("controller"), QVariant::fromValue<QObject*>(&canvas)},
              {QStringLiteral("sheet"), QVariant::fromValue<QObject*>(&sheet)},
              {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)}});
-        view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
+        view.setSource(source);
         if (view.status() != QQuickView::Ready) {
             for (const QQmlError& error : view.errors()) qWarning("%s", qPrintable(error.toString()));
             return false;

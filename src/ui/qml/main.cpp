@@ -1,9 +1,19 @@
-// Koma-San — X-sheet workspace entry point.
+// Koma-San — application entry point.
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
-// The application shell is deliberately thin: the controller owns the engine and
-// the QML file is the workspace. Nothing here holds document state.
+// One application: the window loads `AppShell.qml`, which owns the menu bar, the
+// project browser and the drawing window that hosts Illustration, Storyboard and
+// Animate. Nothing here holds document state — the controllers own the engine and
+// the QML owns the screens.
+//
+// Command line (used by the tests and the smoke job, never by an artist):
+//   --illustration           start with a 1600x1200 illustration project open
+//   --storyboard N           start with an N-page storyboard project open
+//   --animation F            start with an F-frame animation project at 24 fps
+//   --open PATH              start with the project at PATH open
+//   --sheet                  start the standalone X-sheet window (sheet work only)
+//   --smoke-test MS          render, then quit after MS milliseconds with code 0
 #include "brush_preview.h"
 #include "canvas_controller.h"
 #include "canvas_input_area.h"
@@ -23,18 +33,24 @@
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
 
-    // `--illustration` opens the drawing workspace; the X-sheet stays the default
-    // so the existing smoke test keeps its meaning.
     const QStringList arguments = app.arguments();
-    // `--storyboard N`: the same drawing workspace, opened on an N-page board, so
-    // storyboard pages and illustration pages are the *same* document and the same
-    // canvas rather than two features that look alike.
-    const int storyboardIndex = arguments.indexOf(QStringLiteral("--storyboard"));
-    const int storyboardPages = storyboardIndex >= 0 && storyboardIndex + 1 < arguments.size()
-                                    ? arguments.at(storyboardIndex + 1).toInt()
-                                    : 0;
-    const bool illustration =
-        arguments.contains(QStringLiteral("--illustration")) || storyboardPages > 1;
+    const auto intAfter = [&arguments](const QString& flag, int fallback) {
+        const int index = arguments.indexOf(flag);
+        if (index < 0 || index + 1 >= arguments.size()) return fallback;
+        bool ok = false;
+        const int value = arguments.at(index + 1).toInt(&ok);
+        return ok ? value : fallback;
+    };
+    const auto stringAfter = [&arguments](const QString& flag) {
+        const int index = arguments.indexOf(flag);
+        return index >= 0 && index + 1 < arguments.size() ? arguments.at(index + 1) : QString();
+    };
+
+    const bool sheetOnly = arguments.contains(QStringLiteral("--sheet"));
+    const bool illustration = arguments.contains(QStringLiteral("--illustration"));
+    const int storyboardPages = intAfter(QStringLiteral("--storyboard"), 0);
+    const int animationFrames = intAfter(QStringLiteral("--animation"), 0);
+    const QString openPath = stringAfter(QStringLiteral("--open"));
 
     qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
     qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
@@ -42,65 +58,64 @@ int main(int argc, char** argv) {
 
     koma::ui::SheetController controller;
     koma::ui::CanvasController canvasController;
-    // The image provider is owned by the engine once registered (below), so it is
-    // created before the engine exists but registered before the first QML load.
     auto* thumbnails = new koma::ui::ThumbnailProvider();
-    app.setApplicationName(illustration ? QStringLiteral("Koma-San Illustration")
-                                       : QStringLiteral("Koma-San X-sheet"));
+    app.setApplicationName(QStringLiteral("Koma-San"));
+    app.setApplicationVersion(QStringLiteral("0.1"));
+    app.setOrganizationName(QStringLiteral("Koma-San"));
 
-    if (!illustration && !controller.newDocument(4, 24, 2)) {
-        qWarning("could not create the sample document");
+    // --- one project, if the command line asked for one ---------------------
+    bool documentCreated = false;
+    if (storyboardPages > 0) {
+        documentCreated = canvasController.newStoryboard(storyboardPages, 1600, 1200);
+    } else if (animationFrames > 0) {
+        documentCreated = canvasController.newAnimationProject(1600, 1200, 24, animationFrames);
+    } else if (illustration) {
+        documentCreated = canvasController.newIllustration(1600, 1200);
+    } else if (!openPath.isEmpty()) {
+        documentCreated = canvasController.load(openPath);
+    }
+    if ((illustration || storyboardPages > 0 || animationFrames > 0 || !openPath.isEmpty()) &&
+        !documentCreated) {
+        qWarning("could not create the project asked for on the command line");
         return 1;
     }
 
     koma::ui::GuardedQuickView view;
     view.guard = &canvasController;  // no close without a decision about unsaved work
     view.setResizeMode(QQuickView::SizeRootObjectToView);
-    if (illustration) {
-        const bool created = storyboardPages > 1
-                                 ? canvasController.newStoryboard(storyboardPages, 1600, 1200)
-                                 : canvasController.newIllustration(1600, 1200);
-        if (!created) {
-            qWarning("could not create the sample page");
+
+    if (sheetOnly) {
+        if (!controller.newDocument(4, 24, 2)) {
+            qWarning("could not create the sample document");
             return 1;
         }
-        // One document, two views of it: the sheet controller follows whichever
-        // page the canvas is on, and holds no document of its own (docs 21).
-        koma::ui::followCanvasPage(controller, canvasController);
-        // Previews: the sheet asks the canvas when a drawing's artwork changed and
-        // hands the rendered pixels to the provider. Neither controller learns
-        // about the other's internals; the wiring is here, once.
-        controller.setArtworkRevisionFn([&canvasController](std::uint32_t pageId) {
-            return canvasController.pageArtworkRevision(pageId);
-        });
-        controller.setThumbnailSink([thumbnails](const QString& key, int width, int height,
-                                                 const std::vector<std::uint8_t>& rgba) {
-            thumbnails->publish(key, width, height, rgba);
-        });
-        static koma::ui::WorkspaceBridge bridge(canvasController, controller);
-        view.engine()->addImageProvider(QStringLiteral("koma-thumb"), thumbnails);
-        view.setInitialProperties({{QStringLiteral("controller"),
-                                    QVariant::fromValue<QObject*>(&canvasController)},
-                                   {QStringLiteral("sheet"),
-                                    QVariant::fromValue<QObject*>(&controller)},
-                                   {QStringLiteral("bridge"),
-                                    QVariant::fromValue<QObject*>(&bridge)}});
-        view.setSource(QUrl(QStringLiteral("qrc:/IllustrationWindow.qml")));
-    } else {
         view.setInitialProperties({{QStringLiteral("sheet"),
                                     QVariant::fromValue<QObject*>(&controller)}});
         view.setSource(QUrl(QStringLiteral("qrc:/XSheetView.qml")));
+    } else {
+        // The sheet follows whichever page the canvas is on, including after a new
+        // project replaces the document (docs 21).
+        koma::ui::followCanvasPage(controller, canvasController);
+        static koma::ui::WorkspaceBridge bridge(canvasController, controller);
+        view.engine()->addImageProvider(QStringLiteral("koma-thumb"), thumbnails);
+        view.setInitialProperties(
+            {{QStringLiteral("controller"), QVariant::fromValue<QObject*>(&canvasController)},
+             {QStringLiteral("sheet"), QVariant::fromValue<QObject*>(&controller)},
+             {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)},
+             {QStringLiteral("openEditorOnStart"), documentCreated}});
+        view.setSource(QUrl(QStringLiteral("qrc:/AppShell.qml")));
     }
     if (view.status() != QQuickView::Ready) {
         for (const QQmlError& error : view.errors())
             qWarning("%s", qPrintable(error.toString()));
         return 2;
     }
-    if (illustration && view.rootObject() != nullptr)
-        // The workspace may only ask; the window decides. Closing is the shell's
-        // job, which is why the dialog has no `Qt.quit()` of its own.
-        QObject::connect(view.rootObject(), SIGNAL(closeAccepted()), &view, SLOT(close()));
-    view.resize(illustration ? 1400 : 1280, illustration ? 900 : 800);
+    // The editor may only ask; the window decides. Closing is the shell's job, so
+    // the dialog itself never quits the application.
+    if (!sheetOnly && view.rootObject() != nullptr)
+        QObject::connect(view.rootObject(), SIGNAL(windowCloseAccepted()), &view,
+                         SLOT(close()));
+    view.resize(1400, 900);
     view.show();
 
     // `--smoke-test N`: render, then quit after N ms with a success code. Used by

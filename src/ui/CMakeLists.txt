@@ -44,6 +44,12 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/LayerPanel.qml
         qml/BrushStudio.qml
         qml/InputInspector.qml
+        qml/AppShell.qml
+        qml/ProjectBrowser.qml
+        qml/NewProjectView.qml
+        qml/ToolRail.qml
+        qml/BrushMenu.qml
+        qml/ToolIcon.qml
 )
 
 set_target_properties(koma_xsheet PROPERTIES

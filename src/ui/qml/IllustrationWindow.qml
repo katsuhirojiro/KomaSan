@@ -78,8 +78,61 @@ Rectangle {
     //! dialog can never close the application by itself.
     signal closeAccepted()
 
+    //! The shell owns the project list; the window owns the *question*. Asking for a
+    //! new project or for the browser goes through the same dialog as closing, so an
+    //! artist cannot lose work through one door that the others guard.
+    signal projectNewRequested()
+    signal projectClosed()
+
+    //! Path an "open project" action is waiting to use, once the prompt is answered.
+    property string pendingPath: ""
+
+    //! Which workspace a document of this kind belongs in.
+    function workspaceForDocument() {
+        if (!root.controller) return 0
+        const kind = root.controller.projectSummary().kind
+        return kind === 2 ? 2 : kind === 1 ? 1 : 0
+    }
+
+    function openBrushMenu() {
+        toolRail.openBrushMenu()
+    }
+
+    function doOpenPath() {
+        if (!root.controller || root.pendingPath.length === 0) return false
+        if (!root.controller.load(root.pendingPath)) {
+            root.errorText(root.controller.lastError)
+            return false
+        }
+        root.workspace = root.workspaceForDocument()
+        root.errorText(qsTr("Opened %1").arg(root.pendingPath))
+        return true
+    }
+
+    function requestNewProject() {
+        if (!root.controller || !root.controller.dirty) { root.projectNewRequested(); return }
+        root.pendingAction = "newproject"
+        unsavedDialog.open()
+    }
+
+    function requestOpenPath(path) {
+        root.pendingPath = path
+        if (!root.controller || !root.controller.dirty) { root.doOpenPath(); return }
+        root.pendingAction = "openpath"
+        unsavedDialog.open()
+    }
+
+    function requestCloseProject() {
+        if (!root.controller || !root.controller.dirty) { root.projectClosed(); return }
+        root.pendingAction = "closeproject"
+        unsavedDialog.open()
+    }
+
     function runPending(action) {
         if (action === "close") { root.closeAccepted(); return }
+        if (action === "newproject") { root.projectNewRequested(); return }
+        if (action === "closeproject") { root.projectClosed(); return }
+        if (action === "openpath") { root.doOpenPath(); return }
         if (action === "new") {
             root.workspace = 0
             root.controller.newIllustration(1600, 1200)
@@ -268,6 +321,17 @@ Rectangle {
                     elide: Text.ElideRight
                     text: ""
                 }
+                // The brush in hand, by name, at the top of the drawing interface.
+                // It is also the second door to the brush menu (the rail's tool icon
+                // is the first), so a finger that is already up here does not have
+                // to travel to the edge.
+                Button {
+                    objectName: "activeBrushLabel"
+                    id: activeBrushLabel
+                    flat: true
+                    text: root.controller ? root.controller.toolName : ""
+                    onClicked: toolRail.openBrushMenu()
+                }
                 Label {
                     objectName: "workspaceLabel"
                     color: "#9aa0aa"
@@ -388,6 +452,21 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
+
+            // --- the tool rail (reference layout) ------------------------
+            // A scrollable column of tools on the edge of the drawing surface and,
+            // beside it, the hold-and-drag size/opacity dials. Mirrored by the row
+            // above, so a left-handed artist reaches them with the same hand.
+            ToolRail {
+                id: toolRail
+                objectName: "toolRailHost"
+                controller: root.controller
+                leftHanded: root.leftHanded
+                Layout.fillHeight: true
+                Layout.preferredWidth: 120
+                Layout.minimumWidth: 120
+                Layout.maximumWidth: 120
+            }
 
             // --- canvas --------------------------------------------------
             Item {

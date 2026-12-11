@@ -3,6 +3,19 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "canvas_controller.h"
 
+#include <QDir>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
+
+namespace {
+//! Where the project browser's recent list lives. One key, one place: the reader
+//! (the constructor), the writer (rememberRecentProject) and the clear action all
+//! use it, so they cannot drift apart.
+constexpr char kRecentKey[] = "shell/recentProjects";
+constexpr int kRecentLimit = 8;
+}  // namespace
+
 #include <QDebug>
 #include <QDateTime>
 #include <QDir>
@@ -88,6 +101,12 @@ void LayerListModel::refresh() {
 CanvasController::CanvasController(QObject* parent)
     : QObject(parent), m_layerModel(this) {
     m_clock.start();
+    // The project browser's list is the only thing this class reads from disk at
+    // startup, and it reads it here so the first frame of the browser is complete.
+    {
+        QSettings settings;
+        m_recent = settings.value(QLatin1String(kRecentKey)).toList();
+    }
     // Every edit reports itself through `historyChanged`, including the ones that
     // do not rebuild the layer list (a stroke, a shape, a vector move). The dirty
     // dot is derived from that one signal instead of from nine call sites.
@@ -132,7 +151,7 @@ CanvasController::~CanvasController() = default;
 
 // --- document ---------------------------------------------------------------
 
-bool CanvasController::newIllustration(int width, int height) {
+bool CanvasController::newIllustration(int width, int height, int dpi) {
     if (width <= 0 || height <= 0) {
         reportError(tr("A page needs a positive size"));
         return false;
@@ -144,6 +163,7 @@ bool CanvasController::newIllustration(int width, int height) {
     m_document.metadata.title = "Untitled";
     m_document.kind = koma::doc::DocumentKind::Illustration;
     m_document.addPage(width, height, "Page 1");
+    if (koma::doc::Page* page = m_document.pageAt(0)) page->dpi = std::clamp(dpi, 1, 2400);
     m_history.clear();
     m_history.markClean();
     m_cache.clear();
@@ -162,7 +182,7 @@ bool CanvasController::newIllustration(int width, int height) {
     return true;
 }
 
-bool CanvasController::newStoryboard(int pages, int width, int height) {
+bool CanvasController::newStoryboard(int pages, int width, int height, int dpi) {
     if (pages < 1 || width <= 0 || height <= 0) {
         reportError(tr("A storyboard needs at least one page"));
         return false;
@@ -175,7 +195,11 @@ bool CanvasController::newStoryboard(int pages, int width, int height) {
     // A blank storyboard has no imported reference yet, so there is no template
     // layer to add; pages are independent from the start (docs 18 §1).
     m_document.pages.clear();
-    for (int i = 0; i < pages; ++i) m_document.addPage(width, height, "Page " + std::to_string(i + 1));
+    for (int i = 0; i < pages; ++i) {
+        m_document.addPage(width, height, "Page " + std::to_string(i + 1));
+        if (koma::doc::Page* page = m_document.pageAt(i))
+            page->dpi = std::clamp(dpi, 1, 2400);
+    }
     m_document.kind = koma::doc::DocumentKind::Storyboard;
     m_history.clear();
     m_history.markClean();
@@ -190,6 +214,197 @@ bool CanvasController::newStoryboard(int pages, int width, int height) {
     emit cameraChanged();
     emit historyChanged();
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Project creation (the New Project assistant) and the shell's queries.
+//
+// Three project types, one document model: an illustration is one page, a
+// storyboard is N pages of the same kind, an animation is one page that carries
+// an X-sheet. Nothing here invents a second document type; the assistant only
+// chooses how many pages to make and whether the first one is animated.
+// ---------------------------------------------------------------------------
+
+bool CanvasController::newAnimationProject(int width, int height, int fps, int frames,
+                                           int dpi) {
+    if (width <= 0 || height <= 0) {
+        reportError(tr("A page needs a positive size"));
+        return false;
+    }
+    const int clampedFps = std::clamp(fps, 1, 60);
+    const int clampedFrames = std::clamp(frames, 2, 10000);
+    // Build it as an illustration first (that is the same page the canvas draws
+    // on), then give that page its sheet. No history entry is pushed: a new
+    // project has nothing to undo yet, and "undo" must not be able to leave an
+    // animation project without the sheet it was created with.
+    if (!newIllustration(width, height, dpi)) return false;
+    {
+        QMutexLocker lock(&m_mutex);
+        if (!m_document.enableAnimation(0)) {
+            lock.unlock();
+            reportError(tr("This page could not take an X-sheet"));
+            return false;
+        }
+        koma::doc::Page* page = m_document.pageAt(0);
+        if (page && page->scene) {
+            page->scene->fps = koma::anim::Rational{clampedFps, 1};
+            for (koma::anim::Level& level : page->scene->levels) {
+                level.sheet.assign(static_cast<std::size_t>(clampedFrames),
+                                   koma::anim::Exposure::blank());
+            }
+        }
+        m_document.kind = koma::doc::DocumentKind::Animation;
+        m_frame = 0;
+        m_history.markClean();
+        lock.unlock();
+    }
+    emit documentChanged();
+    emit frameChanged();
+    emit historyChanged();
+    emit dirtyChanged();
+    return true;
+}
+
+QVariantMap CanvasController::projectSummary() const {
+    QVariantMap summary;
+    const koma::doc::Document& document = m_document;
+    summary.insert(QStringLiteral("title"),
+                   QString::fromStdString(document.metadata.title.empty()
+                                              ? std::string("Untitled")
+                                              : document.metadata.title));
+    summary.insert(QStringLiteral("kind"), int(document.kind));
+    summary.insert(QStringLiteral("pages"), document.pageCount());
+    summary.insert(QStringLiteral("page"), m_pageIndex + 1);
+    const koma::doc::Page* page = document.pageAt(m_pageIndex);
+    if (page) {
+        summary.insert(QStringLiteral("width"), page->width);
+        summary.insert(QStringLiteral("height"), page->height);
+        summary.insert(QStringLiteral("dpi"), page->dpi);
+        // The physical size is the only thing the dpi is *for*; it is shown rather
+        // than silently stored, so a 6000 px page at 72 dpi visibly says 2117 mm.
+        const double inch = 25.4;
+        summary.insert(QStringLiteral("widthMm"),
+                       page->dpi > 0 ? double(page->width) / page->dpi * inch : 0.0);
+        summary.insert(QStringLiteral("heightMm"),
+                       page->dpi > 0 ? double(page->height) / page->dpi * inch : 0.0);
+        summary.insert(QStringLiteral("animated"), page->hasAnimation());
+        summary.insert(QStringLiteral("fps"),
+                       page->hasAnimation() ? int(page->scene->fps.numerator /
+                                                  std::max(1, page->scene->fps.denominator))
+                                            : 0);
+        summary.insert(QStringLiteral("frames"),
+                       page->hasAnimation() ? page->scene->rowCount() : 0);
+    }
+    summary.insert(QStringLiteral("path"), m_currentPath);
+    summary.insert(QStringLiteral("dirty"), dirty());
+    return summary;
+}
+
+QString CanvasController::suggestedProjectPath() const {
+    QString directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (directory.isEmpty()) directory = QDir::homePath();
+    QString base = QString::fromStdString(m_document.metadata.title);
+    if (base.trimmed().isEmpty()) base = QStringLiteral("Untitled");
+    // A title is user text; a file name is not. Keep it simple and safe.
+    base.replace(QRegularExpression(QStringLiteral("[^\\w \\-]+")), QStringLiteral("_"));
+    base = base.trimmed();
+    if (base.isEmpty()) base = QStringLiteral("Untitled");
+    return QDir(directory).filePath(base + QStringLiteral(".koma"));
+}
+
+QVariantList CanvasController::brushCatalog() const {
+    QVariantList catalog;
+    for (int i = 0; i < koma::paint::brushCount(); ++i) {
+        const koma::paint::BrushId id = koma::paint::brushAt(i);
+        const koma::paint::BrushSpec spec = koma::paint::brushSpec(id);
+        // Categories are the artist's words, not the enum's: they group the menu.
+        QString category;
+        switch (id) {
+        case koma::paint::BrushId::Pencil:
+        case koma::paint::BrushId::SketchPencil:
+            category = tr("Sketching");
+            break;
+        case koma::paint::BrushId::InkPen:
+        case koma::paint::BrushId::TechnicalPen:
+            category = tr("Inking");
+            break;
+        case koma::paint::BrushId::Marker:
+        case koma::paint::BrushId::Shading:
+            category = tr("Shading");
+            break;
+        case koma::paint::BrushId::VectorPen:
+            category = tr("Vector");
+            break;
+        case koma::paint::BrushId::Eraser:
+            category = tr("Erasing");
+            break;
+        }
+        // The menu shows the *current* size and opacity for this brush, not the
+        // factory default: a size the artist set must survive a trip through the
+        // menu and come back the same.
+        const koma::paint::BrushSpec* live =
+            i < static_cast<int>(m_specs.size()) ? &m_specs[static_cast<std::size_t>(i)]
+                                                 : nullptr;
+        const double radius = live ? double(live->radiusPx) : double(spec.radiusPx);
+        const double alpha = live ? double(live->alpha) : double(spec.alpha);
+        catalog.push_back(QVariantMap{{QStringLiteral("index"), i},
+                                      {QStringLiteral("name"),
+                                       QString::fromUtf8(koma::paint::brushName(id))},
+                                      {QStringLiteral("category"), category},
+                                      {QStringLiteral("size"), radius},
+                                      {QStringLiteral("opacity"), alpha},
+                                      {QStringLiteral("hardness"), double(spec.hardness)},
+                                      {QStringLiteral("grain"), double(spec.grain)},
+                                      {QStringLiteral("eraser"), spec.eraser},
+                                      {QStringLiteral("vector"), spec.vector}});
+    }
+    return catalog;
+}
+
+bool CanvasController::selectBrushByName(const QString& name) {
+    for (int i = 0; i < koma::paint::brushCount(); ++i) {
+        if (QString::fromUtf8(koma::paint::brushName(koma::paint::brushAt(i))) == name) {
+            setBrushIndex(i);
+            return true;
+        }
+    }
+    reportError(tr("There is no brush called \"%1\"").arg(name));
+    return false;
+}
+
+// --- recent projects -------------------------------------------------------
+
+void CanvasController::rememberRecentProject(const QString& path) {
+    if (path.trimmed().isEmpty()) return;
+    QVariantMap entry;
+    entry.insert(QStringLiteral("path"), path);
+    entry.insert(QStringLiteral("title"),
+                 QString::fromStdString(m_document.metadata.title.empty()
+                                            ? std::string("Untitled")
+                                            : m_document.metadata.title));
+    entry.insert(QStringLiteral("kind"), int(m_document.kind));
+    QVariantList updated;
+    updated.push_back(entry);
+    for (const QVariant& item : m_recent) {
+        const QVariantMap existing = item.toMap();
+        if (existing.value(QStringLiteral("path")).toString() == path) continue;
+        // The label follows the document, not the history: reopening a project
+        // under a new title must not leave the old one in the list forever.
+        updated.push_back(existing);
+        if (updated.size() >= kRecentLimit) break;
+    }
+    m_recent = updated;
+    QSettings settings;
+    settings.setValue(QLatin1String(kRecentKey), m_recent);
+    emit recentProjectsChanged();
+}
+
+void CanvasController::clearRecentProjects() {
+    if (m_recent.isEmpty()) return;
+    m_recent.clear();
+    QSettings settings;
+    settings.setValue(QLatin1String(kRecentKey), m_recent);
+    emit recentProjectsChanged();
 }
 
 bool CanvasController::save(const QString& path) {
@@ -212,6 +427,9 @@ bool CanvasController::save(const QString& path) {
     refreshRecoverable();
     emit dirtyChanged();
     emit documentChanged();
+    // Saving is what "recent" means: the file exists and the artist will want it
+    // back. This is the only writer besides a successful load.
+    rememberRecentProject(path);
     return true;
 }
 
@@ -410,6 +628,8 @@ bool CanvasController::load(const QString& path) {
     emit cameraChanged();
     emit historyChanged();
     emit dirtyChanged();
+    // Opening a project puts it at the top of the browser's list.
+    rememberRecentProject(path);
     return true;
 }
 
@@ -746,8 +966,8 @@ bool CanvasController::movePageDown() {
     return true;
 }
 
-bool CanvasController::importStoryboardTemplate(const QString& path, int pages,
-                                                int width, int height) {
+bool CanvasController::importStoryboardTemplate(const QString& path, int pages, int width,
+                                                int height, int dpi) {
     if (pages < 1 || width <= 0 || height <= 0) {
         reportError(tr("A storyboard needs at least one page"));
         return false;
@@ -783,6 +1003,9 @@ bool CanvasController::importStoryboardTemplate(const QString& path, int pages,
         return false;
     }
     m_document.metadata.title = QFileInfo(path).baseName().toStdString();
+    for (int i = 0; i < m_document.pageCount(); ++i) {
+        if (koma::doc::Page* page = m_document.pageAt(i)) page->dpi = std::clamp(dpi, 1, 2400);
+    }
     m_history.clear();
     m_cache.clear();
     m_pageIndex = 0;
