@@ -649,8 +649,8 @@ jobs:
             head -10 /tmp/sign-verify.txt | sed 's/^/::error::  /'
             exit 1
           fi
-          SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r')
-          SCHEMES=$(grep -oE "Verified using v[0-9] scheme \([A-Za-z0-9]+\): true" /tmp/sign-verify.txt | tr '\n' ' ')
+          SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r' || true)
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: true" /tmp/sign-verify.txt | tr '\n' '; ' || true)
           echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
           echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
 
