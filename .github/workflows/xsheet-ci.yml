@@ -636,7 +636,7 @@ jobs:
                  --ks "$KS" --ks-type PKCS12 \
                  --ks-pass pass:komasan-qualification \
                  --ks-key-alias komasan --key-pass pass:komasan-qualification \
-                 --min-sdk-version 28 \
+                 --min-sdk-version 23 \
                  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
                  dist/koma-san-qualification.apk > /tmp/sign.txt 2>&1; then
             echo "::error::apksigner could not sign the package"

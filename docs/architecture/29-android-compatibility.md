@@ -57,7 +57,7 @@ stopped at step 2.
 | Alias / passwords | `komasan` / `komasan-qualification` (documented in `android/SIGNING.md`) |
 | Subject | `CN=Koma-San Qualification, O=Koma-San, C=AE` |
 | Certificate SHA-256 | `c7edd4ce487dd660c253ef138e97c5d733eb5eca11742373288c285e145d0fd0` |
-| Schemes | `apksigner` is asked for v1, v2 and v3; what the published file actually carries is what `apksigner verify` prints, and that is the line the job reports |
+| Schemes | v1, v2 and v3. The first signed build (run `48826741101`) reported `v1: false, v2: false, v3: true` — apksigner had been told the minimum SDK was 28 and considered v1/v2 redundant. The signing hint is now 23, so v1 and v2 are written too: the same file is then readable by every package parser from API 23 up, while the manifest's own `minSdk` stays 28 and nothing is claimed below it |
 
 It is committed deliberately: successive qualification builds must share a certificate or
 Android refuses to *update* one with the other, and a per-run debug keystore would have forced
