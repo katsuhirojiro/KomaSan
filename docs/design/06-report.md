@@ -391,7 +391,7 @@ this run; `I` = implemented, awaiting the device; `X` = incomplete.
 | 15 | Storyboard: template visibility and lock | X | the template layer is born locked; there is no UI toggle to hide or unlock it |
 | 16 | Recovery hardened beyond one journal and a 4 s throttle, data-loss window documented | V | `recovery_test` 170 checks including failed save, repeated recovery, older snapshot; window stated in §II.7 |
 | 17 | Layout audit: 3 workspaces × compact/expanded × landscape/portrait × RH/LH | X | not executed — no display and no device in this environment (§II.5) |
-| 18 | Installable qualification APK, device protocol, no fabricated device results | I | APK built and uploaded (run `48755401884`, `koma-san-qualification-apk`, 16 831 135 bytes); protocol in docs 26; status pending |
+| 18 | Installable qualification APK, device protocol, no fabricated device results | I | APK built and uploaded (run `48758845756`, `koma-san-qualification-apk`, 16 831 337 bytes); protocol in docs 26; status pending |
 
 Count: 12 `V`, 3 `I`, 2 `X`, and row 1 is `V` for the controls the suites press — which is
 the honest reading of "every visible control": every control is either pressed by a test or
@@ -420,8 +420,8 @@ a `Loader` and keeps the object names the older suites press.
 
 ### III.2 New evidence
 
-CI run **48755401884**: `build-test` green (18 targets, all green, `shell_test` included),
-`android-build` green, APK artifact `koma-san-qualification-apk` at 16 831 135 bytes.
+CI run **48758845756**: `build-test` green (18 targets, all green, `shell_test` included),
+`android-build` green, APK artifact `koma-san-qualification-apk` at 16 831 337 bytes.
 
 `tests/qml/shell_test.cpp`: sixteen cases in a real offscreen window, listed with what each
 claims in docs 27 §27.10. They press the controls an artist presses: menu items emit their
@@ -465,4 +465,6 @@ the four-breakpoint layout audit remain outstanding (§II.5, §II.6, docs 26). T
 still logs one binding-loop warning on the row repeater's `model`; it predates this phase, the
 sheet's item budgets pass with it, and it is not fixed by it. The undefined
 `flickableDirection` that used to accompany it is gone: the line named an enum value this Qt
-no longer knows, and the sheet now takes the default, which already allows both axes.
+no longer knows — reproduced in isolation, the same five words appear from
+`Flickable.BothDirections` alone — and the sheet now takes the default, which already allows
+both axes.

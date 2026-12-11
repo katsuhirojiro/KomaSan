@@ -1,8 +1,8 @@
 # 27. The application shell, the project flow and the tool rail
 
-Status: **implemented and verified on the host**, in CI run **48755401884** (`build-test`
+Status: **implemented and verified on the host**, in CI run **48758845756** (`build-test`
 and `android-build` both green; `shell_test` exit 0; the other 17 test targets unchanged
-and green; APK artifact `koma-san-qualification-apk`, 16 831 135 bytes). Nothing in this
+and green; APK artifact `koma-san-qualification-apk`, 16 831 337 bytes). Nothing in this
 document is a device result: no Android hardware is attached to the automation, and the
 stylus, the glass and the frame rate on a tablet remain unqualified (docs 26).
 
@@ -190,7 +190,7 @@ the catalogue order from memory instead of reading `kToolOrder`.
 
 ## 27.10 Evidence
 
-CI run **48755401884**, `build-test` and `android-build` both green. `shell_test` exit 0,
+CI run **48758845756**, `build-test` and `android-build` both green. `shell_test` exit 0,
 sixteen cases, each in a real offscreen window:
 
 | # | Case | Claim |
