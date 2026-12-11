@@ -63,6 +63,19 @@ QPoint centreOf(QQuickItem* item) {
     return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
 }
 
+//! The object tree of one item, written to stderr: when a delegate is not where it
+//! should be, the only useful question is what *is* there.
+void dumpTree(const QObject* root, int depth = 0, int* budget = nullptr) {
+    int local = 80;
+    if (budget == nullptr) budget = &local;
+    if (*budget <= 0 || root == nullptr) return;
+    --*budget;
+    std::fprintf(stderr, "[tree] %*s%s '%s'\n", depth * 2, "",
+                 root->metaObject()->className(), qPrintable(root->objectName()));
+    std::fflush(stderr);
+    for (const QObject* child : root->children()) dumpTree(child, depth + 1, budget);
+}
+
 //! The rail's buttons, in the order they stand on it. Discovery is by class name and
 //! position, not by objectName: a delegate's name is a convenience, its presence and
 //! its place are the behaviour under test.
@@ -476,6 +489,7 @@ void ShellTest::toolRailScrollsAndSelects() {
     QCOMPARE(rail->property("brushButtons").toInt(), 8);
     QCOMPARE(rail->property("modeButtons").toInt(), modeCount);
 
+    dumpTree(rail);
     const QList<QQuickItem*> buttons = railButtons(rail);
     QStringList seen;
     for (QQuickItem* button : buttons) seen << button->objectName();
