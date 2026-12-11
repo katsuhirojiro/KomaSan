@@ -8,7 +8,7 @@ operator runs, and the form their result goes into.
 
 | Claim | Evidence | Status |
 | --- | --- | --- |
-| The same C++/QML source configures and packages for Android | CI job `android-build`: `cmake --build --target apk` succeeds, `koma-san-qualification.apk`, 19,790,220 bytes, 66 native libraries | **Verified (build)** |
+| The same C++/QML source configures and packages for Android | CI job `android-build`: `cmake --build --target apk` succeeds, `koma-san-qualification.apk`, 19,819,028 bytes, 66 native libraries, sha256 published with the artifact (docs 28 §28.2) | **Verified (build)** |
 | The application runs, draws and navigates | desktop/offscreen runtime suites (17 targets) | **Verified (host)** |
 | It runs on Android | nothing | **Not verified** |
 | Pressure, tilt, palm rejection on a stylus | core + pipeline tests with synthetic samples | **Implemented, not physically qualified** |
@@ -18,17 +18,33 @@ operator runs, and the form their result goes into.
 ## 26.2 The artifact
 
 CI artifact `koma-san-qualification-apk` (30-day retention on the workflow run) contains
-`koma-san-qualification.apk`:
+three files, so that the package and its provenance travel together:
 
-* package `org.komasan.app`, debug-signed, `arm64-v8a`, minSdk 28, targetSdk 34;
-* build it from a commit you want to test: the artifact is per-run, so record the run id.
+* `koma-san-qualification.apk` — package `org.komasan.app`, debug-signed, `arm64-v8a`,
+  minSdk 28, targetSdk 34;
+* `koma-san-qualification.apk.sha256` — the hash, as `sha256sum -c` expects it;
+* `QUALIFY.txt` — commit, run, build time, byte count, sha256, native library count and the
+  install line.
 
-Install:
+The hash is computed in the job that built the package, so it identifies *that* build; it is
+also printed as a notice on the run. Download it from the run that matches the commit you
+mean to test:
+
+```
+gh run download <run-id> -n koma-san-qualification-apk -D qualify
+cd qualify && sha256sum -c koma-san-qualification.apk.sha256
+```
+
+Install (and check the hash first — do not install on a mismatch):
 
 ```
 adb install -r koma-san-qualification.apk
 adb shell pm list packages | grep komasan        # expect: package:org.komasan.app
 ```
+
+`tools/qualify-device.sh verify-apk`, `install`, `identify`, `watch`, `memory`, `shot`,
+`crash-report` and `stop` do the collection steps this protocol asks for, and write their
+output as timestamped evidence; they decide nothing.
 
 ## 26.3 Target device
 
@@ -118,7 +134,10 @@ Run each step and write the observed result beside it. "Pass" means *observed*, 
 
 ## 26.5 Where the result goes
 
-Append a section to this file:
+The form is `docs/architecture/28-redmi-pad-se-qualification.md`, which carries every item of
+this protocol (and of the application-shell brief) as a row with its own evidence column, and
+which starts at *not tested* because no device has run it. A short summary may also be
+appended here:
 
 ```
 ## Result — <date>, Redmi Pad SE (6 GB), Android <version>, build <fingerprint>

@@ -2,7 +2,8 @@
 
 Status: **implemented and verified on the host**, in CI run **48758845756** (`build-test`
 and `android-build` both green; `shell_test` exit 0; the other 17 test targets unchanged
-and green; APK artifact `koma-san-qualification-apk`, 16 831 337 bytes). Nothing in this
+and green; APK artifact `koma-san-qualification-apk`, 16.8 MB zipped — the packaged APK's own
+identity, hash included, is docs 28 §28.2). Nothing in this
 document is a device result: no Android hardware is attached to the automation, and the
 stylus, the glass and the frame rate on a tablet remain unqualified (docs 26).
 
