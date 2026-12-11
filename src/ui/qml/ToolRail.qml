@@ -137,8 +137,6 @@ Item {
             Repeater {
                 model: rail.catalog
                 delegate: RailButton {
-                    required property int index
-                    required property var modelData
                     objectName: "railBrush" + index
                     iconKind: rail.iconFor(modelData.name)
                     active: rail.controller && rail.controller.brushIndex === index
@@ -165,8 +163,6 @@ Item {
             Repeater {
                 model: rail.controller ? rail.controller.toolModeNames : []
                 delegate: RailButton {
-                    required property int index
-                    required property var modelData
                     objectName: "railMode" + index
                     iconKind: 8 + index      // freehand, line, curve, select
                     active: rail.controller && rail.controller.toolMode === index

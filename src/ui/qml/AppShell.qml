@@ -320,9 +320,9 @@ Rectangle {
         id: fileMenu
         objectName: "fileMenu"
         // Touch: a menu row is a fingertip, not a mouse row.
-        delegate: MenuItem { implicitHeight: 44; implicitWidth: 260 }
 
         MenuItem {
+            implicitHeight: 44
             objectName: "fileNewProject"
             text: qsTr("New Project…")
             onTriggered: shell.projectOpen && shell.editorItem()
@@ -330,18 +330,21 @@ Rectangle {
                          : browser.startNewProject()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "fileOpenProject"
             text: qsTr("Open Project…")
             onTriggered: openProjectDialog.open()
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "fileSave"
             text: qsTr("Save")
             enabled: shell.projectOpen && shell.controller
             onTriggered: shell.saveProject()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "fileSaveAs"
             text: qsTr("Save As…")
             enabled: shell.projectOpen && shell.controller
@@ -354,6 +357,7 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "fileCloseProject"
             text: qsTr("Close Project")
             enabled: shell.projectOpen
@@ -361,6 +365,7 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "fileRecentHeader"
             text: qsTr("Recent Projects")
             enabled: false
@@ -370,6 +375,7 @@ Rectangle {
         // delegate factory, and four entries is what a tablet shows without
         // scrolling a menu.
         MenuItem {
+            implicitHeight: 44
             objectName: "fileRecent0"
             visible: shell.controller && shell.controller.recentProjects.length > 0
             text: shell.controller && shell.controller.recentProjects.length > 0
@@ -377,6 +383,7 @@ Rectangle {
             onTriggered: shell.openProjectPath(shell.controller.recentProjects[0].path)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "fileRecent1"
             visible: shell.controller && shell.controller.recentProjects.length > 1
             text: shell.controller && shell.controller.recentProjects.length > 1
@@ -384,6 +391,7 @@ Rectangle {
             onTriggered: shell.openProjectPath(shell.controller.recentProjects[1].path)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "fileRecent2"
             visible: shell.controller && shell.controller.recentProjects.length > 2
             text: shell.controller && shell.controller.recentProjects.length > 2
@@ -391,6 +399,7 @@ Rectangle {
             onTriggered: shell.openProjectPath(shell.controller.recentProjects[2].path)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "fileRecent3"
             visible: shell.controller && shell.controller.recentProjects.length > 3
             text: shell.controller && shell.controller.recentProjects.length > 3
@@ -398,6 +407,7 @@ Rectangle {
             onTriggered: shell.openProjectPath(shell.controller.recentProjects[3].path)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "fileRecentClear"
             text: qsTr("Clear recent list")
             enabled: shell.controller && shell.controller.recentProjects.length > 0
@@ -408,9 +418,9 @@ Rectangle {
     Menu {
         id: editMenu
         objectName: "editMenu"
-        delegate: MenuItem { implicitHeight: 44; implicitWidth: 240 }
 
         MenuItem {
+            implicitHeight: 44
             objectName: "editUndo"
             text: shell.controller && shell.controller.undoLabel.length > 0
                   ? qsTr("Undo %1").arg(shell.controller.undoLabel) : qsTr("Undo")
@@ -418,6 +428,7 @@ Rectangle {
             onTriggered: shell.controller.undo()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "editRedo"
             text: shell.controller && shell.controller.redoLabel.length > 0
                   ? qsTr("Redo %1").arg(shell.controller.redoLabel) : qsTr("Redo")
@@ -426,6 +437,7 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "editBrushMenu"
             text: qsTr("Brushes…")
             enabled: shell.projectOpen && shell.editorItem() !== null
@@ -435,12 +447,14 @@ Rectangle {
             }
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "editAddRasterLayer"
             text: qsTr("Add raster layer")
             enabled: shell.projectOpen && shell.controller
             onTriggered: if (shell.controller) shell.controller.addRasterLayer()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "editAddVectorLayer"
             text: qsTr("Add vector layer")
             enabled: shell.projectOpen && shell.controller
@@ -451,21 +465,23 @@ Rectangle {
     Menu {
         id: viewMenu
         objectName: "viewMenu"
-        delegate: MenuItem { implicitHeight: 44; implicitWidth: 260 }
 
         MenuItem {
+            implicitHeight: 44
             objectName: "viewIllustration"
             text: qsTr("Illustration")
             enabled: shell.projectOpen
             onTriggered: shell.setWorkspace(0)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "viewStoryboard"
             text: qsTr("Storyboard")
             enabled: shell.projectOpen
             onTriggered: shell.setWorkspace(1)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "viewAnimate"
             text: qsTr("Animate")
             enabled: shell.projectOpen
@@ -473,6 +489,7 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "viewTogglePanel"
             text: shell.editorItem() && shell.editorItem().sidePanelOpen
                   ? qsTr("Hide inspector") : qsTr("Show inspector")
@@ -483,24 +500,28 @@ Rectangle {
             }
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "viewFit"
             text: qsTr("Fit to window")
             enabled: shell.projectOpen && shell.controller
             onTriggered: if (shell.controller) shell.controller.zoomToFit()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "viewZoomIn"
             text: qsTr("Zoom in")
             enabled: shell.projectOpen && shell.controller
             onTriggered: if (shell.controller) shell.controller.zoomAt(0, 0, 1.25)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "viewZoomOut"
             text: qsTr("Zoom out")
             enabled: shell.projectOpen && shell.controller
             onTriggered: if (shell.controller) shell.controller.zoomAt(0, 0, 1 / 1.25)
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "viewRotate"
             text: qsTr("Rotate 90°")
             enabled: shell.projectOpen && shell.controller
@@ -508,6 +529,7 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "viewLeftHanded"
             text: qsTr("Left-handed layout")
             checkable: true
@@ -523,9 +545,9 @@ Rectangle {
     Menu {
         id: projectMenu
         objectName: "projectMenu"
-        delegate: MenuItem { implicitHeight: 44; implicitWidth: 280 }
 
         MenuItem {
+            implicitHeight: 44
             objectName: "projectInfo"
             text: qsTr("Project info…")
             enabled: shell.projectOpen && shell.controller
@@ -533,24 +555,28 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "projectAddPage"
             text: qsTr("Add page")
             enabled: shell.projectOpen && shell.controller
             onTriggered: if (shell.controller) shell.controller.addPage()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "projectDuplicatePage"
             text: qsTr("Duplicate page")
             enabled: shell.projectOpen && shell.controller
             onTriggered: if (shell.controller) shell.controller.duplicatePage()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "projectDeletePage"
             text: qsTr("Delete page")
             enabled: shell.projectOpen && shell.controller && shell.controller.pageCount > 1
             onTriggered: if (shell.controller) shell.controller.deletePage()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "projectPageManager"
             text: qsTr("Page manager…")
             enabled: shell.projectOpen && shell.editorItem() !== null
@@ -561,6 +587,7 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem {
+            implicitHeight: 44
             objectName: "projectXSheet"
             text: qsTr("X-sheet")
             enabled: shell.projectOpen && shell.editorItem() !== null
@@ -574,14 +601,15 @@ Rectangle {
     Menu {
         id: helpMenu
         objectName: "helpMenu"
-        delegate: MenuItem { implicitHeight: 44; implicitWidth: 260 }
 
         MenuItem {
+            implicitHeight: 44
             objectName: "helpAbout"
             text: qsTr("About Koma-San")
             onTriggered: aboutDialog.open()
         }
         MenuItem {
+            implicitHeight: 44
             objectName: "helpShortcuts"
             text: qsTr("Gestures and controls")
             onTriggered: gesturesDialog.open()

@@ -85,13 +85,11 @@ Popup {
 
             delegate: Item {
                 id: row
-                required property int index
-                required property var modelData
                 width: list.width
                 height: 58
 
                 readonly property bool current: menu.controller
-                                                 && menu.controller.brushIndex === row.index
+                                                 && menu.controller.brushIndex === index
 
                 Rectangle {
                     anchors.fill: parent
@@ -114,13 +112,13 @@ Popup {
 
                     Rectangle {
                         anchors.centerIn: parent
-                        width: Math.min(36, 8 + row.modelData.size * 0.9)
+                        width: Math.min(36, 8 + modelData.size * 0.9)
                         height: width
                         radius: width / 2
-                        color: row.modelData.eraser ? "#20242b" : "#dfe6f2"
-                        opacity: row.modelData.eraser ? 1 : Math.max(0.15, row.modelData.opacity)
-                        border.color: row.modelData.eraser ? "#8a93a3" : "transparent"
-                        border.width: row.modelData.eraser ? 1 : 0
+                        color: modelData.eraser ? "#20242b" : "#dfe6f2"
+                        opacity: modelData.eraser ? 1 : Math.max(0.15, modelData.opacity)
+                        border.color: modelData.eraser ? "#8a93a3" : "transparent"
+                        border.width: modelData.eraser ? 1 : 0
                     }
                     // Grain and a hard edge are visible as a rim, not as a number.
                     Rectangle {
@@ -129,9 +127,9 @@ Popup {
                         height: width
                         radius: width / 2
                         color: "transparent"
-                        border.width: Math.max(0, 3 * (1 - row.modelData.hardness))
+                        border.width: Math.max(0, 3 * (1 - modelData.hardness))
                         border.color: "#ffffff"
-                        opacity: row.modelData.eraser ? 0 : 0.10 * row.modelData.grain
+                        opacity: modelData.eraser ? 0 : 0.10 * modelData.grain
                     }
                 }
 
@@ -144,8 +142,8 @@ Popup {
                     spacing: 2
 
                     Label {
-                        objectName: "brushName" + row.index
-                        text: row.modelData.name
+                        objectName: "brushName" + index
+                        text: modelData.name
                         color: "#e6eaf2"
                         font.pixelSize: 14
                         font.bold: row.current
@@ -153,8 +151,8 @@ Popup {
                         width: parent.width
                     }
                     Label {
-                        text: qsTr("%1 · %2").arg(row.modelData.category)
-                                             .arg(row.modelData.vector ? qsTr("vector strokes")
+                        text: qsTr("%1 · %2").arg(modelData.category)
+                                             .arg(modelData.vector ? qsTr("vector strokes")
                                                                        : qsTr("raster"))
                         color: "#8d96a6"
                         font.pixelSize: 11
@@ -170,14 +168,14 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
                     Label {
-                        text: qsTr("%1 px").arg(Math.round(row.modelData.size * 10) / 10)
+                        text: qsTr("%1 px").arg(Math.round(modelData.size * 10) / 10)
                         color: "#a9b4c6"
                         font.pixelSize: 11
                         horizontalAlignment: Text.AlignRight
                         width: 56
                     }
                     Label {
-                        text: qsTr("%1%").arg(Math.round(row.modelData.opacity * 100))
+                        text: qsTr("%1%").arg(Math.round(modelData.opacity * 100))
                         color: "#a9b4c6"
                         font.pixelSize: 11
                         horizontalAlignment: Text.AlignRight
@@ -187,9 +185,9 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    objectName: "brushItem" + row.index
+                    objectName: "brushItem" + index
                     onClicked: {
-                        menu.brushChosen(row.index);
+                        menu.brushChosen(index);
                         menu.close();
                     }
                 }

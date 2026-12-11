@@ -12,6 +12,8 @@
 // the same handler a tap runs.
 #include "sheet_rig.h"
 
+#include <cstdio>
+
 #include <QFileInfo>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -19,6 +21,18 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+
+namespace {
+QtMessageHandler g_previousHandler = nullptr;
+
+//! Qt warnings and QML errors, flushed as they happen. A QML warning that precedes
+//! a crash is the only evidence left afterwards, and Qt's default handler buffers.
+void flushedHandler(QtMsgType type, const QMessageLogContext& context, const QString& text) {
+    std::fprintf(stderr, "[qml] %s\n", qPrintable(text));
+    std::fflush(stderr);
+    if (g_previousHandler) g_previousHandler(type, context, text);
+}
+}  // namespace
 
 using koma::tests::SheetRig;
 using koma::tests::itemNamed;
@@ -116,13 +130,26 @@ void ShellTest::initTestCase() {
     // QSettings and the recovery journal must not touch the developer's real
     // configuration or recovery directory.
     QStandardPaths::setTestModeEnabled(true);
+    g_previousHandler = qInstallMessageHandler(flushedHandler);
     QVERIFY(m_dir.isValid());
 }
 
 void ShellTest::openShell(SheetRig& rig) {
-    QVERIFY(rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml"))));
+    // Breadcrumbs on stderr, flushed: if the process dies inside QML the log names
+    // the phase it died in instead of stopping at the previous PASS line.
+    qInfo("[shell] loading AppShell.qml");
+    std::fprintf(stderr, "[shell] attach AppShell\n");
+    std::fflush(stderr);
+    const bool loaded = rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml")));
+    std::fprintf(stderr, "[shell] attach returned %d\n", int(loaded));
+    std::fflush(stderr);
+    QVERIFY(loaded);
     rig.canvas.setRecoveryDirectory(m_dir.filePath(QStringLiteral("recovery")));
+    std::fprintf(stderr, "[shell] root=%p\n", static_cast<void*>(rig.root()));
+    std::fflush(stderr);
     pump(120);
+    std::fprintf(stderr, "[shell] loaded and pumped\n");
+    std::fflush(stderr);
 }
 
 void ShellTest::shellStartsWithAMenuBarAndABrowser() {
@@ -131,6 +158,8 @@ void ShellTest::shellStartsWithAMenuBarAndABrowser() {
     QObject* shell = rig.root();
     QVERIFY(shell != nullptr);
 
+    std::fprintf(stderr, "[shell] slot: menu bar + browser\n");
+    std::fflush(stderr);
     QVERIFY2(itemNamed(shell, "menuBar") != nullptr, "the shell needs a top menu bar");
     for (const char* name : {"menuFileButton", "menuEditButton", "menuViewButton",
                              "menuProjectButton", "menuHelpButton"}) {

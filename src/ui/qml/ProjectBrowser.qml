@@ -121,8 +121,6 @@ Rectangle {
 
                 delegate: Rectangle {
                     id: recentRow
-                    required property int index
-                    required property var modelData
                     width: ListView.view.width
                     height: 56
                     radius: 10
@@ -137,8 +135,8 @@ Rectangle {
                         anchors.rightMargin: 10
                         spacing: 10
                         Label {
-                            text: recentRow.modelData.title && recentRow.modelData.title.length > 0
-                                  ? recentRow.modelData.title
+                            text: modelData.title && modelData.title.length > 0
+                                  ? modelData.title
                                   : qsTr("Untitled")
                             color: "#e6eaf2"
                             font.pixelSize: 14
@@ -147,15 +145,15 @@ Rectangle {
                             elide: Text.ElideRight
                         }
                         Label {
-                            text: recentRow.modelData.path
+                            text: modelData.path
                             color: "#8d96a6"
                             font.pixelSize: 11
                             Layout.fillWidth: true
                             elide: Text.ElideMiddle
                         }
                         Label {
-                            text: recentRow.modelData.kind === 2 ? qsTr("animation")
-                                : recentRow.modelData.kind === 1 ? qsTr("storyboard")
+                            text: modelData.kind === 2 ? qsTr("animation")
+                                : modelData.kind === 1 ? qsTr("storyboard")
                                 : qsTr("illustration")
                             color: "#7f8b9d"
                             font.pixelSize: 11
@@ -163,8 +161,8 @@ Rectangle {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        objectName: "recentItem" + recentRow.index
-                        onClicked: browser.openRequested(recentRow.modelData.path)
+                        objectName: "recentItem" + index
+                        onClicked: browser.openRequested(modelData.path)
                     }
                 }
             }
