@@ -575,7 +575,11 @@ Rectangle {
                 // on it so a finger resting there cannot draw underneath.
                 Rectangle {
                     objectName: "sidePanel"
-                    visible: root.workspace === 0 && root.sidePanelOpen
+                    // Asking for the advanced brush settings is asking to see them:
+                    // a control that opens inside a closed panel is a control that
+                    // did nothing.
+                    visible: root.workspace === 0 &&
+                             (root.sidePanelOpen || brushStudio.advancedOpen)
                     anchors { top: parent.top; bottom: parent.bottom }
                     // Handedness moves the panel to the hand that uses it. The canvas
                     // underneath is the same size either way: the panel covers, it
@@ -617,6 +621,7 @@ Rectangle {
                         }
 
                         BrushStudio {
+                            id: brushStudio
                             objectName: "brushStudio"
                             Layout.fillWidth: true
                             Layout.preferredHeight: 300
@@ -868,8 +873,8 @@ Rectangle {
         Rectangle {
             objectName: "recoveryBar"
             Layout.fillWidth: true
+            Layout.preferredHeight: 40
             visible: root.controller && root.controller.hasRecoverableWork
-            height: visible ? 40 : 0
             color: "#3a2f16"
             border.color: "#7a6220"
 

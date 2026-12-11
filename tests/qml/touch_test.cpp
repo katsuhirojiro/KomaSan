@@ -19,6 +19,7 @@
 //      and a panel that covers the canvas swallows the touch instead of drawing
 //      underneath it.
 #include "canvas_input_area.h"
+#include "brush_preview.h"
 #include "canvas_item.h"
 #include "sheet_rig.h"
 
@@ -90,6 +91,13 @@ private:
 };
 
 void TouchTest::initTestCase() {
+    // The window is the real window, so the real types have to be registered: a
+    // suite that forgets this does not test a broken interface, it tests a QML
+    // file that could not load.
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
+
     // One touchscreen for the whole suite: a device created per test would make
     // every sequence look like a new finger to the platform.
     m_touch = QTest::createTouchDevice();
