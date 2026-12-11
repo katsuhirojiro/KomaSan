@@ -9,6 +9,9 @@
 #include <QQuickWindow>
 #include <QTabletEvent>
 #include <QTouchEvent>
+#include <QtMath>
+
+#include <cmath>
 
 namespace koma::ui {
 
@@ -129,41 +132,24 @@ bool CanvasInputArea::stylusBlocking() const {
 
 // --- tablet ---------------------------------------------------------------
 
-bool CanvasInputArea::handleTablet(QTabletEvent* event) {
-    const QPointF local = mapFromScene(event->position());
-    const bool inside = QRectF(0.0, 0.0, width(), height()).contains(local);
-    const bool press = event->type() == QEvent::TabletPress;
-    const bool release = event->type() == QEvent::TabletRelease;
-    // A stroke that leaves the item must keep drawing: the stroke owns the pointer
-    // until the release, the same rule the mouse path uses.
-    if (!inside && !m_tabletActive && !press) return false;
-    if (!inside && press) return false;
-
+//! Record a stylus sample. Nothing is consumed: Qt Quick must still hit-test the
+//! scene so that a control above the canvas receives a stylus press, and the
+//! stroke itself is drawn from the mouse event Qt derives from this event (which
+//! carries the same QEventPoint pressure on Qt 6). This is the difference between
+//! observing a device and hijacking it.
+void CanvasInputArea::noteTablet(QTabletEvent* event) {
+    m_tabletPressure = static_cast<float>(event->pressure());
+    m_tabletTiltX = static_cast<float>(event->xTilt());
+    m_tabletTiltY = static_cast<float>(event->yTilt());
+    m_tabletRotation = static_cast<float>(event->rotation());
+    m_tabletSampleUs = nowUs();
     const QPointingDevice* device = event->pointingDevice();
-    PointerState state;
-    state.x = static_cast<float>(local.x());
-    state.y = static_cast<float>(local.y());
-    state.pressure = static_cast<float>(event->pressure());
-    state.tiltX = static_cast<float>(event->xTilt());
-    state.tiltY = static_cast<float>(event->yTilt());
-    state.orientation = static_cast<float>(event->rotation());
-    state.tangentialPressure = static_cast<float>(event->tangentialPressure());
-    state.kind = kindForDevice(device);
-    state.capabilities = capsForDevice(device, state.pressure);
-    // Qt's tablet timestamp is in milliseconds; keep the device value in
-    // microseconds so a future platform with better resolution needs no changes.
-    state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
-    state.pointerId = device ? device->uniqueId().numericId() : 0;
-    state.phase = press ? koma::paint::Phase::Press
-                        : (release ? koma::paint::Phase::Release : koma::paint::Phase::Move);
-
-    m_stylusInProximity = true;
-    m_suppressMouseUntilUs = nowUs() + kMouseSuppressionUs;
+    m_tabletKind = (device && device->pointerType() == QPointingDevice::PointerType::Eraser)
+                       ? koma::paint::PointerKind::Eraser
+                       : koma::paint::PointerKind::Stylus;
+    if (event->type() != QEvent::TabletRelease) m_stylusInProximity = true;
     ++m_tabletEvents;
-    if (press) m_tabletActive = true;
-    deliver(state);
-    if (release) m_tabletActive = false;
-    return true;
+    emit sampleReceived();
 }
 
 bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
@@ -171,39 +157,13 @@ bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
     switch (event->type()) {
         case QEvent::TabletPress:
         case QEvent::TabletMove:
-        case QEvent::TabletRelease: {
-            auto* tablet = static_cast<QTabletEvent*>(event);
-            if (handleTablet(tablet)) {
-                event->accept();
-                return true;  // consumed: Qt must not also synthesise mouse events
-            }
-            return false;
-        }
-        case QEvent::TouchBegin:
-        case QEvent::TouchUpdate:
-        case QEvent::TouchEnd:
-        case QEvent::TouchCancel: {
-            auto* touch = static_cast<QTouchEvent*>(event);
-            const QList<QEventPoint> points = touch->points();
-            if (points.isEmpty()) return false;
-            // Scene position, not position(): a point built for a window-level
-            // event carries the scene position, and that is the one that maps.
-            const QPointF local = mapFromScene(points.first().scenePosition());
-            const bool inside = QRectF(0.0, 0.0, width(), height()).contains(local);
-            // A finger that starts on the canvas belongs to the canvas; a finger
-            // that starts on the layer panel belongs to the panel, which is why
-            // this filter consumes only what is inside the drawing area.
-            if (!inside && !m_touchActive) return false;
-            if (handleTouch(touch, local)) {
-                event->accept();
-                return true;
-            }
-            return false;
-        }
+        case QEvent::TabletRelease:
+            noteTablet(static_cast<QTabletEvent*>(event));
+            return false;  // observed, never consumed
         case QEvent::TabletEnterProximity:
             m_stylusInProximity = true;
             emit sampleReceived();
-            return false;  // the window may still want to know
+            return false;
         case QEvent::TabletLeaveProximity:
             m_stylusInProximity = false;
             emit sampleReceived();
@@ -214,6 +174,50 @@ bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
     return QQuickItem::eventFilter(watched, event);
 }
 
+// --- pointer state --------------------------------------------------------
+
+PointerState CanvasInputArea::stateFromMouse(QMouseEvent* event, koma::paint::Phase phase) {
+    const QEventPoint& point = event->points().constFirst();
+    const QPointingDevice* device = event->pointingDevice();
+    PointerState state;
+    state.x = static_cast<float>(point.position().x());
+    state.y = static_cast<float>(point.position().y());
+    state.kind = kindForDevice(device);
+    state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
+    state.pointerId = device ? device->uniqueId().numericId() : 0;
+    state.phase = phase;
+
+    // A stylus reports pressure on the event itself (QEventPoint::pressure), and
+    // some platforms report the rest of it only in the tablet event the window
+    // filter observed. Take each value from whichever source has it, and say so in
+    // the capability mask: a mouse is not a stylus at pressure 1.0.
+    const bool tabletFresh = (nowUs() - m_tabletSampleUs) < 250 * 1000;
+    if (state.kind == koma::paint::PointerKind::Stylus ||
+        state.kind == koma::paint::PointerKind::Eraser) {
+        const float reported = static_cast<float>(point.pressure());
+        state.pressure = reported > 0.0f ? reported : (tabletFresh ? m_tabletPressure : 0.0f);
+        state.capabilities = capsForDevice(device, state.pressure);
+        if (tabletFresh) {
+            state.tiltX = m_tabletTiltX;
+            state.tiltY = m_tabletTiltY;
+            state.orientation = m_tabletRotation;
+            state.capabilities |= koma::paint::CapTilt;
+            if (m_tabletKind == koma::paint::PointerKind::Eraser)
+                state.kind = koma::paint::PointerKind::Eraser;
+        }
+    } else if (state.kind == koma::paint::PointerKind::Finger) {
+        state.pressure = static_cast<float>(point.pressure());
+        state.capabilities = capsForDevice(device, state.pressure);
+    } else {
+        state.pressure = 1.0f;
+        state.capabilities = koma::paint::CapNone;
+    }
+    m_stylusInProximity = state.kind == koma::paint::PointerKind::Stylus ||
+                          state.kind == koma::paint::PointerKind::Eraser;
+    if (m_stylusInProximity) m_suppressMouseUntilUs = nowUs() + kMouseSuppressionUs;
+    return state;
+}
+
 // --- mouse ----------------------------------------------------------------
 
 void CanvasInputArea::mousePressEvent(QMouseEvent* event) {
@@ -221,10 +225,12 @@ void CanvasInputArea::mousePressEvent(QMouseEvent* event) {
         event->ignore();
         return;
     }
-    if (stylusBlocking()) {
-        // Either a stylus is hovering or this is the mouse event Qt emulated from
-        // one: accepting it silently (rather than ignoring) stops the window from
-        // turning it into a second, unpressured stroke.
+    const koma::paint::PointerKind kind = kindForDevice(event->pointingDevice());
+    const bool fromStylus = kind == koma::paint::PointerKind::Stylus ||
+                            kind == koma::paint::PointerKind::Eraser;
+    if (!fromStylus && stylusBlocking()) {
+        // The heel of a hand, or the mouse event Qt derives from a hovering stylus:
+        // refused and counted, never drawn.
         ++m_suppressedMouse;
         event->accept();
         return;
@@ -232,18 +238,7 @@ void CanvasInputArea::mousePressEvent(QMouseEvent* event) {
     setKeepMouseGrab(true);
     ++m_mouseEvents;
     m_mouseActive = true;
-    PointerState state;
-    state.x = static_cast<float>(event->position().x());
-    state.y = static_cast<float>(event->position().y());
-    // A mouse has no pressure and no tilt. Saying so in the capability mask is the
-    // difference between "fall back deliberately" and "pretend it is a stylus".
-    state.pressure = 1.0f;
-    state.capabilities = koma::paint::CapNone;
-    state.kind = koma::paint::PointerKind::Mouse;
-    state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
-    state.pointerId = -1;
-    state.phase = koma::paint::Phase::Press;
-    deliver(state);
+    deliver(stateFromMouse(event, koma::paint::Phase::Press));
     event->accept();
 }
 
@@ -253,12 +248,7 @@ void CanvasInputArea::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     ++m_mouseEvents;
-    PointerState state = m_lastState;
-    state.x = static_cast<float>(event->position().x());
-    state.y = static_cast<float>(event->position().y());
-    state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
-    state.phase = koma::paint::Phase::Move;
-    deliver(state);
+    deliver(stateFromMouse(event, koma::paint::Phase::Move));
     event->accept();
 }
 
@@ -270,12 +260,7 @@ void CanvasInputArea::mouseReleaseEvent(QMouseEvent* event) {
     ++m_mouseEvents;
     setKeepMouseGrab(false);
     m_mouseActive = false;
-    PointerState state = m_lastState;
-    state.x = static_cast<float>(event->position().x());
-    state.y = static_cast<float>(event->position().y());
-    state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
-    state.phase = koma::paint::Phase::Release;
-    deliver(state);
+    deliver(stateFromMouse(event, koma::paint::Phase::Release));
     event->accept();
 }
 
@@ -291,13 +276,27 @@ bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
     if (!m_controller) return false;
     const QList<QEventPoint> points = event->points();
     if (points.isEmpty()) return false;
-    if (points.size() > 1) {
-        // Two fingers is a navigation intent, not drawing. Cancelling instead of
-        // picking a finger is what keeps a pinch from leaving a stray line behind.
+
+    // Two fingers are a navigation intent, not ink. The stroke that a first finger
+    // may have started is cancelled, so a pinch never leaves a line behind, and
+    // the gesture is applied to the camera here - not to a QML handler, because a
+    // handler and this item would otherwise fight over the same grab.
+    if (points.size() >= 2) {
         if (m_touchActive) {
             cancelInput();
+            m_touchActive = false;
             ++m_palmRejections;
         }
+        if (event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel) {
+            endGesture();
+            return true;
+        }
+        if (!m_gestureActive) beginGesture(points);
+        else updateGesture(points);
+        return true;
+    }
+    if (m_gestureActive) {
+        endGesture();
         return true;
     }
     if (event->type() == QEvent::TouchBegin && stylusBlocking()) {
@@ -351,10 +350,59 @@ bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
     return true;
 }
 
+// --- two-finger camera gesture --------------------------------------------
+
+void CanvasInputArea::beginGesture(const QList<QEventPoint>& points) {
+    m_gestureActive = true;
+    m_gestureCount = 0;
+    const QPointF a = mapFromScene(points.at(0).scenePosition());
+    const QPointF b = mapFromScene(points.at(1).scenePosition());
+    m_gestureCentroid = (a + b) / 2.0;
+    m_gestureSpan = std::hypot(b.x() - a.x(), b.y() - a.y());
+    m_gestureAngle = qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()));
+    ++m_gestureCount;
+}
+
+void CanvasInputArea::updateGesture(const QList<QEventPoint>& points) {
+    if (!m_controller || points.size() < 2) return;
+    const QPointF a = mapFromScene(points.at(0).scenePosition());
+    const QPointF b = mapFromScene(points.at(1).scenePosition());
+    const QPointF centroid = (a + b) / 2.0;
+    const qreal span = std::hypot(b.x() - a.x(), b.y() - a.y());
+    const qreal angle = qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()));
+
+    // Pan first (the fingers moved together), then zoom about the new centroid,
+    // then rotation: each is independent of the others, so a gesture that only
+    // takes the fingers for a walk does not accidentally rescale the page.
+    const QPointF delta = centroid - m_gestureCentroid;
+    if (!qFuzzyIsNull(delta.x()) || !qFuzzyIsNull(delta.y()))
+        m_controller->panBy(delta.x(), delta.y());
+
+    if (m_gestureSpan > 1.0 && span > 1.0) {
+        const qreal current = static_cast<qreal>(m_controller->cameraCopy().zoom);
+        const qreal target = current * (span / m_gestureSpan);
+        if (qAbs(target - current) > 1e-4)
+            m_controller->zoomAt(centroid.x(), centroid.y(), target);
+    }
+
+    qreal turned = angle - m_gestureAngle;
+    while (turned > 180.0) turned -= 360.0;
+    while (turned < -180.0) turned += 360.0;
+    if (qAbs(turned) > 0.25) m_controller->rotateBy(turned);
+
+    m_gestureCentroid = centroid;
+    m_gestureSpan = span;
+    m_gestureAngle = angle;
+    ++m_gestureCount;
+    ++m_touchEvents;
+}
+
+void CanvasInputArea::endGesture() {
+    m_gestureActive = false;
+    m_gestureSpan = 0.0;
+}
+
 void CanvasInputArea::touchEvent(QTouchEvent* event) {
-    // Touch is normally taken from the window filter (below), which is the only
-    // place that can also see tablet events; this override exists so an item-level
-    // touch delivery - if one happens first - still works and is not dropped.
     const QList<QEventPoint> points = event->points();
     const QPointF local =
         points.isEmpty() ? QPointF() : mapFromScene(points.first().scenePosition());
@@ -362,7 +410,7 @@ void CanvasInputArea::touchEvent(QTouchEvent* event) {
         event->accept();
         return;
     }
-    QQuickItem::touchEvent(event);
+    event->ignore();
 }
 
 }  // namespace koma::ui

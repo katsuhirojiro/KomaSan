@@ -154,6 +154,9 @@ Rectangle {
     //! The X-sheet is a session, not a workspace (design D.8): it opens over the
     //! canvas and closes back to the exact frame the artist was drawing.
     property bool sheetOpen: false
+    //! The input inspector is a developer panel, not part of the drawing
+    //! interface: it is one tap away and it is not on screen by default.
+    property bool showDiagnostics: false
     //! The storyboard page manager is asked for, not lived in (design C.4).
     property bool pageManagerOpen: false
     property bool onionEnabled: true
@@ -162,7 +165,7 @@ Rectangle {
     property bool layersOpen: false
     //! Illustration's inspector is retractable too (design E.6): a drawing surface
     //! that cannot be given back to the canvas is not canvas-first.
-    property bool sidePanelOpen: true
+    property bool sidePanelOpen: false
     //! Handedness swaps reach, never meaning (design E.8).
     property bool leftHanded: false
     //! The tool rail is a tool, not a fixture: an artist who wants the whole width for
@@ -212,17 +215,33 @@ Rectangle {
         onTriggered: statusLabel.text = ""
     }
 
+
+    // A compact control. The default Button on a tablet is a 44-48 px pill, which
+    // multiplied by two rows of them ate a fifth of a 1080 px screen before the
+    // canvas got anything. Same control, less of it: the touch target stays at the
+    // 30 px minimum a finger can be expected to hit, and the whole header is 80 px.
+    component Chip: Button {
+        implicitHeight: 30
+        implicitWidth: Math.max(46, contentItem.implicitWidth + 18)
+        font.pixelSize: 12
+        leftPadding: 8
+        rightPadding: 8
+        topPadding: 2
+        bottomPadding: 2
+        focusPolicy: Qt.NoFocus
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        // --- workspaces ---------------------------------------------------
-        // One window with three environments. Switching never creates a second
-        // document: the canvas, the page manager and the X-sheet all read the
-        // same `controller.document()`.
+        // --- one header row: workspaces, the document, the brush in hand -----
+        // One row, 40 px. The menus live in the shell's menu bar; the file verbs
+        // live in the second row's right-hand end; the six tool modes live in the
+        // rail, where the tools are. Nothing here repeats anything else.
         Rectangle {
             Layout.fillWidth: true
-            height: 38
+            Layout.preferredHeight: 40
             color: "#101216"
 
             RowLayout {
@@ -231,128 +250,98 @@ Rectangle {
                 anchors.rightMargin: 8
                 spacing: 6
 
-                // Three explicit buttons rather than a Repeater: the object names
-                // are what the runtime tests click, and an explicit button cannot
-                // silently fail to appear because of delegate injection rules.
-                Button {
+                Chip {
                     objectName: "workspaceIllustration"
                     text: qsTr("Illustration")
                     checkable: true
                     checked: root.workspace === 0
                     onClicked: root.workspace = 0
                 }
-                Button {
+                Chip {
                     objectName: "workspaceStoryboard"
                     text: qsTr("Storyboard")
                     checkable: true
                     checked: root.workspace === 1
                     onClicked: root.workspace = 1
                 }
-                Button {
+                Chip {
                     objectName: "workspaceAnimate"
                     text: qsTr("Animate")
                     checkable: true
                     checked: root.workspace === 2
                     onClicked: {
                         root.workspace = 2
-                        // Entering Animate gives this page an X-sheet if it has
-                        // none: one undoable step, and still the same document.
                         if (root.controller && !root.controller.pageHasAnimation())
                             root.controller.ensureAnimationForPage()
                     }
                 }
 
-                // --- the document: save, open, new, and whether it is dirty ---
-                // One dot, one button each: the smallest honest file bar. A full
-                // file chooser is still missing, so the path is typed (docs 22 §9).
-                TextField {
-                    objectName: "filePathField"
-                    id: filePathField
-                    Layout.preferredWidth: 240
-                    height: 30
-                    placeholderText: qsTr("/path/to/project.koma")
-                    text: root.controller ? root.controller.currentPath : ""
-                    selectByMouse: true
-                }
-                Button {
-                    objectName: "saveButton"
-                    id: saveButton
-                    text: qsTr("Save")
-                    enabled: root.controller !== null && (root.controller.dirty ||
-                                                          root.controller.currentPath.length > 0)
-                    onClicked: {
-                        if (!root.controller) return
-                        if (filePathField.text.length > 0)
-                            root.controller.setCurrentPath(filePathField.text)
-                        root.saveNow()
-                    }
-                }
-                Button {
-                    objectName: "openButton"
-                    id: openButton
-                    text: qsTr("Open")
-                    onClicked: root.requestReplaceDocument("open")
-                }
-                Button {
-                    objectName: "newDocumentButton"
-                    id: newDocumentButton
-                    text: qsTr("New")
-                    onClicked: root.requestReplaceDocument("new")
-                }
                 Label {
                     objectName: "dirtyLabel"
                     id: dirtyLabel
-                    // ● unsaved, ○ saved: a saved document says so by being quiet.
-                    text: root.controller && root.controller.dirty ? "●" : ""
+                    text: root.controller && root.controller.dirty ? "\u25CF" : ""
                     color: "#e0a24a"
-                    font.pixelSize: 16
-                }
-
-                Button {
-                    objectName: "layersButton"
-                    text: root.sidePanelOpen ? qsTr("Hide panel") : qsTr("Panel")
-                    checkable: true
-                    checked: root.sidePanelOpen
-                    onClicked: root.sidePanelOpen = checked
-                    visible: root.workspace === 0
+                    font.pixelSize: 13
                 }
                 Label {
-                    id: statusLabel
-                    objectName: "statusLabel"
-                    color: "#e0a04a"
-                    Layout.preferredWidth: 260
+                    objectName: "workspaceLabel"
+                    color: "#9aa0aa"
+                    font.pixelSize: 12
                     elide: Text.ElideRight
-                    text: ""
+                    Layout.maximumWidth: 220
+                    text: root.workspaceName() + qsTr(" \u2014 ") +
+                          (root.controller ? root.controller.pageName : "")
                 }
-                // The brush in hand, by name, at the top of the drawing interface.
-                // It is also the second door to the brush menu (the rail's tool icon
-                // is the first), so a finger that is already up here does not have
-                // to travel to the edge.
-                Button {
+
+                // The brush in hand, by name, one tap from the brush menu.
+                Chip {
                     objectName: "activeBrushLabel"
                     id: activeBrushLabel
                     flat: true
                     text: root.controller ? root.controller.toolName : ""
                     onClicked: toolRail.openBrushMenu()
                 }
+
+                Item { Layout.fillWidth: true }
+
+                Chip {
+                    objectName: "layersButton"
+                    text: qsTr("Layers")
+                    checkable: true
+                    checked: root.sidePanelOpen
+                    onClicked: root.sidePanelOpen = checked
+                    visible: root.workspace === 0
+                }
+                Chip {
+                    objectName: "handedButton"
+                    text: root.leftHanded ? qsTr("Left-handed") : qsTr("right-handed")
+                    checkable: true
+                    checked: root.leftHanded
+                    onClicked: root.leftHanded = checked
+                }
                 Label {
-                    objectName: "workspaceLabel"
-                    color: "#9aa0aa"
-                    text: root.workspaceName() + qsTr(" — ") +
-                          (root.controller ? root.controller.pageName : "")
-                    Layout.fillWidth: true
+                    id: statusLabel
+                    objectName: "statusLabel"
+                    color: "#e0a04a"
+                    font.pixelSize: 12
+                    Layout.preferredWidth: 180
                     elide: Text.ElideRight
+                    text: ""
                 }
             }
         }
 
-        // --- toolbar -----------------------------------------------------
+        // --- second header row: history, view, and the file verbs ------------
+        // The brush ComboBox and the six mode pills that used to live here were a
+        // second copy of the rail: the rail already names every brush and every
+        // mode, one thumb away. What is left is what the rail cannot say - undo,
+        // redo, the camera, and where the document is saved.
         Rectangle {
             objectName: "toolbar"
             visible: root.workspace === 0
             Layout.fillWidth: true
-            height: 44
-            color: "#1b1e24"
+            Layout.preferredHeight: visible ? 38 : 0
+            color: "#161920"
 
             RowLayout {
                 anchors.fill: parent
@@ -360,84 +349,95 @@ Rectangle {
                 anchors.rightMargin: 8
                 spacing: 6
 
-                ComboBox {
-                    id: toolBox
-                    objectName: "toolBox"
-                    Layout.preferredWidth: 150
-                    model: root.controller ? root.controller.brushNames : []
-                    currentIndex: root.controller ? root.controller.brushIndex : 0
-                    onActivated: root.controller.brushIndex = currentIndex
-                }
-
-                // Tool modes: what a press *means*. Kept as explicit buttons rather
-                // than a hidden modifier so a line, a curve and a vector stroke are
-                // discoverable.
-                Repeater {
-                    model: root.controller ? root.controller.toolModeNames : []
-                    delegate: Button {
-                        objectName: "mode" + index
-                        text: modelData
-                        checkable: true
-                        checked: root.controller ? root.controller.toolMode === index : false
-                        onClicked: {
-                            if (root.controller)
-                                root.controller.toolMode = index
-                        }
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Button {
+                Chip {
                     objectName: "undoButton"
-                    text: qsTr("Undo")
+                    text: qsTr("\u21B6")
+                    implicitWidth: 36
                     enabled: root.controller ? root.controller.canUndo : false
                     onClicked: root.controller.undo()
                 }
-                Button {
+                Chip {
                     objectName: "redoButton"
-                    text: qsTr("Redo")
+                    text: qsTr("\u21B7")
+                    implicitWidth: 36
                     enabled: root.controller ? root.controller.canRedo : false
                     onClicked: root.controller.redo()
                 }
-                Button {
+
+                Chip {
                     objectName: "zoomOutButton"
-                    text: "-"
+                    text: "\u2212"
+                    implicitWidth: 32
                     onClicked: root.controller.zoomAt(canvasArea.width / 2,
                                                      canvasArea.height / 2,
                                                      root.controller.zoom / 1.25)
                 }
                 Label {
+                    objectName: "zoomLabel"
                     text: root.controller ? Math.round(root.controller.zoom * 100) + "%" : ""
                     color: "#9aa0a6"
-                    Layout.preferredWidth: 52
+                    font.pixelSize: 12
+                    Layout.preferredWidth: 44
                     horizontalAlignment: Text.AlignHCenter
                 }
-                Button {
+                Chip {
                     objectName: "zoomInButton"
                     text: "+"
+                    implicitWidth: 32
                     onClicked: root.controller.zoomAt(canvasArea.width / 2,
                                                      canvasArea.height / 2,
                                                      root.controller.zoom * 1.25)
                 }
-                Button {
-                    objectName: "rotateButton"
-                    text: qsTr("Rotate")
-                    onClicked: root.controller.rotateBy(90)
-                }
-                Button {
+                Chip {
                     objectName: "fitButton"
                     text: qsTr("Fit")
                     onClicked: root.controller.zoomToFit()
                 }
-                // Handedness swaps reach, never meaning: the inspector and the
-                // transport move to the other side, the tools keep their order.
-                Button {
-                    objectName: "handedButton"
-                    text: qsTr("Left-handed")
-                    checkable: true
-                    checked: root.leftHanded
-                    onClicked: root.leftHanded = checked
+                Chip {
+                    objectName: "rotateButton"
+                    text: qsTr("Rotate")
+                    onClicked: root.controller.rotateBy(90)
+                }
+
+                Item { Layout.fillWidth: true }
+
+                // The path is typed rather than chosen: a real file chooser is still
+                // the outstanding item of docs 22, and pretending otherwise would
+                // hide it.
+                TextField {
+                    objectName: "filePathField"
+                    id: filePathField
+                    Layout.preferredWidth: 220
+                    implicitHeight: 28
+                    font.pixelSize: 12
+                    placeholderText: qsTr("/path/to/project.koma")
+                    text: root.controller ? root.controller.currentPath : ""
+                    selectByMouse: true
+                }
+                Chip {
+                    objectName: "saveButton"
+                    id: saveButton
+                    text: qsTr("Save")
+                    enabled: root.controller !== null &&
+                             (root.controller.dirty || root.controller.currentPath.length > 0)
+                    onClicked: {
+                        if (!root.controller) return
+                        if (filePathField.text.length > 0)
+                            root.controller.setCurrentPath(filePathField.text)
+                        root.saveNow()
+                    }
+                }
+                Chip {
+                    objectName: "openButton"
+                    id: openButton
+                    text: qsTr("Open")
+                    onClicked: root.requestReplaceDocument("open")
+                }
+                Chip {
+                    objectName: "newDocumentButton"
+                    id: newDocumentButton
+                    text: qsTr("New")
+                    onClicked: root.requestReplaceDocument("new")
                 }
             }
         }
@@ -508,6 +508,8 @@ Rectangle {
                     width: vectorRow.implicitWidth + 16
                     radius: 6
                     color: "#1b1e24"
+                    // eats taps so nothing draws underneath the panel
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
                     RowLayout {
                         id: vectorRow
@@ -565,12 +567,85 @@ Rectangle {
                     }
                 }
 
+
+                // --- panels: over the canvas, never beside it -----------------
+                // A panel that occupies layout space is a panel that permanently
+                // taxes the artwork. This one slides over the right edge, closes
+                // with the same button that opened it, and eats the taps that land
+                // on it so a finger resting there cannot draw underneath.
+                Rectangle {
+                    objectName: "sidePanel"
+                    visible: root.workspace === 0 && root.sidePanelOpen
+                    anchors { top: parent.top; bottom: parent.bottom }
+                    // Handedness moves the panel to the hand that uses it. The canvas
+                    // underneath is the same size either way: the panel covers, it
+                    // does not take layout space.
+                    x: root.leftHanded ? 0 : parent.width - width
+                    width: Math.min(340, Math.max(260, parent.width * 0.38))
+                    color: "#161920"
+                    border.color: "#2a2f38"
+                    z: 8
+
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                color: "#dfe3ea"
+                                font.pixelSize: 12
+                                font.bold: true
+                                text: qsTr("Brush and layers")
+                            }
+                            Chip {
+                                objectName: "diagnosticsButton"
+                                text: qsTr("Input")
+                                checkable: true
+                                checked: root.showDiagnostics
+                                onClicked: root.showDiagnostics = checked
+                            }
+                            Chip {
+                                objectName: "closePanelButton"
+                                text: qsTr("Done")
+                                onClicked: root.sidePanelOpen = false
+                            }
+                        }
+
+                        BrushStudio {
+                            objectName: "brushStudio"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(300, parent.height * 0.42)
+                            controller: root.controller
+                        }
+                        InputInspector {
+                            objectName: "inputInspector"
+                            visible: root.showDiagnostics
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: visible ? 110 : 0
+                            controller: root.controller
+                        }
+                        LayerPanel {
+                            objectName: "layerPanel"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            controller: root.controller
+                        }
+                    }
+                }
+
                 // --- layers, on demand, in every workspace --------------------
                 Rectangle {
                     objectName: "layerSheet"
                     visible: root.layersOpen && root.workspace !== 0
                     anchors.fill: parent
                     color: "#12141a"
+                    // eats taps so nothing draws underneath the panel
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
                     z: 9
 
                     // A Loader, not a second LayerPanel: two live panels would own
@@ -612,6 +687,8 @@ Rectangle {
                     visible: root.workspace === 2 && root.sheetOpen
                     anchors.fill: parent
                     color: "#0e1013"
+                    // eats taps so nothing draws underneath the panel
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
                     z: 10
 
                     Loader {
@@ -653,6 +730,8 @@ Rectangle {
                     visible: root.workspace === 1 && root.pageManagerOpen
                     anchors.fill: parent
                     color: "#12141a"
+                    // eats taps so nothing draws underneath the panel
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
                     z: 10
 
                     RowLayout {
@@ -779,36 +858,6 @@ Rectangle {
                 }
             }
 
-            // --- right panel: brush, input, layers ------------------------
-            ColumnLayout {
-                objectName: "sidePanel"
-                visible: root.workspace === 0 && root.sidePanelOpen
-                Layout.preferredWidth: visible ? 300 : 0
-                Layout.maximumWidth: 340
-                Layout.fillHeight: true
-                spacing: 0
-
-                BrushStudio {
-                    objectName: "brushStudio"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 300
-                    controller: root.controller
-                }
-
-                InputInspector {
-                    objectName: "inputInspector"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 120
-                    controller: root.controller
-                }
-
-                LayerPanel {
-                    objectName: "layerPanel"
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    controller: root.controller
-                }
-            }
         }
 
         // --- work that survived a process death (docs 25) -------------------

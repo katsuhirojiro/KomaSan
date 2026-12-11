@@ -2,12 +2,21 @@
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
-// Qt Quick items have no `tabletEvent()`, so a stylus reaches a `QQuickItem`
-// only through an event filter on the window. That is not a workaround to hide:
-// it is the reason this class exists as a separate item instead of a MouseArea
-// in QML. A MouseArea can only ever produce a mouse: no pressure, no tilt, no
-// eraser end, no stylus identity, and touch would arrive as a mouse too. Here
-// each device keeps its own identity all the way into `paint::InputSample`:
+// This item receives pointer input the way every other Qt Quick item does: Qt
+// Quick hit-tests the scene and delivers to the topmost item that accepts the
+// event. That is the whole point of the design below, and it is a correction:
+// an earlier version filtered *all* touch and tablet events on the window and
+// consumed every one whose point fell inside the canvas rectangle, which meant
+// that a panel, a button or a sheet drawn above the canvas could never receive a
+// touch - the canvas took it first, because an event filter on the window runs
+// before Qt Quick's hit-testing ever begins. A stylus is the one device that has
+// no `tabletEvent()` on items, so the filter remains - as an *observer* that
+// records pressure, tilt and rotation and always returns false. It never
+// consumes, so it can never steal a press from a control.
+//
+// A MouseArea could only ever produce a mouse: no pressure, no tilt, no eraser
+// end, no stylus identity, and touch would arrive as a cursor. Here each device
+// keeps its own identity all the way into `paint::InputSample`:
 //
 //   stylus  -> PointerKind::Stylus, pressure/tilt/rotation exactly as reported
 //   eraser  -> PointerKind::Eraser (the inverted end erases, whatever tool is up)
@@ -104,10 +113,19 @@ private:
     void deliver(PointerState state);
     void cancelInput();
     bool stylusBlocking() const;
-    bool handleTablet(QTabletEvent* event);
     //! One touch event, already mapped into item coordinates. Returns true when it
     //! belonged to the canvas.
     bool handleTouch(QTouchEvent* event, const QPointF& local);
+    //! Records a tablet sample without consuming the event: the stylus still has
+    //! to reach Qt Quick's hit-testing like every other pointer.
+    void noteTablet(QTabletEvent* event);
+    //! The state for a mouse or stylus press, with pressure and tilt taken from
+    //! whichever source actually reported them.
+    PointerState stateFromMouse(QMouseEvent* event, koma::paint::Phase phase);
+    //! Two fingers: navigation, never ink. Pinch zooms, twist rotates, drag pans.
+    void beginGesture(const QList<QEventPoint>& points);
+    void updateGesture(const QList<QEventPoint>& points);
+    void endGesture();
 
     CanvasController* m_controller = nullptr;
     QElapsedTimer m_clock;
@@ -127,6 +145,22 @@ private:
     int m_palmRejections = 0;
     int m_suppressedMouse = 0;
     int m_samplesDelivered = 0;
+
+    // The last stylus sample the window filter saw, used only to fill in pressure
+    // and tilt on the mouse event Qt derives from it.
+    float m_tabletPressure = 0.0f;
+    float m_tabletTiltX = 0.0f;
+    float m_tabletTiltY = 0.0f;
+    float m_tabletRotation = 0.0f;
+    koma::paint::PointerKind m_tabletKind = koma::paint::PointerKind::Stylus;
+    std::int64_t m_tabletSampleUs = 0;
+
+    // Two-finger camera gesture.
+    bool m_gestureActive = false;
+    QPointF m_gestureCentroid;
+    qreal m_gestureSpan = 0.0;
+    qreal m_gestureAngle = 0.0;
+    int m_gestureCount = 0;
 };
 
 }  // namespace koma::ui

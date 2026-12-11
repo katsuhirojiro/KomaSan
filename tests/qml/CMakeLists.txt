@@ -68,6 +68,14 @@ endfunction()
 # mouse events.
 add_canvas_test(canvas_ui_test canvas_test.cpp)
 
+# Is the touch reaching the control the artist aimed at? A real finger touch on
+# every header control, a structural audit of what lies on top of each control's
+# centre, the canvas drawing from a touch, a panel swallowing the touch it covers,
+# and two fingers zooming without leaving a mark. This is the regression test for
+# the window-wide event filter that made the interface untouchable while it looked
+# perfectly fine (docs 30).
+add_canvas_test(touch_ui_test touch_test.cpp)
+
 # P1: stylus pressure/tilt/rotation/identity, finger drawing, palm rejection, the
 # eraser end, and the two timing numbers recorded separately.
 add_canvas_test(canvas_input_test input_test.cpp)

@@ -150,7 +150,12 @@ void CanvasItem::paint(QPainter* painter) {
     transform.scale(camera.zoom, camera.zoom);
     transform.translate(-camera.centre.x, -camera.centre.y);
     painter->setWorldTransform(transform, true);
-    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    // Smooth sampling on every visible tile is the right default when the view is
+    // still, and the wrong one while a line is being laid down: the artist is
+    // looking at the pen tip, not at the page, and bilinear filtering 200-400 tiles
+    // per sample is time the stroke does not have. The flag flips back on release.
+    const bool drawing = m_controller->drawingActive();
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, !drawing);
 
     // Paper. Without it the canvas would be ink floating on the window colour
     // and there would be no way - for a person or a test - to tell a stroke from

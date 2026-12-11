@@ -118,6 +118,11 @@ private:
     Q_PROPERTY(QString pageName READ pageName NOTIFY documentChanged)
     Q_PROPERTY(int layerIndex READ activeLayerRow NOTIFY layersChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
+    //! True from the press that opens a stroke until the release that closes it.
+    //! The canvas uses it to stop paying for smooth sampling while the line is
+    //! being laid down: nearest-neighbour tiles are indistinguishable under a
+    //! pen tip, bilinear filtering on every tile at 60 Hz is not free.
+    Q_PROPERTY(bool drawingActive READ drawingActive NOTIFY drawingActiveChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY historyChanged)
     Q_PROPERTY(QString redoLabel READ redoLabel NOTIFY historyChanged)
@@ -439,6 +444,10 @@ public:
     Q_INVOKABLE bool undo();
     Q_INVOKABLE bool redo();
     bool canUndo() const;
+    bool drawingActive() const { return m_drawingActive; }
+    //! Emits `pointerStatsChanged` at most once per frame, and always when the phase
+    //! changes (a press or a release must be seen immediately).
+    void maybeEmitPointerStats();
     bool canRedo() const;
     QString undoLabel() const;
     QString redoLabel() const;
@@ -474,6 +483,7 @@ public:
     Q_INVOKABLE int currentHold() const;
 
 signals:
+    void drawingActiveChanged();
     void frameChanged();
     void animateLevelChanged();
     void animateDrawingChanged();
@@ -579,6 +589,12 @@ private:
     koma::canvas::Camera m_camera;
     //! True once the person has zoomed or panned: then a resize must not refit.
     bool m_viewAdjusted = false;
+    bool m_drawingActive = false;
+    // The inspector's numbers change on every sample; the *signal* does not have to.
+    // Coalescing it to one emission per frame keeps a 120 Hz stylus from re-evaluating
+    // QML bindings 120 times a second while the artist is drawing.
+    std::int64_t m_lastStatsEmitUs = 0;
+    koma::paint::Phase m_lastStatsPhase = koma::paint::Phase::Release;
     koma::canvas::TileCache m_cache;
     koma::canvas::Renderer m_renderer;
     std::unique_ptr<koma::paint::LiveStroke> m_stroke;

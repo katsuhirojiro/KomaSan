@@ -1726,6 +1726,17 @@ void CanvasController::cancelStroke() {
     emit canvasDirty(QRect(0, 0, m_camera.viewportWidth, m_camera.viewportHeight));
 }
 
+void CanvasController::maybeEmitPointerStats() {
+    const std::int64_t now = m_clock.nsecsElapsed() / 1000;
+    const bool phaseChanged = m_lastPointer.phase != m_lastStatsPhase;
+    // 16 ms: the display's own period. Anything faster is a binding re-evaluation
+    // nobody can see, on the thread that also has to hand the sample to the painter.
+    if (!phaseChanged && now - m_lastStatsEmitUs < 16000) return;
+    m_lastStatsEmitUs = now;
+    m_lastStatsPhase = m_lastPointer.phase;
+    emit pointerStatsChanged();
+}
+
 void CanvasController::noteSample(const PointerState& state) {
     m_lastPointer = state;
     switch (state.kind) {
@@ -1766,6 +1777,15 @@ bool CanvasController::handlePointer(const PointerState& state) {
     QElapsedTimer timer;
     timer.start();
 
+    // One flag for the whole sample, whatever the tool mode: the canvas only needs
+    // to know that a line is being laid down right now.
+    const bool drawing = state.phase == koma::paint::Phase::Press ||
+                         state.phase == koma::paint::Phase::Move;
+    if (drawing != m_drawingActive) {
+        m_drawingActive = drawing;
+        emit drawingActiveChanged();
+    }
+
     if (state.phase == koma::paint::Phase::Cancel) {
         cancelStroke();
         {
@@ -1777,14 +1797,18 @@ bool CanvasController::handlePointer(const PointerState& state) {
         // A cancelled first stroke may have created (and now rolled back) a drawing:
         // the page the canvas shows and the layer list both have to be re-read.
         m_layerModel.refresh();
-        fitCamera();
+        // The camera is *not* re-fitted here. It used to be, and it was wrong: the
+        // camera frames the page, a cancelled stroke never changed the page, and a
+        // two-finger gesture cancels the stroke it began with - so every pinch snapped
+        // the view back to zoom-to-fit before the first finger had moved. The page
+        // being re-read is a reason to repaint, not a reason to move the camera.
         emit documentChanged();
         emit layersChanged();
         emit cameraChanged();
         emit frameChanged();
         m_latency.noteArrival(m_clock.nsecsElapsed() / 1000);
         m_latency.noteProcessing(static_cast<double>(timer.nsecsElapsed()) / 1.0e6);
-        emit pointerStatsChanged();
+        maybeEmitPointerStats();
         emit overlayChanged();
         return false;
     }
@@ -1859,7 +1883,7 @@ bool CanvasController::handlePointer(const PointerState& state) {
     // Processing time: the cost of this call, recorded separately from the
     // input-to-paint latency that `notePaint` closes once the frame is out.
     m_latency.noteProcessing(static_cast<double>(timer.nsecsElapsed()) / 1.0e6);
-    emit pointerStatsChanged();
+    maybeEmitPointerStats();
     if (overlay) emit overlayChanged();
     if (!dirty.empty()) {
         const QRect repaint = repaintRectFor(dirty);
@@ -2718,7 +2742,7 @@ void CanvasController::notePaint(double paintMs) {
 
 void CanvasController::resetLatency() {
     m_latency.reset();
-    emit pointerStatsChanged();
+    maybeEmitPointerStats();
 }
 
 qreal CanvasController::latencyLastMs() const {

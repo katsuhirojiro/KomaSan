@@ -572,7 +572,12 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
     auto* panel = koma::tests::itemNamed(rig.root(), "sidePanel");
     auto* area = koma::tests::itemNamed(rig.root(), "canvasArea");
     QVERIFY(panel != nullptr && area != nullptr);
-    QVERIFY(panel->isVisible());
+    // The panel is closed by default: the canvas is the workspace, and the panel
+    // covers it. The Layers button opens it - one tap, same button closes it.
+    QVERIFY2(!panel->isVisible(), "the drawing surface starts with no panel on it");
+    QVERIFY(clickButton(rig.view, QStringLiteral("layersButton")));
+    pump(120);
+    QVERIFY2(panel->isVisible(), "Layers opens the panel");
     const qreal panelRight = panel->mapToScene(QPointF(0, 0)).x();
     const qreal canvasLeft = area->mapToScene(QPointF(0, 0)).x();
     QVERIFY2(panelRight > canvasLeft,
