@@ -165,6 +165,9 @@ Rectangle {
     property bool sidePanelOpen: true
     //! Handedness swaps reach, never meaning (design E.8).
     property bool leftHanded: false
+    //! The tool rail is a tool, not a fixture: an artist who wants the whole width for
+    //! the page can put it away and bring it back without leaving the workspace.
+    property bool toolRailVisible: true
     property int visibleSheetRows: 24
 
     function saveNow() {
@@ -460,6 +463,7 @@ Rectangle {
             ToolRail {
                 id: toolRail
                 objectName: "toolRail"
+                visible: root.toolRailVisible
                 controller: root.controller
                 leftHanded: root.leftHanded
                 Layout.fillHeight: true

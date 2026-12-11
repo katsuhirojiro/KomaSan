@@ -507,6 +507,17 @@ Rectangle {
         MenuSeparator {}
         MenuItem {
             implicitHeight: 44
+            objectName: "viewToolRail"
+            text: shell.editorItem() && !shell.editorItem().toolRailVisible
+                  ? qsTr("Show tool rail") : qsTr("Hide tool rail")
+            enabled: shell.projectOpen && shell.editorItem() !== null
+            onTriggered: {
+                const editor = shell.editorItem();
+                if (editor) editor.toolRailVisible = !editor.toolRailVisible;
+            }
+        }
+        MenuItem {
+            implicitHeight: 44
             objectName: "viewTogglePanel"
             text: shell.editorItem() && shell.editorItem().sidePanelOpen
                   ? qsTr("Hide inspector") : qsTr("Show inspector")

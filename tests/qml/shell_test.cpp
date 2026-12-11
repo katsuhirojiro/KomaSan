@@ -171,6 +171,7 @@ private slots:
     void brushMenuSelectsAndTheNameFollows();
     void closingAProjectAsksAboutUnsavedWork();
     void handednessMovesTheRail();
+    void theRailCanBePutAwayAndBroughtBack();
 
 private:
     void openShell(SheetRig& rig);
@@ -726,6 +727,15 @@ void ShellTest::adjustingADialNeverDraws() {
     QVERIFY2(!rig.canvas.canUndo(),
              "adjusting a dial must never leave a stroke on the drawing");
     QCOMPARE(rig.canvas.projectSummary().value(QStringLiteral("pages")).toInt(), 1);
+
+    // And drawing works the moment the finger leaves the dial, with the value it set.
+    const qreal size = rig.canvas.toolSize();
+    QVERIFY(rig.canvas.beginStroke(200, 200, 0.8f));
+    QVERIFY(rig.canvas.continueStroke(280, 260, 0.8f));
+    QVERIFY(rig.canvas.endStroke());
+    pump(80);
+    QVERIFY2(rig.canvas.canUndo(), "a stroke after adjusting a dial reaches the document");
+    QCOMPARE(rig.canvas.toolSize(), size);
 }
 
 void ShellTest::brushMenuSelectsAndTheNameFollows() {
@@ -839,6 +849,38 @@ void ShellTest::closingAProjectAsksAboutUnsavedWork() {
     QCOMPARE(shell->property("projectOpen").toBool(), false);
     QVERIFY(editorOf(shell) == nullptr);
     QVERIFY(!rig.canvas.dirty());
+}
+
+void ShellTest::theRailCanBePutAwayAndBroughtBack() {
+    std::fprintf(stderr, "[shell] begin theRailCanBePutAwayAndBroughtBack\n");
+    std::fflush(stderr);
+    SheetRig rig;
+    openShell(rig);
+    QObject* shell = rig.root();
+    QVERIFY(createProject(shell, 0, 1000, 800));
+    pump(200);
+    QObject* editor = editorOf(shell);
+    QVERIFY(editor);
+    QQuickItem* rail = itemNamed(editor, "toolRail");
+    QQuickItem* canvas = itemNamed(editor, "canvasArea");
+    QVERIFY(rail && canvas);
+    const qreal withRail = canvas->width();
+
+    // Put away: the rail leaves the row and the page takes the width back.
+    QVERIFY(trigger(shell, "viewToolRail"));
+    pump(180);
+    QCOMPARE(rail->property("visible").toBool(), false);
+    QVERIFY2(canvas->width() > withRail + 100,
+             qPrintable(QStringLiteral("the canvas went from %1 to %2 without the rail")
+                            .arg(withRail).arg(canvas->width())));
+
+    // Brought back: the same width it had.
+    QVERIFY(trigger(shell, "viewToolRail"));
+    pump(180);
+    QCOMPARE(rail->property("visible").toBool(), true);
+    QVERIFY2(std::abs(canvas->width() - withRail) < 1.0,
+             qPrintable(QStringLiteral("the canvas came back at %1, not %2")
+                            .arg(canvas->width()).arg(withRail)));
 }
 
 void ShellTest::handednessMovesTheRail() {
