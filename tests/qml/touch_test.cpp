@@ -337,7 +337,10 @@ void TouchTest::twoFingersZoomAndLeaveNoMark() {
              qPrintable(QStringLiteral("zoom went from %1 to %2").arg(before).arg(rig.canvas.zoom())));
     QVERIFY2(!rig.canvas.canUndo(), "a pinch is not a stroke: nothing was committed");
     QVERIFY2(samplesDelivered(root) == samplesBefore,
-             "the fingers navigated; they did not draw");
+             qPrintable(QStringLiteral("the fingers navigated; they did not draw "
+                                       "(samples %1 -> %2)")
+                            .arg(samplesBefore)
+                            .arg(samplesDelivered(root))));
 }
 
 void TouchTest::aStrokeIsCheapEnoughToRepeat() {

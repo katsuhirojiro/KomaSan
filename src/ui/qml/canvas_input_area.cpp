@@ -349,33 +349,102 @@ void CanvasInputArea::mouseUngrabEvent() {
 
 // --- touch ----------------------------------------------------------------
 
+void CanvasInputArea::trackFingers(const QList<QEventPoint>& points) {
+    for (const QEventPoint& point : points) {
+        switch (point.state()) {
+            case QEventPoint::Pressed:
+            case QEventPoint::Updated:
+            case QEventPoint::Stationary:
+                if (!m_fingers.contains(point.id())) m_fingers.append(point.id());
+                m_fingerPos.insert(point.id(), mapFromScene(point.scenePosition()));
+                break;
+            case QEventPoint::Released:
+                m_fingers.removeAll(point.id());
+                m_fingerPos.remove(point.id());
+                break;
+            default:
+                break;
+        }
+    }
+}
+
 bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
     if (!m_controller) return false;
     const QList<QEventPoint> points = event->points();
     if (points.isEmpty()) return false;
 
-    // Two fingers are a navigation intent, not ink. The stroke that a first finger
-    // may have started is cancelled, so a pinch never leaves a line behind, and
-    // the gesture is applied to the camera here - not to a QML handler, because a
-    // handler and this item would otherwise fight over the same grab.
-    if (points.size() >= 2) {
+    trackFingers(points);
+    if (event->type() == QEvent::TouchCancel) {
+        m_fingers.clear();
+        m_fingerPos.clear();
+    }
+    const int fingers = m_fingers.size();
+
+    // --- every finger is up -------------------------------------------------
+    if (fingers == 0) {
+        const bool wasGesture = m_gestureActive || m_gestureUsed;
+        if (m_gestureActive) endGesture();
+        m_gestureUsed = false;
+        m_gestureFollow = false;
         if (m_touchActive) {
-            cancelInput();
             m_touchActive = false;
-            ++m_palmRejections;
+            ++m_touchEvents;
+            if (!wasGesture) {
+                // The stroke that started with this finger ends here, with its
+                // release position rather than with wherever the last move was.
+                const QEventPoint& point = points.last();
+                PointerState state;
+                state.x = static_cast<float>(local.x());
+                state.y = static_cast<float>(local.y());
+                state.pressure = static_cast<float>(point.pressure());
+                const QPointingDevice* device = event->pointingDevice();
+                state.capabilities = capsForDevice(device, state.pressure);
+                state.kind = koma::paint::PointerKind::Finger;
+                state.deviceUs = static_cast<std::int64_t>(event->timestamp()) * 1000;
+                state.pointerId = device ? device->uniqueId().numericId() : 0;
+                state.phase = koma::paint::Phase::Release;
+                deliver(state);
+            }
         }
-        if (event->type() == QEvent::TouchEnd || event->type() == QEvent::TouchCancel) {
-            endGesture();
-            return true;
-        }
-        if (!m_gestureActive) beginGesture(points);
-        else updateGesture(points);
         return true;
     }
-    if (m_gestureActive) {
-        endGesture();
+
+    // --- two or more fingers: a camera, never a pen --------------------------
+    if (fingers >= 2) {
+        if (!m_gestureActive) {
+            if (m_touchActive) {
+                // The stroke the first finger began is cancelled: a pinch must not
+                // leave a line behind.
+                cancelInput();
+                m_touchActive = false;
+                ++m_palmRejections;
+            }
+            m_gestureUsed = true;
+            m_gestureFollow = false;
+            beginGesture();
+        } else {
+            updateGesture();
+        }
         return true;
     }
+
+    // --- one finger that was part of a pinch --------------------------------
+    if (m_gestureUsed) {
+        // Lifting one finger changes the gesture; it does not turn the other into a
+        // pen. What is left keeps moving the page, which is what a hand expects.
+        if (m_gestureActive) endGesture();
+        const QPointF p = m_fingerPos.value(m_fingers.first());
+        if (m_gestureFollow) {
+            const QPointF delta = p - m_gestureFollowPos;
+            if (!qFuzzyIsNull(delta.x()) || !qFuzzyIsNull(delta.y()))
+                m_controller->panBy(delta.x(), delta.y());
+        }
+        m_gestureFollow = true;
+        m_gestureFollowPos = p;
+        return true;
+    }
+
+    // --- one finger, the pen -------------------------------------------------
     if (event->type() == QEvent::TouchBegin && stylusBlocking()) {
         // The heel of the hand. Refused, counted, and never turned into a stroke.
         ++m_palmRejections;
@@ -410,17 +479,6 @@ bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
             state.phase = koma::paint::Phase::Move;
             deliver(state);
             break;
-        case QEvent::TouchEnd:
-            if (!m_touchActive) return true;
-            ++m_touchEvents;
-            m_touchActive = false;
-            state.phase = koma::paint::Phase::Release;
-            deliver(state);
-            break;
-        case QEvent::TouchCancel:
-            ++m_touchEvents;
-            cancelInput();
-            break;
         default:
             break;
     }
@@ -429,21 +487,37 @@ bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
 
 // --- two-finger camera gesture --------------------------------------------
 
-void CanvasInputArea::beginGesture(const QList<QEventPoint>& points) {
+void CanvasInputArea::gesturePair(QPointF* a, QPointF* b) const {
+    if (m_fingers.size() >= 2) {
+        *a = m_fingerPos.value(m_fingers.at(0));
+        *b = m_fingerPos.value(m_fingers.at(1));
+    } else if (m_fingers.size() == 1) {
+        *a = m_fingerPos.value(m_fingers.first());
+        *b = *a;
+    } else {
+        *a = QPointF();
+        *b = QPointF();
+    }
+}
+
+void CanvasInputArea::beginGesture() {
+    QPointF a;
+    QPointF b;
+    gesturePair(&a, &b);
     m_gestureActive = true;
     m_gestureCount = 0;
-    const QPointF a = mapFromScene(points.at(0).scenePosition());
-    const QPointF b = mapFromScene(points.at(1).scenePosition());
     m_gestureCentroid = (a + b) / 2.0;
     m_gestureSpan = std::hypot(b.x() - a.x(), b.y() - a.y());
     m_gestureAngle = qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()));
     ++m_gestureCount;
+    ++m_touchEvents;
 }
 
-void CanvasInputArea::updateGesture(const QList<QEventPoint>& points) {
-    if (!m_controller || points.size() < 2) return;
-    const QPointF a = mapFromScene(points.at(0).scenePosition());
-    const QPointF b = mapFromScene(points.at(1).scenePosition());
+void CanvasInputArea::updateGesture() {
+    if (!m_controller) return;
+    QPointF a;
+    QPointF b;
+    gesturePair(&a, &b);
     const QPointF centroid = (a + b) / 2.0;
     const qreal span = std::hypot(b.x() - a.x(), b.y() - a.y());
     const qreal angle = qRadiansToDegrees(std::atan2(b.y() - a.y(), b.x() - a.x()));

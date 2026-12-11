@@ -34,6 +34,8 @@
 #include "pointer_state.h"
 
 #include <QElapsedTimer>
+#include <QHash>
+#include <QList>
 #include <QQuickItem>
 #include <cstdint>
 
@@ -126,10 +128,17 @@ private:
     //! The state for a mouse or stylus press, with pressure and tilt taken from
     //! whichever source actually reported them.
     PointerState stateFromMouse(QMouseEvent* event, koma::paint::Phase phase);
+    //! Keeps the list of fingers actually down. Platforms differ: some send every
+    //! finger in every event, others send one finger per event. Counting the points
+    //! of a single event therefore answers the wrong question, and a pinch on the
+    //! second kind of platform kept drawing with its second finger.
+    void trackFingers(const QList<QEventPoint>& points);
     //! Two fingers: navigation, never ink. Pinch zooms, twist rotates, drag pans.
-    void beginGesture(const QList<QEventPoint>& points);
-    void updateGesture(const QList<QEventPoint>& points);
+    void beginGesture();
+    void updateGesture();
     void endGesture();
+    //! The first two fingers that are down, in item coordinates.
+    void gesturePair(QPointF* a, QPointF* b) const;
 
     CanvasController* m_controller = nullptr;
     QElapsedTimer m_clock;
@@ -160,8 +169,17 @@ private:
     std::int64_t m_tabletSampleUs = 0;
     std::uint8_t m_tabletCaps = 0;
 
+    // Fingers that are down, in the order they arrived, with their last position.
+    QList<int> m_fingers;
+    QHash<int, QPointF> m_fingerPos;
+
     // Two-finger camera gesture.
     bool m_gestureActive = false;
+    //! This contact set has been a camera: what is left of it stays a camera until
+    //! every finger is lifted, so a lifted pinch finger never becomes a pen.
+    bool m_gestureUsed = false;
+    bool m_gestureFollow = false;
+    QPointF m_gestureFollowPos;
     QPointF m_gestureCentroid;
     qreal m_gestureSpan = 0.0;
     qreal m_gestureAngle = 0.0;

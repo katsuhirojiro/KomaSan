@@ -250,7 +250,7 @@ jobs:
             # count, a page box or a stroke position is ever printed.
             # Verdicts, then the last lines before the process died: when a test
             # takes the process down, the tail is the evidence.
-            grep -E "FAIL!|Totals|QFATAL|Received signal|QINFO|brush size" /tmp/canvas-ui.log \
+            grep -E "FAIL!|Totals|QFATAL|Received signal" /tmp/canvas-ui.log \
               | cut -c1-220 | sed 's/^/::error::  /'
             echo "::error::  ---- last lines ----"
             tail -12 /tmp/canvas-ui.log | cut -c1-220 | sed 's/^/::error::  /'

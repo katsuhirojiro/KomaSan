@@ -778,7 +778,15 @@ void CanvasTest::brushStudioChangesTheStroke() {
     controller.setBrushSize(1.5);
     drag(view, from, to, 10);
     QImage thin = grab(view);
-    const QRect band(std::min(from.x(), to.x()), from.y() - 30, std::abs(to.x() - from.x()), 60);
+    QRect band(std::min(from.x(), to.x()), from.y() - 30, std::abs(to.x() - from.x()), 60);
+    // Only the drawing surface is ink: the inspector is open in this test, and a
+    // band that runs under it counts its labels and sliders as brush strokes.
+    if (auto* area = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("canvasArea"))) {
+        const QRect surface =
+            area->mapRectToScene(QRectF(0, 0, area->width(), area->height())).toRect();
+        band &= surface;
+    }
+    QVERIFY(!band.isEmpty());
     const int thinInk = inkPixels(thin, band);
 
     QVERIFY(controller.undo());
@@ -789,8 +797,14 @@ void CanvasTest::brushStudioChangesTheStroke() {
     QImage thick = grab(view);
     const int thickInk = inkPixels(thick, band);
     qInfo("brush size: 1.5 px -> %d ink samples, 18 px -> %d", thinInk, thickInk);
-    QVERIFY(thinInk > 0);
-    QVERIFY(thickInk > thinInk * 2);
+    QVERIFY2(thinInk > 0, qPrintable(QStringLiteral("a 1.5 px stroke left no ink: thin=%1").arg(thinInk)));
+    QVERIFY2(thickInk > thinInk * 2,
+             qPrintable(QStringLiteral("18 px should lay more ink than 1.5 px: thin=%1 thick=%2 "
+                                       "size=%3 undoable=%4")
+                            .arg(thinInk)
+                            .arg(thickInk)
+                            .arg(controller.toolSize())
+                            .arg(controller.canUndo())));
 
     // The setting belongs to the tool, not to the session: switching to the marker
     // and back must return the pencil's own size.
