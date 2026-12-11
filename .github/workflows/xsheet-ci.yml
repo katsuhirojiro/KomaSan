@@ -851,3 +851,279 @@ jobs:
             echo
             echo "Install: \`adb install -r koma-san-qualification.apk\`. Protocol: docs/architecture/26; report form: docs/architecture/28."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # A real Android runtime, without a tablet: the x86_64 build of the same sources is
+  # installed on an emulator image and launched. This is *emulator* evidence and says so
+  # everywhere it is reported — it proves the package installs and the application reaches
+  # its window on a given API level, not that it behaves on a Redmi Pad SE.
+  android-emulator-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QT_ANDROID_ABI: android_x86_64
+      ANDROID_NDK_VERSION: 26.1.10909125
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python for aqt
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: JDK 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK and NDK
+        run: |
+          set -eu
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSfL -o /tmp/cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;$ANDROID_NDK_VERSION" > /dev/null
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+          echo "::notice::Android SDK + NDK $ANDROID_NDK_VERSION installed"
+
+      - name: Install Qt for Android (and the host Qt it needs)
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          # aqt's first argument is the *host*, the second the target: android is a
+          # target, so the listing is `aqt list-qt linux android`.
+          AV=$(aqt list-qt linux android || true)
+          V=$(echo "$AV" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ -n "$V" ] || { echo "::error::aqt lists no Qt for Android versions"; exit 1; }
+          : installing Qt $V for Android
+          # The target package plus the desktop package that supplies the host
+          # tools (androiddeployqt, moc, rcc). QT_HOST_PATH points at the latter.
+          AVH=$(aqt list-qt linux desktop || true)
+          VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' |                grep -F "${V%.*}" | sort -V | tail -1)
+          [ -n "$VH" ] || VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if ! OUT=$(aqt install-qt linux android "$V" "$QT_ANDROID_ABI" -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt android: /'
+            exit 1
+          fi
+          if ! OUT=$(aqt install-qt linux desktop "$VH" linux_gcc_64 -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt host: /'
+            exit 1
+          fi
+          AQT="$HOME/Qt/$V/$QT_ANDROID_ABI"
+          HOST="$HOME/Qt/$VH/gcc_64"
+          [ -d "$AQT/lib/cmake/Qt6Quick" ] || { echo "::error::QtQuick missing in $AQT"; exit 1; }
+          [ -d "$HOST/lib/cmake/Qt6Core" ] || { echo "::error::host Qt missing in $HOST"; exit 1; }
+          echo "QT_ANDROID_ROOT=$AQT" >> "$GITHUB_ENV"
+          echo "QT_ANDROID_VERSION=$V" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$HOST" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V for Android at $AQT (host $VH at $HOST)"
+
+      - name: Configure for Android
+        run: |
+          set -eu
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$QT_ANDROID_ROOT/lib/cmake/Qt6/qt.toolchain.cmake" \
+            -DQT_HOST_PATH="$QT_HOST_PATH" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DKOMA_BUILD_TESTS=OFF \
+            -DKOMA_WITH_QT_TESTS=OFF \
+            -DQT_ANDROID_BUILD_ALL_ABIS=OFF \
+            > /tmp/android-configure.log 2>&1 || {
+              echo "::error::Android configure failed"
+              tail -25 /tmp/android-configure.log | cut -c1-200 | sed 's/^/::error::  /'
+              exit 1;
+            }
+          echo "::notice::configure OK (x86_64): $(grep -c . /tmp/android-configure.log) lines"
+
+      - name: Point Gradle at a Maven Central mirror
+        run: |
+          set -eu
+          # repo.maven.apache.org answers 429 to this address range often enough that
+          # three runs in a row lost the qualification package while resolving two
+          # benign artifacts (jsr305, javawriter - both pulled in by the Android
+          # plugin). Gradle applies init scripts from $GRADLE_USER_HOME/init.d to every
+          # build, so this rewrites the *existing* repository entries instead of
+          # asking the generated Android project to declare new ones.
+          INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$INIT_DIR"
+          printf '%s\n' \
+            'import org.gradle.api.artifacts.repositories.MavenArtifactRepository' \
+            '' \
+            "def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'" \
+            'def redirect = { repos ->' \
+            '    repos.withType(MavenArtifactRepository).configureEach { repo ->' \
+            "        if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {" \
+            '            repo.url = MIRROR' \
+            '        }' \
+            '    }' \
+            '}' \
+            'gradle.settingsEvaluated { settings ->' \
+            '    redirect(settings.buildscript.repositories)' \
+            '    redirect(settings.pluginManagement.repositories)' \
+            '    settings.gradle.allprojects { project ->' \
+            '        redirect(project.buildscript.repositories)' \
+            '        redirect(project.repositories)' \
+            '    }' \
+            '}' > "$INIT_DIR/maven-central-mirror.gradle"
+          echo "::notice::Gradle will resolve Maven Central through the mirror"
+
+      - name: Build the APK (Gradle)
+        run: |
+          set -eu
+          # Gradle resolves its dependency graph from Maven Central on every run, and
+          # the shared CI address range gets HTTP 429 often enough that one attempt
+          # turns a green package into a red build. Retry only that shape of failure:
+          # a real compile error fails identically three times and still exits 1.
+          attempt=1
+          ok=0
+          while [ "$attempt" -le 3 ]; do
+            if cmake --build build-android --target apk > /tmp/android-build.log 2>&1; then
+              ok=1
+              break
+            fi
+            echo "::error::Android build attempt ${attempt} of 3 failed"
+            # If the mirror is the thing that failed, take it out and try Central again.
+            if grep -q "storage-download.googleapis.com" /tmp/android-build.log; then
+              echo "::warning::the mirror did not serve an artifact; going back to Maven Central"
+              rm -f "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.gradle"
+            fi
+            if [ "$attempt" -ge 3 ] ||
+               ! grep -qE "status code 429|Could not GET|Could not resolve" /tmp/android-build.log; then
+              break
+            fi
+            echo "::warning::dependency resolution was rate limited; retrying in 45 s"
+            attempt=$((attempt + 1))
+            sleep 45
+          done
+          if [ "$ok" -ne 1 ]; then
+            grep -E "error:|FAILURE:|What went wrong|Execution failed" /tmp/android-build.log \
+              | head -20 | cut -c1-200 | sed 's/^/::error::  /'
+            tail -20 /tmp/android-build.log | cut -c1-200 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          echo "::notice::Gradle build finished"
+
+      - name: Sign the package
+        # Qt's `apk` target builds the *release* variant and, with no keystore
+        # configured, leaves it unsigned: `android-build-release-unsigned.apk`. Every
+        # package this pipeline published before this step existed was therefore
+        # unsigned, and Android answered "Package invalid" — which is exactly what it
+        # says to a file with no signature, not a complaint about the code inside it.
+        #
+        # The key is committed on purpose: a qualification build replaces the previous
+        # one on the same tablet, and that only works if successive builds share a
+        # signing identity. It is a debug-grade key, public by construction, and must
+        # never sign a store release.
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::sign step line $LINENO failed (exit $?): $BASH_COMMAND"' ERR
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          KS="android/qualification-signing.p12"
+          [ -f "$KS" ] || { echo "::error::the qualification keystore is missing from the checkout"; exit 1; }
+          mkdir -p dist
+          UNSIGNED=$(find build-android -path '*/outputs/apk/*' -name '*-unsigned.apk' -type f | sort | head -1)
+          if [ -z "$UNSIGNED" ]; then
+            echo "::error::Gradle produced no unsigned release APK; the files it did produce are listed below"
+            find build-android -name '*.apk' -type f | sed 's/^/::error::  /' | head -10
+            exit 1
+          fi
+          echo "::notice::signing ${UNSIGNED#build-android/} with the qualification key"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" dist/koma-san-qualification-x86_64.apk
+          # The layout is checked *before* signing: apksigner appends the signing block
+          # after the archive's entries, so `zipalign -c` on the signed file measures a
+          # layout that no longer exists and reports a failure that means nothing.
+          if ! "$BT/zipalign" -c -v 4 dist/koma-san-qualification-x86_64.apk > /tmp/align.txt 2>&1; then
+            echo "::error::the package is not 4-byte aligned before signing"
+            grep -v "Verification" /tmp/align.txt | head -5 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" sign \
+                 --ks "$KS" --ks-type PKCS12 \
+                 --ks-pass pass:komasan-qualification \
+                 --ks-key-alias komasan --key-pass pass:komasan-qualification \
+                 --min-sdk-version 28 \
+                 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+                 dist/koma-san-qualification-x86_64.apk > /tmp/sign.txt 2>&1; then
+            echo "::error::apksigner could not sign the package"
+            head -10 /tmp/sign.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" verify --verbose --print-certs \
+                 dist/koma-san-qualification-x86_64.apk > /tmp/sign-verify.txt 2>&1; then
+            echo "::error::apksigner refuses the signature it just wrote"
+            head -10 /tmp/sign-verify.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r' || true)
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: true" /tmp/sign-verify.txt | tr '\n' '; ' || true)
+          echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification-x86_64.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
+          echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
+
+      - name: Keep the emulator package
+        uses: actions/upload-artifact@v4
+        with:
+          name: koma-san-emulator-x86_64
+          path: dist/koma-san-qualification-x86_64.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  android-emulator-install:
+    needs: android-emulator-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [28, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: koma-san-emulator-x86_64
+          path: dist
+      - name: Install and launch on Android ${{ matrix.api-level }} (x86_64 emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -e
+            APK=dist/koma-san-qualification-x86_64.apk
+            echo "installing $(stat -c%s "$APK") bytes"
+            adb install -r "$APK"
+            adb shell pm list packages | grep -q org.komasan.app
+            adb shell am start -W -n org.komasan.app/org.qtproject.qt.android.bindings.QtActivity
+            sleep 20
+            PID=$(adb shell pidof org.komasan.app | tr -d '\r' || true)
+            adb logcat -d | grep -iE "komasan|AndroidRuntime|FATAL" | tail -40 || true
+            adb exec-out screencap -p > /tmp/emulator-${{ matrix.api-level }}.png || true
+            if [ -z "$PID" ]; then
+              echo "::error::the application did not stay running on API ${{ matrix.api-level }}"
+              adb logcat -d | tail -80
+              exit 1
+            fi
+            echo "::notice::installed and running on Android API ${{ matrix.api-level }} (x86_64 emulator), pid $PID"
+      - name: Keep the emulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshot-api-${{ matrix.api-level }}
+          path: /tmp/emulator-*.png
+          if-no-files-found: ignore
+          retention-days: 14
