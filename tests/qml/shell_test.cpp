@@ -489,9 +489,20 @@ void ShellTest::toolRailScrollsAndSelects() {
     QCOMPARE(rail->property("brushButtons").toInt(), 8);
     QCOMPARE(rail->property("modeButtons").toInt(), modeCount);
 
-    std::fprintf(stderr, "[shell] editor=%p still=%p rail=%p children=%d\n",
+    std::fprintf(stderr, "[shell] editor=%p still=%p rail=%p children=%d "
+                         "controller=%d brushCount=%d brushButtons=%d\n",
                  static_cast<void*>(editor), static_cast<void*>(editorOf(shell)),
-                 static_cast<void*>(rail), int(rail->children().size()));
+                 static_cast<void*>(rail), int(rail->children().size()),
+                 rail->property("controller").value<QObject*>() != nullptr ? 1 : 0,
+                 rail->property("brushCount").toInt(),
+                 rail->property("brushButtons").toInt());
+    for (QObject* object : rail->findChildren<QObject*>()) {
+        if (QString::fromLatin1(object->metaObject()->className()) != QStringLiteral("QQuickRepeater"))
+            continue;
+        std::fprintf(stderr, "[shell] repeater model=%s count=%s\n",
+                     qPrintable(object->property("model").toString()),
+                     qPrintable(object->property("count").toString()));
+    }
     std::fflush(stderr);
     dumpTree(rail);
     const QList<QQuickItem*> buttons = railButtons(rail);
