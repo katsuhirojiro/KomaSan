@@ -326,6 +326,7 @@ field and two actions. Dialogs follow §2.4. Empty, loading and error states fol
 | still to convert | `NewProjectView`, `AppShell`, `IllustrationWindow`'s remaining chrome, `ToolRail`, `LayerPanel`, `BrushStudio`, `InputInspector`, `XSheetView`, the Storyboard and Animate workspaces |
 | still to build | `KomaPanel` (its content slot needs a decision made on glass, not in a blind commit) and a `KomaDialog` wrapper; dialogs today are `Popup`s with the token surfaces |
 | icon set | text glyphs at 20 px inside 40 px targets for now; a drawn 20 px path set is the next icon step |
+| import rule | screens take the controls with `import "Koma/Controls"` — a **relative directory import with no `qmldir`**. A `qmldir` declaring `module Koma.Controls` made the shell fail to load from the resource, and "did not load" is a symptom, not a cause: `shell_test` now reports the first `QQmlError`. |
 | screens | the existing windows are restyled, not rewritten: document model, drawing engine, animation engine and history stay exactly as they are |
 
 **Nothing in this redesign changes a functional subsystem.** The document model, the
