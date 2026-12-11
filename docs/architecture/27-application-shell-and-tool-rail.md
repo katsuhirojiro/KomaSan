@@ -1,8 +1,8 @@
 # 27. The application shell, the project flow and the tool rail
 
-Status: **implemented and verified on the host**, in CI run **48752292320** (`build-test`
+Status: **implemented and verified on the host**, in CI run **48755401884** (`build-test`
 and `android-build` both green; `shell_test` exit 0; the other 17 test targets unchanged
-and green; APK artifact `koma-san-qualification-apk`, 16 831 134 bytes). Nothing in this
+and green; APK artifact `koma-san-qualification-apk`, 16 831 135 bytes). Nothing in this
 document is a device result: no Android hardware is attached to the automation, and the
 stylus, the glass and the frame rate on a tablet remain unqualified (docs 26).
 
@@ -125,6 +125,7 @@ Behaviour, and why:
 | Pressing the tool already in hand opens the brush menu; pressing another one selects it | two gestures, no mode: the obvious press does the obvious thing, and the menu is one tap away |
 | Choosing a vector brush also sets `toolMode = 3`; choosing a raster brush leaves the vector mode | the selected tool and the produced mark must not be able to disagree |
 | The buttons are created from the catalogue the renderer uses (`brushCatalog()`), and each names itself when it arrives | a tool list that is written twice drifts; this one cannot |
+| `View → Tool rail` hides the column and brings it back; the page takes the width while it is away | the rail is a tool, not a fixture: an artist who wants the whole width for the page should not have to leave the workspace |
 | The column scrolls, and the sizes are pushed to the repeaters explicitly | the rail is built before its window has finished wiring the controller in, so its catalogue is empty at construction and arrives a moment later |
 
 The catalogue, in the pipeline's own order (it comes from `koma::paint::kToolOrder`):
@@ -189,8 +190,8 @@ the catalogue order from memory instead of reading `kToolOrder`.
 
 ## 27.10 Evidence
 
-CI run **48752292320**, `build-test` and `android-build` both green. `shell_test` exit 0,
-fifteen cases, each in a real offscreen window:
+CI run **48755401884**, `build-test` and `android-build` both green. `shell_test` exit 0,
+sixteen cases, each in a real offscreen window:
 
 | # | Case | Claim |
 | --- | --- | --- |
@@ -205,10 +206,11 @@ fifteen cases, each in a real offscreen window:
 | 9 | `toolRailScrollsAndSelects` | eight brushes and six modes on the rail, all fingertip-sized, the column scrolls, the third brush selects the ink pen the rasteriser names, the second mode selects the line mode |
 | 10 | `sizeDialAdjustsByDragging` | a 60 px upward drag more than 1.6×'s the size, a downward drag shrinks it, the readout says "Size", the value clamps at 128 |
 | 11 | `opacityDialAdjustsByDragging` | the same gesture on the opacity dial, clamped to 0–1 |
-| 12 | `adjustingADialNeverDraws` | dragging both dials leaves the artwork revision untouched |
+| 12 | `adjustingADialNeverDraws` | dragging both dials leaves the artwork revision untouched, and a stroke drawn the moment the finger leaves the dial reaches the document with the value the dial set |
 | 13 | `brushMenuSelectsAndTheNameFollows` | the brush name is at the top, pressing it opens the menu, the menu's catalogue is the pipeline's (categories included), choosing a brush renames the bar and reaches the document with an undoable stroke, a vector brush switches the tool mode |
 | 14 | `closingAProjectAsksAboutUnsavedWork` | a dirty project asks before it closes, Cancel keeps it and Discard closes it and clears the dirty state |
-| 15 | `handednessMovesTheRail` | the rail crosses the canvas and the canvas keeps its size |
+| 15 | `theRailCanBePutAwayAndBroughtBack` | View → Tool rail hides the column, then brings it back and back at the width it had |
+| 16 | `handednessMovesTheRail` | the rail crosses the canvas and the canvas keeps its size |
 
 ## 27.11 What is not claimed
 

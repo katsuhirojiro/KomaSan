@@ -391,7 +391,7 @@ this run; `I` = implemented, awaiting the device; `X` = incomplete.
 | 15 | Storyboard: template visibility and lock | X | the template layer is born locked; there is no UI toggle to hide or unlock it |
 | 16 | Recovery hardened beyond one journal and a 4 s throttle, data-loss window documented | V | `recovery_test` 170 checks including failed save, repeated recovery, older snapshot; window stated in §II.7 |
 | 17 | Layout audit: 3 workspaces × compact/expanded × landscape/portrait × RH/LH | X | not executed — no display and no device in this environment (§II.5) |
-| 18 | Installable qualification APK, device protocol, no fabricated device results | I | APK built and uploaded (run `48752292320`, `koma-san-qualification-apk`, 16 831 134 bytes); protocol in docs 26; status pending |
+| 18 | Installable qualification APK, device protocol, no fabricated device results | I | APK built and uploaded (run `48755401884`, `koma-san-qualification-apk`, 16 831 135 bytes); protocol in docs 26; status pending |
 
 Count: 12 `V`, 3 `I`, 2 `X`, and row 1 is `V` for the controls the suites press — which is
 the honest reading of "every visible control": every control is either pressed by a test or
@@ -420,10 +420,10 @@ a `Loader` and keeps the object names the older suites press.
 
 ### III.2 New evidence
 
-CI run **48752292320**: `build-test` green (18 targets, all green, `shell_test` included),
-`android-build` green, APK artifact `koma-san-qualification-apk` at 16 831 134 bytes.
+CI run **48755401884**: `build-test` green (18 targets, all green, `shell_test` included),
+`android-build` green, APK artifact `koma-san-qualification-apk` at 16 831 135 bytes.
 
-`tests/qml/shell_test.cpp`: fifteen cases in a real offscreen window, listed with what each
+`tests/qml/shell_test.cpp`: sixteen cases in a real offscreen window, listed with what each
 claims in docs 27 §27.10. They press the controls an artist presses: menu items emit their
 own `triggered` (the action, not the platform's popup), buttons receive real mouse events,
 the dials receive a real press, six moves and a release.
@@ -438,8 +438,8 @@ the dials receive a real press, six moves and a release.
 | 22 | New Project offers all three types with type-appropriate configuration | V | case 4 presses the assistant itself: a storyboard is offered a template and *not* a frame rate; case 5 shows the animation's frame rate and range |
 | 23 | A new project enters the correct workspace | V | cases 2, 4, 5: workspace 0, 1 and 2 respectively |
 | 24 | Existing formats and architecture still work | V | the other 17 test targets are unchanged and green in the same run; a pre-v4 file reads as 72 dpi |
-| 25 | The tool panel scrolls and follows the reference | V | case 9: eight brushes and six modes, fingertip targets, the column scrolls on a 1000 × 520 window, tools are reached by scrolling |
-| 26 | Size and opacity by vertical finger drag, continuous, no drawing | V | cases 10–12: 60 px doubles the size, the readout says the value, both clamp, the artwork revision does not move |
+| 25 | The tool panel scrolls, opens and closes, and follows the reference | V | case 9: eight brushes and six modes, fingertip targets, the column scrolls on a 1000 × 520 window, tools are reached by scrolling; case 15: View → Tool rail puts the column away and the page takes the width, then brings it back |
+| 26 | Size and opacity by vertical finger drag, continuous, no drawing | V | cases 10–12: 60 px doubles the size, the readout says the value, both clamp, the artwork revision does not move, and a stroke drawn immediately afterwards lands with the value the dial set |
 | 27 | The brush menu works and the brush name is visible | V | case 13: the name is at the top, pressing it opens the menu, choosing reaches the document with an undoable stroke and switches the tool mode for a vector brush |
 | 28 | Tool changes affect rendered strokes | V | case 13's stroke is taken with the chosen brush and is undoable; `canvas_test`/`vector_ui_test` keep their own rendering assertions |
 | 29 | Controls work in both handedness modes | I | the rail crosses the canvas and the canvas keeps its size (case 15); touch reach with either hand on glass is the device protocol's item |
