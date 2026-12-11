@@ -611,6 +611,7 @@ jobs:
         # never sign a store release.
         run: |
           set -euo pipefail
+          trap 'echo "::error::sign step line $LINENO failed (exit $?): $BASH_COMMAND"' ERR
           BT="$ANDROID_HOME/build-tools/34.0.0"
           KS="android/qualification-signing.p12"
           [ -f "$KS" ] || { echo "::error::the qualification keystore is missing from the checkout"; exit 1; }
@@ -623,15 +624,31 @@ jobs:
           fi
           echo "::notice::signing ${UNSIGNED#build-android/} with the qualification key"
           "$BT/zipalign" -f -p 4 "$UNSIGNED" dist/koma-san-qualification.apk
-          "$BT/apksigner" sign \
-            --ks "$KS" --ks-type PKCS12 \
-            --ks-pass pass:komasan-qualification \
-            --ks-key-alias komasan --key-pass pass:komasan-qualification \
-            --min-sdk-version 28 \
-            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-            dist/koma-san-qualification.apk
-          "$BT/zipalign" -c -v 4 dist/koma-san-qualification.apk > /dev/null
-          "$BT/apksigner" verify --verbose --print-certs dist/koma-san-qualification.apk > /tmp/sign-verify.txt
+          # The layout is checked *before* signing: apksigner appends the signing block
+          # after the archive's entries, so `zipalign -c` on the signed file measures a
+          # layout that no longer exists and reports a failure that means nothing.
+          if ! "$BT/zipalign" -c -v 4 dist/koma-san-qualification.apk > /tmp/align.txt 2>&1; then
+            echo "::error::the package is not 4-byte aligned before signing"
+            grep -v "Verification" /tmp/align.txt | head -5 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" sign \
+                 --ks "$KS" --ks-type PKCS12 \
+                 --ks-pass pass:komasan-qualification \
+                 --ks-key-alias komasan --key-pass pass:komasan-qualification \
+                 --min-sdk-version 28 \
+                 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+                 dist/koma-san-qualification.apk > /tmp/sign.txt 2>&1; then
+            echo "::error::apksigner could not sign the package"
+            head -10 /tmp/sign.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" verify --verbose --print-certs \
+                 dist/koma-san-qualification.apk > /tmp/sign-verify.txt 2>&1; then
+            echo "::error::apksigner refuses the signature it just wrote"
+            head -10 /tmp/sign-verify.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
           SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r')
           SCHEMES=$(grep -oE "Verified using v[0-9] scheme \([A-Za-z0-9]+\): true" /tmp/sign-verify.txt | tr '\n' ' ')
           echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
