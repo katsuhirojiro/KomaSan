@@ -160,6 +160,7 @@ private slots:
     void newIllustrationProjectOpensTheIllustrationWorkspace();
     void newStoryboardProjectHasItsPages();
     void newAnimationProjectHasItsSheet();
+    void newProjectAssistantCreatesWhatItConfigures();
     void everyMenuHasRealActions();
     void fileMenuSavesAndReopensAProject();
     void recentProjectsSurviveAndReopen();
@@ -318,6 +319,71 @@ void ShellTest::newStoryboardProjectHasItsPages() {
              "the stroke is committed to the page that is open");
     QCOMPARE(rig.canvas.pageCount(), 5);
     QCOMPARE(rig.canvas.projectSummary().value(QStringLiteral("pages")).toInt(), 5);
+}
+
+void ShellTest::newProjectAssistantCreatesWhatItConfigures() {
+    std::fprintf(stderr, "[shell] begin newProjectAssistantCreatesWhatItConfigures\n");
+    std::fflush(stderr);
+    SheetRig rig;
+    openShell(rig);
+    QObject* shell = rig.root();
+
+    // One creation flow: the browser's New Project button opens the assistant on the
+    // type page, and the type page is where a type is chosen.
+    QQuickItem* newProject = itemNamed(shell, "newProjectButton");
+    QVERIFY2(newProject != nullptr, "the browser offers New Project");
+    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(newProject));
+    pump(140);
+    QObject* assistant = childObject(shell, "newProjectAssistant");
+    QVERIFY2(assistant != nullptr, "New Project opens the assistant");
+    QCOMPARE(assistant->property("projectType").toInt(), -1);
+
+    QQuickItem* storyboard = itemNamed(shell, "newTypeStoryboard");
+    QVERIFY2(storyboard != nullptr, "the assistant offers Storyboard");
+    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(storyboard));
+    pump(100);
+    QCOMPARE(assistant->property("projectType").toInt(), 1);
+
+    // Only this type's settings are offered: an animation's frame rate is not a
+    // storyboard setting, and it must not stand there greyed out either.
+    QObject* widthField = childObject(shell, "projectWidthField");
+    QObject* heightField = childObject(shell, "projectHeightField");
+    QObject* pagesField = childObject(shell, "projectPagesField");
+    QObject* dpiField = childObject(shell, "projectDpiField");
+    QObject* templateField = childObject(shell, "projectTemplateField");
+    QObject* fpsField = childObject(shell, "projectFpsField");
+    QObject* framesField = childObject(shell, "projectFramesField");
+    QVERIFY(widthField && heightField && pagesField && dpiField);
+    QVERIFY2(templateField != nullptr && templateField->property("visible").toBool(),
+             "a storyboard may take a repeating template");
+    QVERIFY2(fpsField != nullptr && !fpsField->property("visible").toBool(),
+             "a storyboard has no frame rate to offer");
+    QVERIFY2(framesField != nullptr && !framesField->property("visible").toBool(),
+             "a storyboard has no frame range to offer");
+
+    widthField->setProperty("text", QStringLiteral("1200"));
+    heightField->setProperty("text", QStringLiteral("900"));
+    pagesField->setProperty("text", QStringLiteral("3"));
+    dpiField->setProperty("text", QStringLiteral("150"));
+    pump(80);
+
+    QQuickItem* create = itemNamed(shell, "createProjectButton");
+    QVERIFY2(create != nullptr, "the assistant has one button that creates the project");
+    QVERIFY2(create->mapToScene(QPointF(0, 0)).y() + create->height() <= rig.window().height(),
+             "the create button is on screen when the settings are filled in");
+    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(create));
+    pump(320);
+
+    QCOMPARE(shell->property("projectOpen").toBool(), true);
+    QObject* editor = editorOf(shell);
+    QVERIFY2(editor != nullptr, "creating from the assistant opens the drawing window");
+    QCOMPARE(editor->property("workspace").toInt(), 1);
+    QCOMPARE(rig.canvas.pageCount(), 3);
+    const QVariantMap summary = rig.canvas.projectSummary();
+    QCOMPARE(summary.value(QStringLiteral("kind")).toInt(), 1);
+    QCOMPARE(summary.value(QStringLiteral("width")).toInt(), 1200);
+    QCOMPARE(summary.value(QStringLiteral("height")).toInt(), 900);
+    QCOMPARE(summary.value(QStringLiteral("dpi")).toInt(), 150);
 }
 
 void ShellTest::newAnimationProjectHasItsSheet() {
