@@ -1094,6 +1094,17 @@ jobs:
         with:
           name: koma-san-emulator-x86_64
           path: dist
+      - name: Can this runner virtualise at all?
+        # An emulator that crawls is either unaccelerated or unbooted. Say which, once,
+        # so a timeout is a fact rather than a mystery.
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo "::notice title=KVM::present: $(ls -l /dev/kvm | cut -c1-40)"
+          else
+            echo "::warning title=KVM::absent on this runner; the emulator will be slow or will not boot"
+          fi
+          echo "::notice::cpu flags: $(grep -cE '(vmx|svm)' /proc/cpuinfo || true) lines mention virtualisation"
+          nproc; free -g | head -2
       - name: Install and launch on Android ${{ matrix.api-level }} (x86_64 emulator)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -1101,7 +1112,8 @@ jobs:
           arch: x86_64
           target: default
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-boot-timeout: 1500
+          emulator-options: -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: |
             set -e
             APK=dist/koma-san-qualification-x86_64.apk

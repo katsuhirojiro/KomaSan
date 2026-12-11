@@ -39,6 +39,7 @@ be measured.
 | 26 | Physical-device qualification: the APK, the protocol, and what is still pending | [`26-device-qualification.md`](./26-device-qualification.md) |
 | 27 | The application shell, the project flow and the tool rail: one application, three project types, and the defects the runtime suite found | [`27-application-shell-and-tool-rail.md`](./27-application-shell-and-tool-rail.md) |
 | 28 | Redmi Pad SE qualification: the package, its hash, the protocol and an empty result table (no device evidence yet) | [`28-redmi-pad-se-qualification.md`](./28-redmi-pad-se-qualification.md) |
+| 29 | Android compatibility: the unsigned-package root cause, the signing identity, the supported matrix and what is tested where | [`29-android-compatibility.md`](./29-android-compatibility.md) |
 
 Decisions are recorded as ADRs in [`../adr/`](../adr/), product context in
 [`../CHARTER.md`](../CHARTER.md), research notes in
