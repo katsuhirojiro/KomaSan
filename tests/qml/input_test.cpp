@@ -155,24 +155,30 @@ private:
             pump(80);
         }
 
-        //! A touch event built by hand and sent to the window. `QTest::touchEvent`
-        //! is the obvious tool and the wrong one here: whether its queued sequence
-        //! reaches a QQuickItem depends on the delivery agent's targeting, which in
-        //! an offscreen window this test cannot observe or rely on. Sending the
-        //! event the window would receive is both deterministic and closer to what
-        //! the input item actually handles.
-        void touch(QEvent::Type type, QPoint at, QEventPoint::State state) {
-            const QPointF scene(at);
-            QEventPoint point(0, state, scene, scene);
-            // The point has to name its device. Qt Quick's delivery agent uses the
-            // point's device to decide which window and which item own the touch; a
-            // point with no device is dropped before hit-testing, and the window
-            // filter that used to catch these events is gone - it was the defect.
-            QMutableEventPoint routedPoint = QMutableEventPoint::from(point);
-            routedPoint.setDevice(touchDevice());
-            const QEventPoint routed(routedPoint);
-            QTouchEvent event(type, touchDevice(), Qt::NoModifier, {routed});
-            QCoreApplication::sendEvent(static_cast<QQuickWindow*>(&view), &event);
+        //! A real touchscreen sequence, through the platform layer.
+        //!
+        //! A hand-built QEventPoint carries no device, and Qt Quick's delivery agent
+        //! drops a point with no device before it ever hit-tests the scene. That is
+        //! not a detail this test may paper over: the old window filter caught every
+        //! touch before delivery, which hid the malformed event and made the whole
+        //! interface untouchable. QTest::touchEvent builds what a device sends.
+        void touch(QEvent::Type type, QPoint at, QEventPoint::State) {
+            QWindow* window = static_cast<QQuickWindow*>(&view);
+            switch (type) {
+            case QEvent::TouchBegin:
+                QTest::touchEvent(window, touchDevice()).press(0, at, window);
+                break;
+            case QEvent::TouchUpdate:
+                QTest::touchEvent(window, touchDevice()).move(0, at, window);
+                break;
+            case QEvent::TouchEnd:
+                QTest::touchEvent(window, touchDevice()).release(0, at, window);
+                break;
+            default:
+                QTest::touchEvent(window, touchDevice()).release(0, at, window);
+                break;
+            }
+            pump(10);
         }
 
         void mouseStroke(QPoint from, QPoint to, int steps = 8) {
