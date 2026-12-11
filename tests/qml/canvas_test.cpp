@@ -774,10 +774,6 @@ void CanvasTest::brushStudioChangesTheStroke() {
     const QPoint from = windowPointFor(view, controller, 120.0, 240.0);
     const QPoint to = windowPointFor(view, controller, 680.0, 240.0);
 
-    controller.setBrushIndex(0);  // Pencil
-    controller.setBrushSize(1.5);
-    drag(view, from, to, 10);
-    QImage thin = grab(view);
     QRect band(std::min(from.x(), to.x()), from.y() - 30, std::abs(to.x() - from.x()), 60);
     // Only the drawing surface is ink: the inspector is open in this test, and a
     // band that runs under it counts its labels and sliders as brush strokes.
@@ -787,7 +783,16 @@ void CanvasTest::brushStudioChangesTheStroke() {
         band &= surface;
     }
     QVERIFY(!band.isEmpty());
-    const int thinInk = inkPixels(thin, band);
+    // What the band already contains with nothing drawn: the page, its edge and
+    // whatever chrome the layout puts next to it. Ink is the difference from this,
+    // never the absolute count, or the ratio compares the stroke to the furniture.
+    const int blank = inkPixels(grab(view), band);
+
+    controller.setBrushIndex(0);  // Pencil
+    controller.setBrushSize(1.5);
+    drag(view, from, to, 10);
+    QImage thin = grab(view);
+    const int thinInk = inkPixels(thin, band) - blank;
 
     QVERIFY(controller.undo());
     pump(60);
@@ -795,7 +800,7 @@ void CanvasTest::brushStudioChangesTheStroke() {
     QCOMPARE(qRound(controller.toolSize()), 18);
     drag(view, from, to, 10);
     QImage thick = grab(view);
-    const int thickInk = inkPixels(thick, band);
+    const int thickInk = inkPixels(thick, band) - blank;
     qInfo("brush size: 1.5 px -> %d ink samples, 18 px -> %d", thinInk, thickInk);
     QVERIFY2(thinInk > 0, qPrintable(QStringLiteral("a 1.5 px stroke left no ink: thin=%1").arg(thinInk)));
     QVERIFY2(thickInk > thinInk * 2,
