@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Koma-San — physical-device qualification helper.
 #
+# Optional. Installing and testing Koma-San needs no computer at all: the APK is
+# a direct download (docs 26 §26.2) and everything is done on the tablet. This
+# script only adds the evidence a cable can collect — logcat, meminfo, screen
+# grabs — for a session that has a computer attached.
+#
 # This script does not test anything by itself and it never writes a result. It
 # collects the evidence a human tester needs while they run the protocol in
 # docs/architecture/26-device-qualification.md and fill in the report form in

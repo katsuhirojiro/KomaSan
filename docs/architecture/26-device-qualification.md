@@ -60,8 +60,9 @@ is needed to install or to test the application.
 
 Redmi Pad SE, 6 GB RAM (Android 13/14 depending on the unit). Record:
 
-* device model and `adb shell getprop ro.product.model`
-* `adb shell getprop ro.build.version.release` and `ro.build.fingerprint`
+* device model and Android version — from **Settings → About tablet**, or
+  `adb shell getprop ro.product.model` / `ro.build.version.release` / `ro.build.fingerprint`
+  if a computer is attached
 * the CI run id and commit the APK came from
 * whether a stylus is in use and which one
 
@@ -69,6 +70,15 @@ Redmi Pad SE, 6 GB RAM (Android 13/14 depending on the unit). Record:
 
 Run each step and write the observed result beside it. "Pass" means *observed*, not
 *expected*.
+
+A few items name `adb`. No cable, no computer, no `adb`: the app still installs and every
+drawing step still runs. What changes is the *evidence*, and the protocol says so where it
+matters:
+
+| Item | With a computer | Tablet only |
+| --- | --- | --- |
+| 2 (no crash), 31–33 (recovery) | `adb logcat`, `adb shell am force-stop` | **Settings → Apps → Koma-San → Force stop**, then relaunch; a crash is still visible as the app disappearing and returning to the launcher |
+| 34–35 (memory, sheet endurance) | `adb shell dumpsys meminfo` samples | **Settings → About tablet → … memory** and the app's own behaviour; if no number can be produced, the row is `not tested` with that reason, not filled with an impression |
 
 ### A. Launch and shell (must all pass before anything else)
 

@@ -25,25 +25,29 @@ Everything in this table was read from CI, not from memory.
 | | |
 | --- | --- |
 | Package | `koma-san-qualification.apk` |
-| Commit | `374190a022758f40e5d7d206004148e197a66565` (branch `arena/ecc71acc-komasan`) |
-| CI run | `48768769188` — `build-test` **success**, `android-build` **success** |
-| Artifact | `koma-san-qualification-apk` (id 16514741287, 16 832 049 bytes zipped, expires 2027-01-10) |
-| APK size | **19 819 028 bytes** |
-| APK SHA-256 | `b2b73abf2455491d267c163a00e83628331ef415dbb98744c34cfd9b9c221ea9` |
+| Commit | `0ce42428026bccc32200dc86ffdf85098f0465bb` (branch `arena/ecc71acc-komasan`) |
+| CI run | `48775720672` — `build-test` **success**, `android-build` **success** |
+| Artifact | `koma-san-qualification-apk`, per-run, 30-day retention (this run: 16 832 042 bytes zipped) |
+| APK size | **19 819 024 bytes** |
+| APK SHA-256 | `dc35fa56770405e3601781abca68811164f658940823c87db5a6ffa421944f04` |
 | Native libraries | 66 (`lib/arm64-v8a/*.so`) |
 | ABI / SDK | `arm64-v8a`, debug-signed, minSdk 28, targetSdk 34, `org.komasan.app` |
 | Qt | 6.7.3 for Android (`android_arm64_v8a`), host 6.7.3 gcc_64 |
 
 The hash is computed by the job that built the package, published beside the APK as a
 `sha256sum -c` file, in `QUALIFY.txt`, and as a notice on the run — three independent places to
-compare against, none of them this document.
+compare against, none of them this document. The numbers above describe the build the direct
+download serves **as this section was written**; the release body and the `.sha256` file beside
+the download are authoritative, because each green build replaces them. GitHub's own copy of
+the asset hashed to `sha256:dc35fa56…4f04`, which is the third check that the link serves this
+build.
 
-**Which commit the application inside it is.** Commit `374190a`, the one this run built,
-differs from `dfb78ad` (the last documentation commit before it) in
-`.github/workflows/xsheet-ci.yml` and `tools/qualify-device.sh` only — no file under `src/` or
-`tests/`. So the running code in this APK is commit `dfb78ad`'s application, and commits after
-`374190a` in this phase are documentation: they cannot change the package, and the hash above
-is what identifies the build under test.
+**Which commit the application inside it is.** `git diff --stat dfb78ad 0ce4242` lists
+`.github/workflows/xsheet-ci.yml`, `tools/qualify-device.sh` and documentation only — no file
+under `src/`, `android/` or `CMakeLists.txt`. So the running code in this APK is commit
+`dfb78ad`'s application (the commit that closed the shell phase), and the qualification and
+documentation commits after it cannot change what runs. The hash identifies the build; the
+commit identifies the code.
 
 **Direct download on the tablet — no computer, no `adb`, no `gh`:**
 
