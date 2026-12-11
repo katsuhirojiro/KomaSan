@@ -7,14 +7,21 @@
 // list survives a restart without an account, a server or a login. Opening is a
 // path — the application has no native file picker yet, and a typed path is honest
 // about that; the recent list is what removes the typing in practice.
+//
+// The screen is built from the component library and the tokens, in that order: the
+// title is the largest type on it and nothing else competes, the recent list is a
+// list of rows rather than a stack of cards, and the only accent is the one button
+// that starts something.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "Koma/Controls"
+import "Theme.js" as Theme
 
 Rectangle {
     id: browser
     objectName: "projectBrowser"
-    color: "#14161a"
+    color: Theme.window
 
     property var controller: null
     //! 0 = the start screen, 1 = New Project. The assistant is a page of the
@@ -55,63 +62,71 @@ Rectangle {
         // anchored, and a page needs margins.
         Item {
             id: startPage
+
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 28
-                spacing: 16
+                anchors.margins: Theme.space24
+                anchors.leftMargin: Theme.space32
+                anchors.rightMargin: Theme.space32
+                spacing: Theme.space16
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
-                    Label {
-                        text: qsTr("Koma-San")
-                        color: "#eef2f8"
-                        font.pixelSize: 30
-                        font.bold: true
-                    }
-                    Label {
-                        text: qsTr("illustration · storyboard · animation")
-                        color: "#7f8b9d"
-                        font.pixelSize: 13
-                        Layout.alignment: Qt.AlignBottom
-                        Layout.bottomMargin: 6
-                    }
-                    Item { Layout.fillWidth: true }
-                }
+                    spacing: Theme.space12
 
-                RowLayout {
-                    spacing: 12
-                    Button {
+                    ColumnLayout {
+                        spacing: Theme.space2
+                        Text {
+                            text: qsTr("Koma-San")
+                            color: Theme.ink100
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.displaySize
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: qsTr("ILLUSTRATION · STORYBOARD · ANIMATION")
+                            color: Theme.ink500
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.metaSize
+                            font.weight: Font.Medium
+                            font.letterSpacing: Theme.trackingMeta
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    KomaButton {
                         objectName: "newProjectButton"
                         text: qsTr("New project…")
-                        highlighted: true
+                        kind: "primary"
                         onClicked: browser.startNewProject()
                     }
-                    Button {
+                    KomaButton {
                         objectName: "openProjectButton"
                         text: qsTr("Open project…")
                         onClicked: openDialog.open()
                     }
-                    Button {
+                    KomaButton {
                         objectName: "recoverProjectButton"
                         text: qsTr("Recover unsaved work")
+                        kind: "quiet"
                         visible: browser.controller && browser.controller.hasRecoverableWork
                         onClicked: browser.recoverRequested()
                     }
-                    Item { Layout.fillWidth: true }
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 1
-                    color: "#252b34"
+                    Layout.preferredHeight: 1
+                    color: Theme.hairline
                 }
 
-                Label {
+                Text {
                     text: qsTr("Recent projects")
-                    color: "#c6cedb"
-                    font.pixelSize: 15
-                    font.bold: true
+                    color: Theme.ink300
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.titleSize
+                    font.weight: Font.Medium
                 }
 
                 ListView {
@@ -121,88 +136,110 @@ Rectangle {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: browser.controller ? browser.controller.recentProjects : []
-                    spacing: 6
+                    spacing: 0
 
-                    delegate: Rectangle {
+                    delegate: Item {
                         id: recentRow
+                        required property int index
+                        required property var modelData
+
                         width: ListView.view.width
-                        height: 56
-                        radius: 10
-                        color: recentHover.hovered ? "#20262f" : "#181c23"
-                        border.color: "#252b34"
+                        height: Theme.listRowHeight
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: recentHover.hovered ? Theme.controlHover : "transparent"
+                        }
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 1
+                            color: Theme.hairline
+                        }
 
                         HoverHandler { id: recentHover }
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 14
-                            anchors.rightMargin: 10
-                            spacing: 10
-                            Label {
+                            anchors.leftMargin: Theme.space8
+                            anchors.rightMargin: Theme.space8
+                            spacing: Theme.space12
+
+                            Text {
                                 text: modelData.title && modelData.title.length > 0
                                       ? modelData.title
                                       : qsTr("Untitled")
-                                color: "#e6eaf2"
-                                font.pixelSize: 14
-                                font.bold: true
-                                Layout.preferredWidth: 220
+                                color: Theme.ink100
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.bodySize
+                                font.weight: Font.Medium
+                                Layout.preferredWidth: 200
                                 elide: Text.ElideRight
                             }
-                            Label {
+                            Text {
                                 text: modelData.path
-                                color: "#8d96a6"
-                                font.pixelSize: 11
+                                color: Theme.ink500
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.metaSize
                                 Layout.fillWidth: true
                                 elide: Text.ElideMiddle
                             }
-                            Label {
+                            Text {
                                 text: modelData.kind === 2 ? qsTr("animation")
                                     : modelData.kind === 1 ? qsTr("storyboard")
                                     : qsTr("illustration")
-                                color: "#7f8b9d"
-                                font.pixelSize: 11
+                                color: Theme.ink500
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.metaSize
                             }
                         }
+
                         MouseArea {
                             anchors.fill: parent
-                            objectName: "recentItem" + index
-                            onClicked: browser.openRequested(modelData.path)
+                            objectName: "recentItem" + recentRow.index
+                            onClicked: browser.openRequested(recentRow.modelData.path)
                         }
                     }
                 }
 
-                Label {
+                Text {
                     objectName: "recentEmptyLabel"
                     visible: !browser.controller || browser.controller.recentProjects.length === 0
                     text: qsTr("No recent projects yet. A project appears here as soon as it is saved.")
-                    color: "#7f8b9d"
-                    font.pixelSize: 12
+                    color: Theme.ink500
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.labelSize
                 }
 
-                Label {
+                Text {
                     objectName: "browserMessage"
                     id: browserMessageLabel
                     Layout.fillWidth: true
-                    color: "#e0a04a"
-                    font.pixelSize: 12
+                    color: Theme.warning
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.labelSize
                     elide: Text.ElideRight
                     text: ""
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Label {
+                    spacing: Theme.space8
+
+                    Text {
                         objectName: "browserRecoveryLabel"
                         Layout.fillWidth: true
-                        color: "#f0dfae"
-                        font.pixelSize: 11
+                        color: Theme.warning
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.metaSize
                         elide: Text.ElideRight
                         text: browser.controller && browser.controller.hasRecoverableWork
                               ? browser.controller.recoverableSummary : ""
                     }
-                    Button {
+                    KomaButton {
                         objectName: "clearRecentsButton"
                         text: qsTr("Clear list")
+                        kind: "quiet"
                         visible: browser.controller && browser.controller.recentProjects.length > 0
                         onClicked: browser.controller.clearRecentProjects()
                     }
@@ -231,44 +268,75 @@ Rectangle {
         title: qsTr("Open project")
         standardButtons: Dialog.NoButton
         implicitWidth: 460
+        padding: Theme.space16
+
+        background: Rectangle {
+            color: Theme.raised
+            radius: Theme.radiusSheet
+            border.width: 1
+            border.color: Theme.hairline
+        }
 
         contentItem: ColumnLayout {
-            spacing: 10
-            Label {
+            spacing: Theme.space12
+
+            Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#c6cedb"
+                color: Theme.ink300
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.bodySize
                 text: qsTr("Path to the .koma file. The recent list on the start screen is "
                          + "the quicker way back to a project you have saved.")
             }
+
             TextField {
                 objectName: "openProjectPathField"
                 id: openPathField
                 Layout.fillWidth: true
                 placeholderText: qsTr("/path/to/project.koma")
+                color: Theme.ink100
+                selectionColor: Theme.accent
+                selectedTextColor: Theme.window
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.bodySize
+                leftPadding: Theme.space8
                 text: browser.controller && browser.controller.recentProjects.length > 0
                       ? browser.controller.recentProjects[0].path : ""
+
+                background: Rectangle {
+                    radius: Theme.radiusControl
+                    color: Theme.control
+                    border.width: 1
+                    border.color: openPathField.activeFocus ? Theme.accent : Theme.hairline
+                }
             }
-            Label {
+
+            Text {
                 objectName: "openProjectError"
-                color: "#e08a6a"
-                font.pixelSize: 11
+                color: Theme.danger
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.metaSize
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: ""
             }
+
             RowLayout {
                 Layout.fillWidth: true
+                spacing: Theme.space8
+
                 Item { Layout.fillWidth: true }
-                Button {
+
+                KomaButton {
                     objectName: "openProjectCancelButton"
                     text: qsTr("Cancel")
                     onClicked: openDialog.close()
                 }
-                Button {
+                KomaButton {
                     objectName: "openProjectConfirmButton"
                     text: qsTr("Open")
-                    highlighted: true
+                    kind: "primary"
                     onClicked: {
                         const path = openPathField.text.trim();
                         if (path.length === 0) return;

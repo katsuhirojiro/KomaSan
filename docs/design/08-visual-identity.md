@@ -321,8 +321,11 @@ field and two actions. Dialogs follow §2.4. Empty, loading and error states fol
 | --- | --- |
 | colour, type, spacing, radii, metrics | `src/ui/qml/Theme.js` (`pragma library`), the single source of truth |
 | Inter | `src/ui/assets/fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf`, registered in `main.cpp`, OFL in `LICENSES/Inter-OFL.txt` |
-| components | `KomaButton`, `KomaIconButton`, `KomaSegmented`, `KomaField`, `KomaSlider`, `KomaValueChip`, `KomaPanel`, `KomaDialog`, `KomaRow` in `src/ui/qml/` |
-| icon set | drawn as a QML `Canvas`-free path set on a 20 px grid (`KomaIcon.qml`), one weight |
+| components | `src/ui/qml/Koma/Controls/`: `KomaButton`, `KomaIconButton`, `KomaSegmented`, `KomaField`, `KomaSlider`, `KomaValueChip`, `KomaRow`, with a `qmldir` and `design_ui_test` | 
+| screens converted | `ProjectBrowser` (start screen, recent list, open-by-path dialog) on the components and tokens |
+| still to convert | `NewProjectView`, `AppShell`, `IllustrationWindow`'s remaining chrome, `ToolRail`, `LayerPanel`, `BrushStudio`, `InputInspector`, `XSheetView`, the Storyboard and Animate workspaces |
+| still to build | `KomaPanel` (its content slot needs a decision made on glass, not in a blind commit) and a `KomaDialog` wrapper; dialogs today are `Popup`s with the token surfaces |
+| icon set | text glyphs at 20 px inside 40 px targets for now; a drawn 20 px path set is the next icon step |
 | screens | the existing windows are restyled, not rewritten: document model, drawing engine, animation engine and history stay exactly as they are |
 
 **Nothing in this redesign changes a functional subsystem.** The document model, the

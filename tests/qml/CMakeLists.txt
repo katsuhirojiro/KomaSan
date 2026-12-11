@@ -48,7 +48,15 @@ set(KOMA_CANVAS_QML
     ../../src/ui/qml/AppShell.qml
     ../../src/ui/qml/ProjectBrowser.qml
     ../../src/ui/qml/NewProjectView.qml
-    ../../src/ui/qml/Theme.js)
+    ../../src/ui/qml/Theme.js
+    ../../src/ui/qml/Koma/Controls/qmldir
+    ../../src/ui/qml/Koma/Controls/KomaButton.qml
+    ../../src/ui/qml/Koma/Controls/KomaIconButton.qml
+    ../../src/ui/qml/Koma/Controls/KomaSegmented.qml
+    ../../src/ui/qml/Koma/Controls/KomaField.qml
+    ../../src/ui/qml/Koma/Controls/KomaSlider.qml
+    ../../src/ui/qml/Koma/Controls/KomaValueChip.qml
+    ../../src/ui/qml/Koma/Controls/KomaRow.qml)
 
 function(add_canvas_test name source)
     qt_add_executable(${name} ${source} ${KOMA_CANVAS_SOURCES})

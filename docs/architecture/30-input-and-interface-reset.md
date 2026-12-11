@@ -126,6 +126,7 @@ an interaction.
 | `noControlIsCoveredBySomethingInvisible` | walks the scene graph from the window's content item | for sixteen named controls, the deepest visible item under the control's centre is the control or inside it — the structural form of "nothing invisible is lying on top of it" |
 | `aTouchOnTheCanvasDrawsAndNothingElseMoves` | press, six moves, release in the middle of the page | the input area received samples, the stroke reached the document (`canUndo`), and it was classified as a finger |
 | `aPanelOverTheCanvasSwallowsTheTouch` | opens the panel, presses and drags *on the panel* | zero samples delivered to the canvas, no stroke committed |
+| `aDialogTakesTheWholeScreen` | draws a stroke, asks to close, then presses and drags on the canvas under the question | the dialog is visible, zero samples are delivered to the canvas, and the dialog is not answered by the touch |
 | `twoFingersZoomAndLeaveNoMark` | two touch points, five spread steps, release | zoom increases by more than 20 %, no samples reach the drawing path, nothing is committed to history |
 | `aStrokeIsCheapEnoughToRepeat` | 200 samples through the whole input path | prints ms/sample and fails above 8 ms/sample through the window |
 
@@ -179,3 +180,32 @@ the work that remains, and every row is `not tested`.
 * **The header described in §3.4 is a layout fix, not the final identity.** Its colours,
   type and control geometry are replaced by the design system; the geometry — 40 px row,
   56 px rail, overlay panel — is what that system specifies.
+
+---
+
+## 8. The four defects this round found, and the test that now holds each one
+
+CI was green for a build; the interface was still wrong in four places, and every one
+of them was found by reading a failing runtime test rather than a screenshot.
+
+| # | Defect | Why it hid | Now held by |
+| --- | --- | --- | --- |
+| 1 | **Brush Studio opened inside a closed panel.** `Advanced` set its own flag on an item nobody could see, so the advanced sliders never appeared. | The panel is an overlay that starts closed by design; a control inside it can be "correct" and invisible at the same time. | The panel's `visible` follows `sidePanelOpen || brushStudio.advancedOpen`, and `CanvasTest::brushStudioChangesTheStroke` asserts the section is visible *and* that 18 px lays more ink than 1.5 px. |
+| 2 | **`touch_ui_test` measured a window that never loaded.** The suite never registered `CanvasItem`/`CanvasInputArea`/`BrushPreviewItem`, so `import Koma 1.0` failed and `rig.open()` returned false. | An unregistered type fails at load, not at compile: the suite "ran", found nothing, and reported the first assertion instead of the cause. | `initTestCase` registers the three types; every case begins with `QVERIFY(rig.open(...))`. |
+| 3 | **A pinch drew with its second finger.** The item counted `event->points()` to decide "two fingers", but a test harness — and some platform back ends — send one finger per event, so the count was always one. | On a device that packs both fingers into one event the same code looks correct; the bug only appears where events are unpacked. | The item now tracks the fingers that are down (`m_fingers`, with last positions); `TouchTest::twoFingersZoomAndLeaveNoMark` asserts zoom increases and **zero** samples are delivered. A lifted pinch finger keeps panning and cannot become a pen until every finger is up. |
+| 4 | **Qt's synthesized mouse press was accepted as a second stroke.** Every touch produces a derived mouse event for items that only speak mouse; the canvas speaks touch. | A single finger hides it: the derived press starts a stroke the real release then ends. It takes two fingers, or one finger and a gesture, to see the double stroke. | `mousePressEvent` refuses `Qt::MouseEventSynthesizedByQt`, and a press that arrives while a stroke is open cancels it instead of leaking an unterminated stroke into the document. |
+
+A fifth finding is about the tests rather than the product, and is worth writing down
+because it produced two false failures: the ink band in
+`CanvasTest::brushStudioChangesTheStroke` ran under the open inspector, and the empty
+band already contains about 2100 dark samples of page edge. Both are now measured on
+the drawing surface and **against the empty band**, so the assertion compares a stroke
+to the same stroke's absence rather than to the furniture around it.
+
+### The modal question is modal
+
+`aDialogTakesTheWholeScreen` proves the property the unsaved-changes prompt depends on:
+a `Popup { modal: true }` installs a modal item over the window, so a finger that lands
+on the canvas behind the question delivers no sample and does not answer it. No extra
+guard MouseArea was needed — the guard would have been a second invisible overlay over
+the canvas, which is the class of fix this document exists to argue against.
