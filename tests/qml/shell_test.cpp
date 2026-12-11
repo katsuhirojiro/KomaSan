@@ -554,10 +554,15 @@ void ShellTest::toolRailScrollsAndSelects() {
     scroll->setProperty("contentY", 0.0);
     pump(40);
 
-    // The mode tools are on the rail too, and they change what a press means.
-    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier,
-                      centreOf(modes.at(1)));
-    pump(60);
+    // The mode tools sit below the brushes, past the bottom of a short window: the
+    // column has to scroll to reach them, and reaching them by scrolling is the point.
+    scroll->setProperty("contentY", 420.0);
+    pump(80);
+    QQuickItem* lineMode = modes.at(1);
+    QVERIFY2(lineMode->mapToScene(QPointF(0, 0)).y() < rig.window().height(),
+             "the line mode is reachable after scrolling");
+    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(lineMode));
+    pump(80);
     QCOMPARE(rig.canvas.toolMode(), 1);
 }
 
