@@ -21,19 +21,20 @@ argued with.
 | [`06-report.md`](06-report.md) | §14 | the report, gates G1–G9, acceptance criteria AC-1…AC-12, and eight decisions left open |
 | [`08-visual-identity.md`](08-visual-identity.md) | visual identity | the design system: measured palette, type scale, spacing, radii, icons, components, states, responsive rules, and the layout proportion of all three workspaces |
 | [`09-second-study.md`](09-second-study.md) | study 2 | eight screens built from Procreate and Clip Studio — rejected as a component library |
-| [`10-third-study.md`](10-third-study.md) | study 3 | **current proposal**: the side gauges restored, mobile-first composition, the art-direction rules |
+| [`10-third-study.md`](10-third-study.md) | study 3 | the side gauges restored, mobile-first composition — rejected |
+| [`11-fourth-study.md`](11-fourth-study.md) | study 4 | **current proposal**: the canvas fills the screen, the instrument column rebuilt, the X-sheet restored to an exposure sheet |
 
 ## The current visual study
 
-`docs/design/mockups/v3/index.html` — eight screens, 1920 × 1200:
+`docs/design/mockups/v4/index.html` — seven screens, 1920 × 1200:
 
 ```sh
-/tmp/venv/bin/python tools/design/v3.py      # or: python3 if Pillow is installed
-python3 tools/design/gallery_v3.py           # builds v3/index.html
+/tmp/venv/bin/python tools/design/v4.py     # or: python3 if Pillow is installed
+python3 tools/design/gallery_v4.py          # builds v4/index.html
 ```
 
-The reasoning is in [`10-third-study.md`](10-third-study.md). The earlier v1 and v2 sets
-remain in `mockups/` and `mockups/v2/` for comparison.
+The reasoning is in [`11-fourth-study.md`](11-fourth-study.md). The earlier sets remain in
+`mockups/`, `mockups/v2/` and `mockups/v3/` for comparison; v2 and v3 were rejected.
 
 ## The first visual mockups
 
