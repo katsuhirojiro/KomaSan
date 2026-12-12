@@ -79,3 +79,8 @@ This design sits on top of, and does not rewrite:
 Open `mockups/index.html` to see all twelve screens in one page: the PNGs are
 embedded as data URIs, so it needs no server and no network. Rebuild it with
 `python3 tools/design/gallery.py` after re-rendering any screen.
+
+A Google Docs copy of the same set — one screen per landscape page, images hosted from
+this repository at commit df49eb5 — is at
+https://docs.google.com/document/d/1whkbfabvz4_D_9Eaj5oWJSmg7xJOgHKGkC4TPEeuGNo/edit
+(keep the commit pin in the image URLs if you rebuild the document).
