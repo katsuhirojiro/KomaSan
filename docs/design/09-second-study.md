@@ -98,3 +98,11 @@ controls, dense swatch grids, tiny utility glyph rows).
   approximated, and no state is shown in motion.
 * Interaction model (gesture map, panel behaviour, disappearing interface) is described
   here, not demonstrated as frames.
+
+## Review copy
+
+Landscape A4, one screen per page, images inserted by URL from commit `dc6dc34`:
+https://docs.google.com/document/d/1k-GXLkLDXDVgFXZDV3OAwnZHjbiYSFn9Z6oYCeDBqZ8/edit
+
+If a screen is re-rendered, the document keeps showing the old image until the URLs are
+re-pointed at the new commit.
