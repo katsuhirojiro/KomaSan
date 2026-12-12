@@ -111,3 +111,9 @@ laid on a tablet. The three workspaces here are *one* shell with one variable re
 * The drawings inside the pages are placeholders standing in for an artist's work; they
   are not part of the interface.
 * No performance or latency claim is made anywhere in this document.
+
+## Review copy
+
+Landscape A4, one screen per page, images inserted by URL from commit `98a3445`:
+
+https://docs.google.com/document/d/1kn9EoFtShH3Rpql3q702cE7ZArdH5u7xj1VM2iLc-B8/edit
