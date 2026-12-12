@@ -147,3 +147,9 @@ python3 tools/design/gallery_v4.py               # docs/design/mockups/v4/index.
 
 Sources: `tools/design/v4kit.py` (surfaces, the column and its gauges, the sheet renderer,
 wash), `tools/design/v4.py` (the seven screens, the scene's levels and exposures).
+
+## Review copy
+
+Landscape A4, one screen per page, images inserted by URL from commit `15c3aff`:
+
+https://docs.google.com/document/d/1NEcASZ_kwcdmd1wVglVWN7Cx1KSuJXgUz27sVcPD0Yk/edit
