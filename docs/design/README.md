@@ -30,8 +30,9 @@ logical size — they are specifications, not photographs of a device:
 python3 tools/design/mockups.py
 ```
 
-`mockups/01-illustration-1568x972.png`, `02-storyboard-1568x972.png`,
-`03-animate-1568x972.png`, `04-design-system.png`.
+twelve screens at 1920 × 1200 — the three workspaces, the design system, new project,
+Brush Studio, page manager, X-sheet, settings, and the empty, loading and error states.
+See `08-visual-identity.md` §5 for the list.
 
 ## The wireframes
 

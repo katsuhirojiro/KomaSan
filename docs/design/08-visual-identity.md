@@ -242,7 +242,8 @@ setting; state is carried by the surface, never by a second icon weight.
 
 ## 3. Layout and proportion
 
-Target: **1568 × 972** logical pixels — the Redmi Pad SE at its reported logical size.
+Target: **1920 × 1200** device pixels (the Redmi Pad SE landscape), drawn from a
+1536 × 960 logical canvas at an interface scale of 1.25.
 
 | Screen | Drawing surface | Page at fit | Chrome |
 | --- | --- | --- | --- |
@@ -279,7 +280,7 @@ not change. A left-handed artist gets the same product with the reach reversed.
 
 ## 4. Screens
 
-### 4.1 Illustration — `mockups/01-illustration-1568x972.png`
+### 4.1 Illustration — `mockups/01-illustration-1920x1200.png`
 
 Top chrome: workspace segmented control, document name with unsaved mark and page, then
 undo/redo, brush name, size, opacity, layers, menu. Left: tool rail with the active tool on
@@ -288,14 +289,14 @@ layer list. Bottom: zoom, rotation, page, document facts. Centre: the page.
 
 Nothing is permanently attached to the page except the page itself.
 
-### 4.2 Storyboard — `mockups/02-storyboard-1568x972.png`
+### 4.2 Storyboard — `mockups/02-storyboard-1920x1200.png`
 
 The same chrome and rail; the page is a 16 : 9 board with its number and duration above it.
 The page browser is a 104 px filmstrip at the bottom, current page marked by an accent
 frame, with prev/next and a count; it expands on demand into the full manager. Layers open
 over the canvas exactly as in Illustration.
 
-### 4.3 Animate — `mockups/03-animate-1568x972.png`
+### 4.3 Animate — `mockups/03-animate-1920x1200.png`
 
 The same chrome, rail and page, with the frame bar above the status line: previous, play,
 next, frame of total, fps, current column. The X-sheet is a *session* over the canvas —
@@ -341,14 +342,32 @@ pip install pillow
 python3 tools/design/mockups.py
 ```
 
-Output: `docs/design/mockups/01-illustration-1568x972.png`,
-`02-storyboard-1568x972.png`, `03-animate-1568x972.png`, `04-design-system.png`.
+Output, all at the device's landscape resolution (1920 × 1200, drawn at 1536 × 960
+logical and scaled 1.25):
+
+| # | Screen | File |
+| --- | --- | --- |
+| 01 | Illustration, panels closed | `01-illustration-1920x1200.png` |
+| 02 | Storyboard, board page and page strip | `02-storyboard-1920x1200.png` |
+| 03 | Animate, drawing and filmstrip | `03-animate-1920x1200.png` |
+| 04 | Design system: colour, type, spacing, radii, components | `04-design-system-1920x1200.png` |
+| 05 | New project: type, settings, page preview | `05-new-project-1920x1200.png` |
+| 06 | Brush Studio open over the canvas | `06-brush-studio-1920x1200.png` |
+| 07 | Page manager, 4 × 3 grid, selection | `07-page-manager-1920x1200.png` |
+| 08 | X-sheet open beside the drawing | `08-xsheet-1920x1200.png` |
+| 09 | Settings: interface, input, canvas | `09-settings-1920x1200.png` |
+| 10 | Empty state: no projects | `10-empty-state-1920x1200.png` |
+| 11 | Loading state: opening a project | `11-loading-state-1920x1200.png` |
+| 12 | Error state: a file that cannot be opened | `12-error-state-1920x1200.png` |
+
+These are complete screen compositions, not component sheets: chrome, rail, page,
+panels, sheets, artwork and the states around them.
 
 ---
 
 ## 6. What is not claimed
 
-* The mockups are specifications at 1568 × 972, not photographs of a device. Interaction
+* The mockups are specifications at 1920 × 1200, not photographs of a device. Interaction
   on the physical tablet is verified separately (docs 30, Part 5) and this document does
   not substitute for it.
 * Typography was validated with the shipped Inter files rendered by Pillow at the same
