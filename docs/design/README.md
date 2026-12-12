@@ -75,3 +75,7 @@ This design sits on top of, and does not rewrite:
   workflow) — the engine and the earlier workflow docs whose UI decisions are replaced here;
 * `docs/TESTING.md` — the engineering gates G0–G6, which are *not* the design gates G1–G9 of
   `06-report.md` §7; the two numbering schemes are independent and both are cited by name.
+
+Open `mockups/index.html` to see all twelve screens in one page: the PNGs are
+embedded as data URIs, so it needs no server and no network. Rebuild it with
+`python3 tools/design/gallery.py` after re-rendering any screen.
