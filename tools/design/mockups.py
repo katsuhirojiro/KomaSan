@@ -751,9 +751,10 @@ def illustration():
     # The page takes 74 % of the height of the drawing surface: no panel, because
     # the panel is closed until it is asked for.
     ph = ah - 72
-    pw = ph * 3 / 4
+    pw = min(ph * 4 / 3, aw - 120)
+    ph = pw * 3 / 4
     px = ax + (aw - pw) / 2
-    py = ay + 36
+    py = ay + (ah - ph) / 2
     artboard(c, px, py, pw, ph)
 
     portrait(c, px + pw * 0.17, py + ph * 0.13, pw * 0.42, ph * 0.80)
@@ -924,92 +925,103 @@ def design_system():
     c.text(W - 24, 30, "1920 × 1200  ·  landscape  ·  Redmi Pad SE", 11, "medium", INK500,
            anchor="ra")
 
-    x0, y0 = 24, 96
+    # --- row 1: colour and type ---------------------------------------------
+    x0, y0 = 24, 92
     c.text(x0, y0, "01  SURFACES", 10, "semibold", INK500, tracking=1.0)
     surfaces = [("canvas", G900), ("window", G850), ("chrome", G800), ("panel", G750),
                 ("raised", G700), ("control", G650), ("hairline", LINE), ("paper", PAPER)]
     for i, (name, col) in enumerate(surfaces):
         sx = x0 + (i % 4) * 116
-        sy = y0 + 22 + (i // 4) * 74
-        c.rect(sx, sy, 104, 40, fill=col, outline=LINE, radius=4)
-        c.text(sx, sy + 46, name, 10, "medium", INK300)
-        c.text(sx, sy + 58, col, 10, "regular", INK500)
+        sy = y0 + 22 + (i // 4) * 72
+        c.rect(sx, sy, 104, 38, fill=col, outline=LINE, radius=4)
+        c.text(sx, sy + 44, name, 10, "medium", INK300)
+        c.text(sx, sy + 56, col, 10, "regular", INK500)
 
-    y1 = y0 + 22 + 2 * 74 + 22
-    c.text(x0, y1, "02  INK AND THE ONE ACCENT", 10, "semibold", INK500, tracking=1.0)
+    x1 = 512
+    c.text(x1, y0, "02  INK AND THE ONE ACCENT", 10, "semibold", INK500, tracking=1.0)
     inks = [("ink100", INK100, "14.5:1"), ("ink300", INK300, "8.8:1"),
-            ("ink500", INK500, "5.4:1"), ("ink700", INK700, "3.1:1  disabled"),
+            ("ink500", INK500, "5.4:1"), ("ink700", INK700, "3.1:1 disabled"),
             ("accent text", SLATE100, "8.9:1"), ("accent fill", SLATE300, "6.7:1 dark ink"),
             ("accent wash", SLATE700, "selection"), ("danger", EMBER, "4.5:1")]
     for i, (name, col, ratio) in enumerate(inks):
-        sx = x0 + (i % 4) * 116
-        sy = y1 + 22 + (i // 4) * 74
-        c.rect(sx, sy, 104, 40, fill=col, outline=LINE, radius=4)
-        c.text(sx, sy + 46, name, 10, "medium", INK300)
-        c.text(sx, sy + 58, ratio, 10, "regular", INK500)
+        sx = x1 + (i % 4) * 116
+        sy = y0 + 22 + (i // 4) * 72
+        c.rect(sx, sy, 104, 38, fill=col, outline=LINE, radius=4)
+        c.text(sx, sy + 44, name, 10, "medium", INK300)
+        c.text(sx, sy + 56, ratio, 10, "regular", INK500)
+    c.text(x1, y0 + 22 + 2 * 72, "One accent, only for: active tool · selection · focus · "
+           "essential feedback.", 10, "regular", INK500)
 
-    c.text(x0, y1 + 22 + 2 * 74 + 12, "One accent, used only for: active tool · selection · "
-           "focus · essential feedback.", 10, "regular", INK500)
-
-    x1 = 512
-    c.text(x1, y0, "03  TYPE — INTER", 10, "semibold", INK500, tracking=1.0)
+    x2 = 1010
+    c.text(x2, y0, "03  TYPE — INTER", 10, "semibold", INK500, tracking=1.0)
     scale = [("Display", 20, "semibold", "Illustration"),
              ("Title", 15, "medium", "Layers"),
              ("Body", 13, "regular", "Ink pen · 4.0 px · 100%"),
              ("Label", 12, "medium", "OPACITY  100%"),
              ("Meta", 11, "medium", "56 samples / stroke")]
-    ty = y0 + 26
+    ty = y0 + 24
     for name, size, weight, sample in scale:
-        c.text(x1, ty + 2, name, 10, "medium", INK500)
-        c.text(x1 + 90, ty - 4, sample, size, weight, INK100)
-        c.text(x1 + 430, ty, "%d px · %s" % (size, weight), 10, "regular", INK500, anchor="ra")
-        c.hline(x1, ty + size + 12, 430)
-        ty += size + 30
+        c.text(x2, ty + 2, name, 10, "medium", INK500)
+        c.text(x2 + 74, ty - 4, sample, size, weight, INK100)
+        c.text(x2 + 470, ty, "%d px" % size, 10, "regular", INK500, anchor="ra")
+        c.hline(x2, ty + size + 10, 470)
+        ty += size + 26
 
-    ty += 10
-    c.text(x1, ty, "04  SPACING — 4 PX GRID", 10, "semibold", INK500, tracking=1.0)
-    ty += 22
+    # --- row 2: space, radii, components, states ----------------------------
+    y1 = 440
+    c.text(x0, y1, "04  SPACING — 4 PX GRID", 10, "semibold", INK500, tracking=1.0)
     for i, (label, value) in enumerate((("2", 2), ("4", 4), ("6", 6), ("8", 8), ("12", 12),
                                         ("16", 16), ("24", 24), ("32", 32))):
-        bx = x1 + i * 54
-        c.rect(bx, ty + (32 - value), value, value, fill=SLATE500, radius=1)
-        c.text(bx, ty + 44, label, 10, "medium", INK500)
+        bx = x0 + i * 58
+        c.rect(bx + 8, y1 + 52 - value, value, value, fill=SLATE500, radius=1)
+        c.text(bx + 8, y1 + 62, label, 10, "medium", INK500)
 
-    ty += 78
-    c.text(x1, ty, "05  RADII — 0 · 2 · 4 · 6 · 8", 10, "semibold", INK500, tracking=1.0)
+    c.text(x0, y1 + 100, "05  RADII — 0 · 2 · 4 · 6 · 8", 10, "semibold", INK500, tracking=1.0)
     for i, (label, r) in enumerate((("chrome", 0), ("swatch", 2), ("control", 4),
                                     ("panel", 6), ("sheet", 8))):
-        bx = x1 + i * 88
-        c.rect(bx, ty + 22, 64, 44, fill=G700, outline=LINE, radius=r)
-        c.text(bx, ty + 76, "%s %d" % (label, r), 10, "medium", INK500)
+        bx = x0 + i * 96
+        c.rect(bx, y1 + 122, 74, 44, fill=G700, outline=LINE, radius=r)
+        c.text(bx, y1 + 174, "%s  ·  %d" % (label, r), 10, "medium", INK500)
 
-    x2 = 1010
-    c.text(x2, y0, "06  COMPONENTS", 10, "semibold", INK500, tracking=1.0)
-    cy = y0 + 26
-    c.button(x2, cy, 96, 32, "Export", "primary")
-    c.button(x2 + 108, cy, 96, 32, "Cancel")
-    c.button(x2 + 216, cy, 84, 32, "Clear", "ghost")
-    c.button(x2 + 312, cy, 88, 32, "Delete", "danger")
+    c.text(x0, y1 + 208, "07  STATES — rest · hover · pressed · selected · focused · disabled",
+           10, "semibold", INK500, tracking=1.0)
+    states = [("rest", G650, INK100), ("hover", G600, INK100), ("pressed", G550, INK100),
+              ("selected", SLATE700, SLATE100), ("focused", G650, INK100),
+              ("disabled", G700, INK700)]
+    for i, (name, fill, ink) in enumerate(states):
+        bx = x0 + i * 76
+        c.rect(bx, y1 + 230, 68, 32, fill=fill, radius=4,
+               outline=SLATE300 if name == "focused" else LINE)
+        c.text(bx + 34, y1 + 246, "Aa", 11, "medium", ink, anchor="mm")
+        c.text(bx, y1 + 270, name, 10, "medium", INK500)
+
+    c.text(x1, y1, "06  COMPONENTS", 10, "semibold", INK500, tracking=1.0)
+    cy = y1 + 24
+    c.button(x1, cy, 96, 32, "Export", "primary")
+    c.button(x1 + 108, cy, 96, 32, "Cancel")
+    c.button(x1 + 216, cy, 84, 32, "Clear", "ghost")
+    c.button(x1 + 312, cy, 88, 32, "Delete", "danger")
     cy += 44
-    c.button(x2, cy, 96, 32, "Disabled", "primary", disabled=True)
-    c.icon_button(x2 + 112, cy, "brush", 32, state="active")
-    c.icon_button(x2 + 152, cy, "pencil", 32, state="rest")
-    c.icon_button(x2 + 192, cy, "eraser", 32, state="hover")
-    c.chip(x2 + 244, cy + 2, 70, 28, None, "4.0 px")
-    c.chip(x2 + 322, cy + 2, 62, 28, None, "100%")
-    cy += 48
-    c.segmented(x2, cy, 300, 32, ["Illustration", "Storyboard", "Animate"], 0)
-    cy += 48
-    c.field(x2, cy, 200, 32, "WIDTH", "3200", "px", focused=True)
-    c.field(x2 + 216, cy, 200, 32, "HEIGHT", "2400", "px")
-    cy += 52
-    c.slider(x2, cy + 22, 396, 0.42, "SIZE", "4.0 px")
-    cy += 56
-    c.list_row(x2, cy, 396, 40, "Line art", selected=True, glyph="layers")
-    c.list_row(x2, cy + 44, 396, 40, "Colour", detail="Normal")
-    cy += 96
-    c.text(x2, cy, "One accent. One icon weight, 20 px at 1.5 px stroke. "
-           "Hairlines separate; shadows do not.", 10, "regular", INK500)
+    c.button(x1, cy, 96, 32, "Disabled", "primary", disabled=True)
+    c.icon_button(x1 + 112, cy, "brush", 32, state="active")
+    c.icon_button(x1 + 152, cy, "pencil", 32, state="rest")
+    c.icon_button(x1 + 192, cy, "eraser", 32, state="hover")
+    c.chip(x1 + 244, cy + 2, 70, 28, None, "4.0 px")
+    c.chip(x1 + 322, cy + 2, 62, 28, None, "100%")
+    cy += 46
+    c.segmented(x1, cy, 300, 32, ["Illustration", "Storyboard", "Animate"], 0)
+    c.icon_button(x1 + 320, cy, "layers", 32, state="active")
+    c.icon_button(x1 + 358, cy, "menu", 32, state="rest")
+    cy += 62
+    c.field(x1, cy, 196, 32, "WIDTH", "3200", "px", focused=True)
+    c.field(x1 + 208, cy, 196, 32, "HEIGHT", "2400", "px")
+    cy += 74
+    c.slider(x1, cy, 396, 0.42, "SIZE", "4.0 px")
+    cy += 58
+    c.list_row(x1, cy, 470, 40, "Line art", selected=True, glyph="layers")
+    c.list_row(x1, cy + 42, 470, 40, "Colour", detail="Normal")
+    c.text(x1, cy + 96, "One accent. One icon weight, 20 px at 1.5 px stroke. Hairlines "
+           "separate; shadows do not.", 10, "regular", INK500)
 
     c.hline(0, H - 34, W)
     c.text(24, H - 20, "Colour values measured with WCAG 2.1 (sRGB). Every pairing above "
@@ -1101,9 +1113,10 @@ def brush_studio():
              "-", "pan", "zoom", "-", "grid"], active=0)
 
     ph = ah - 64
-    pw = ph * 3 / 4
+    pw = min(ph * 4 / 3, aw - 80)
+    ph = pw * 3 / 4
     px = ax + (aw - pw) / 2
-    py = ay + 32
+    py = ay + (ah - ph) / 2
     artboard(c, px, py, pw, ph)
     portrait(c, px + pw * 0.14, py + ph * 0.12, pw * 0.44, ph * 0.82)
 
@@ -1242,12 +1255,12 @@ def xsheet():
     artboard(c, px, py, pw, ph)
     floor = py + ph * 0.82
     c.line([(px + 20, floor), (px + pw - 20, floor)], PENCIL_ON_PAPER, 1.2)
-    cx0, cy0, r0 = px + pw * 0.50, py + ph * 0.34, ph * 0.115
+    cx0, cy0, r0 = px + pw * 0.50, py + ph * 0.32, ph * 0.095
     ball(c, cx0, cy0, r0, squash=0.94)
     c.d.ellipse([(cx0 - r0 * 0.5) * S, (cy0 - r0 * 0.52) * S,
                  (cx0 - r0 * 0.16) * S, (cy0 - r0 * 0.16) * S], fill=PAPER)
-    c.circle(cx0 - ph * 0.20, cy0 + ph * 0.09, r0 * 0.92, outline="#CFCBC1", width=1.2)
-    c.circle(cx0 + ph * 0.20, cy0 + ph * 0.05, r0 * 0.92, outline="#CFCBC1", width=1.2)
+    c.circle(cx0 - ph * 0.26, cy0 + ph * 0.12, r0 * 0.92, outline="#CFCBC1", width=1.2)
+    c.circle(cx0 + ph * 0.26, cy0 + ph * 0.10, r0 * 0.92, outline="#CFCBC1", width=1.2)
     contact_shadow(c, cx0, floor, r0 * 0.9)
 
     sx = W - SHEET_W
