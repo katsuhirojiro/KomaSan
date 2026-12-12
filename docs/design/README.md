@@ -20,8 +20,22 @@ argued with.
 | [`05-implementation-plan.md`](05-implementation-plan.md) | F | 20 components: reuse, new, re-homed; the one core question; a ten-step sequence |
 | [`06-report.md`](06-report.md) | §14 | the report, gates G1–G9, acceptance criteria AC-1…AC-12, and eight decisions left open |
 | [`08-visual-identity.md`](08-visual-identity.md) | visual identity | the design system: measured palette, type scale, spacing, radii, icons, components, states, responsive rules, and the layout proportion of all three workspaces |
+| [`09-second-study.md`](09-second-study.md) | study 2 | eight screens built from Procreate and Clip Studio — rejected as a component library |
+| [`10-third-study.md`](10-third-study.md) | study 3 | **current proposal**: the side gauges restored, mobile-first composition, the art-direction rules |
 
-## The visual mockups
+## The current visual study
+
+`docs/design/mockups/v3/index.html` — eight screens, 1920 × 1200:
+
+```sh
+/tmp/venv/bin/python tools/design/v3.py      # or: python3 if Pillow is installed
+python3 tools/design/gallery_v3.py           # builds v3/index.html
+```
+
+The reasoning is in [`10-third-study.md`](10-third-study.md). The earlier v1 and v2 sets
+remain in `mockups/` and `mockups/v2/` for comparison.
+
+## The first visual mockups
 
 Rendered from the same tokens the QML uses (`src/ui/qml/Theme.js`), at the Redmi Pad SE's
 logical size — they are specifications, not photographs of a device:
