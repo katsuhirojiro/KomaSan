@@ -349,7 +349,13 @@ void WorkflowTest::thumbnailsAppearAndInvalidate() {
             heldCell = cell;
     }
     QVERIFY(!heldCell.isEmpty());
-    QVERIFY(heldCell.value(QStringLiteral("thumb")).toString().isEmpty());
+    // A hold is the same drawing on a later frame: it carries the same preview and
+    // the same identity, and only its state says it is a hold. (This assertion used
+    // to require an empty preview, which is what made a held frame look like an
+    // empty one in the grid — the design call is the opposite: the paper stays.)
+    QCOMPARE(heldCell.value(QStringLiteral("state")).toString(), QStringLiteral("held"));
+    QCOMPARE(heldCell.value(QStringLiteral("thumb")).toString(),
+             firstCell.value(QStringLiteral("thumb")).toString());
 
     // The provider actually serves the pixels, and they are the artwork's.
     const QString key = providerKey(drawnCell.value(QStringLiteral("thumb")).toString());

@@ -720,6 +720,12 @@ Rectangle {
                     objectName: "sheetOverlay"
                     visible: root.workspace === 2 && root.sheetOpen
                     anchors.fill: parent
+                    // It is a child of a layout as well as an anchored item: without
+                    // the layout hints a layout child is sized from its implicit size,
+                    // which for a Rectangle is nothing — and a sheet with no height
+                    // has no rows, however correct its model is.
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     color: "#0e1013"
                     // eats taps so nothing draws underneath the panel
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
@@ -774,6 +780,8 @@ Rectangle {
                     objectName: "pageManager"
                     visible: root.workspace === 1 && root.pageManagerOpen
                     anchors.fill: parent
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     color: "#232323"
                     // eats taps so nothing draws underneath
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }

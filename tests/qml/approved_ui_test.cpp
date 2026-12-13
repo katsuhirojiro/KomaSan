@@ -319,10 +319,15 @@ void ApprovedUiTest::exposedCellShowsThatDrawing() {
     for (int i = 0; i < 24 && (!flick || flick->property("count").toInt() == 0); ++i)
         render(*m_rig);
     QVERIFY2(flick, "the sheet has a scrolling grid");
-    QVERIFY2(flick->property("count").toInt() > 0,
-             qPrintable(QStringLiteral("the sheet has no rows to draw (%1)")
-                            .arg(flick->property("count").toInt())));
-    QTRY_VERIFY(itemNamed(sheetView, QStringLiteral("cellPaper")) != nullptr);
+    QTRY_VERIFY2(itemNamed(sheetView, QStringLiteral("cellPaper")) != nullptr,
+                 qPrintable(QStringLiteral("no paper in the grid: rows=%1 sheet=%2x%3 "
+                                           "flick=%4x%5 levels=%6 window=%7")
+                                .arg(flick->property("count").toInt())
+                                .arg(qobject_cast<QQuickItem*>(sheetView)->width())
+                                .arg(qobject_cast<QQuickItem*>(sheetView)->height())
+                                .arg(flick->width()).arg(flick->height())
+                                .arg(sheetView->property("visibleLevels").toInt())
+                                .arg(sheetView->property("visibleRows").toInt())));
     auto* thumbItem = sheetView->findChild<QQuickItem*>(QStringLiteral("cellThumb"));
     QVERIFY2(thumbItem, "the cell renders an image of the drawing");
     QCOMPARE(thumbItem->property("source").toUrl().toString(), thumb);
@@ -337,18 +342,33 @@ void ApprovedUiTest::holdKeepsOneIdentityAcrossItsFrames() {
     QVERIFY2(m_sheet->extendExposure(0, 0, 2), qPrintable(m_sheet->lastError()));
     const QVariantMap second = cellAt(*m_sheet, 1, 0);
     const QVariantMap third = cellAt(*m_sheet, 2, 0);
-    QCOMPARE(second.value(QStringLiteral("state")).toString(), QStringLiteral("held"));
-    QCOMPARE(third.value(QStringLiteral("state")).toString(), QStringLiteral("held"));
+    auto describe = [](const QVariantMap& cell) {
+        return QStringLiteral("state=%1 number=%2 drawing=%3 thumb='%4' run=%5+%6")
+            .arg(cell.value(QStringLiteral("state")).toString())
+            .arg(cell.value(QStringLiteral("number")).toString())
+            .arg(cell.value(QStringLiteral("drawing")).toUInt())
+            .arg(cell.value(QStringLiteral("thumb")).toString())
+            .arg(cell.value(QStringLiteral("runStart")).toInt())
+            .arg(cell.value(QStringLiteral("runLength")).toInt());
+    };
+    QVERIFY2(second.value(QStringLiteral("state")).toString() == QStringLiteral("held"),
+             qPrintable(describe(second)));
+    QVERIFY2(third.value(QStringLiteral("state")).toString() == QStringLiteral("held"),
+             qPrintable(describe(third)));
     // One drawing, one preview: a hold is not three drawings that look alike.
-    QCOMPARE(second.value(QStringLiteral("thumb")).toString(),
-             first.value(QStringLiteral("thumb")).toString());
-    QCOMPARE(third.value(QStringLiteral("thumb")).toString(),
-             first.value(QStringLiteral("thumb")).toString());
-    QCOMPARE(second.value(QStringLiteral("drawing")).toUInt(),
-             first.value(QStringLiteral("drawing")).toUInt());
+    QVERIFY2(second.value(QStringLiteral("thumb")).toString()
+                 == first.value(QStringLiteral("thumb")).toString(),
+             qPrintable(QStringLiteral("hold frame 2: %1 vs first %2")
+                            .arg(describe(second), describe(first))));
+    QVERIFY2(third.value(QStringLiteral("thumb")).toString()
+                 == first.value(QStringLiteral("thumb")).toString(),
+             qPrintable(QStringLiteral("hold frame 3: %1").arg(describe(third))));
+    QVERIFY2(second.value(QStringLiteral("drawing")).toUInt()
+                 == first.value(QStringLiteral("drawing")).toUInt(),
+             qPrintable(describe(second)));
     // The run is described as a run, which is what the braid in the grid draws.
-    QCOMPARE(second.value(QStringLiteral("runStart")).toInt(), 0);
-    QCOMPARE(second.value(QStringLiteral("runLength")).toInt(), 3);
+    QVERIFY2(second.value(QStringLiteral("runStart")).toInt() == 0, qPrintable(describe(second)));
+    QVERIFY2(second.value(QStringLiteral("runLength")).toInt() == 3, qPrintable(describe(second)));
 
     // The frame after the hold is blank: the hold did not invent a drawing.
     QCOMPARE(cellAt(*m_sheet, 3, 0).value(QStringLiteral("state")).toString(),
@@ -394,15 +414,24 @@ void ApprovedUiTest::selectionNamesTheArtworkItStandsFor() {
     pump(160);
     QObject* sheetView = m_rig->root()->findChild<QObject*>(QStringLiteral("sheetView"));
     QVERIFY(sheetView);
-    QCOMPARE(sheetView->property("identityDrawing").toUInt(),
-             cell.value(QStringLiteral("drawing")).toUInt());
+    QVERIFY2(sheetView->property("identityDrawing").toUInt()
+                 == cell.value(QStringLiteral("drawing")).toUInt(),
+             qPrintable(QStringLiteral("identityDrawing=%1 cell drawing=%2 state=%3")
+                            .arg(sheetView->property("identityDrawing").toUInt())
+                            .arg(cell.value(QStringLiteral("drawing")).toUInt())
+                            .arg(cell.value(QStringLiteral("state")).toString())));
 
     // The selected exposure and the artwork it shows are one thing: asking the
     // sheet what is selected answers with the drawing, not just a row.
     const QVariantMap selected = m_sheet->selectedDrawing();
-    QVERIFY(selected.value(QStringLiteral("valid")).toBool());
-    QCOMPARE(selected.value(QStringLiteral("drawing")).toUInt(),
-             cell.value(QStringLiteral("drawing")).toUInt());
+    QVERIFY2(selected.value(QStringLiteral("valid")).toBool(),
+             qPrintable(QStringLiteral("nothing selected: %1")
+                            .arg(selected.value(QStringLiteral("state")).toString())));
+    QVERIFY2(selected.value(QStringLiteral("drawing")).toUInt()
+                 == cell.value(QStringLiteral("drawing")).toUInt(),
+             qPrintable(QStringLiteral("selected drawing %1 vs cell %2")
+                            .arg(selected.value(QStringLiteral("drawing")).toUInt())
+                            .arg(cell.value(QStringLiteral("drawing")).toUInt())));
 }
 
 void ApprovedUiTest::previewsSurviveSaveAndReopen() {
