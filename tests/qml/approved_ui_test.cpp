@@ -320,6 +320,13 @@ void ApprovedUiTest::exposedCellShowsThatDrawing() {
         render(*m_rig);
     QVERIFY2(flick, "the sheet has a scrolling grid");
     auto* sheetItem = qobject_cast<QQuickItem*>(sheetView);
+    QTRY_VERIFY2(sheetView->property("cellItemsCreated").toInt() > 0,
+                 qPrintable(QStringLiteral("ci%1 r%2 %3x%4 d%5 lv%6")
+                                .arg(sheetView->property("cellItemsCreated").toInt())
+                                .arg(flick->property("count").toInt())
+                                .arg(sheetItem->width()).arg(sheetItem->height())
+                                .arg(sheetView->property("density").toInt())
+                                .arg(sheetView->property("visibleLevels").toInt())));
     QTRY_VERIFY2(itemNamed(sheetView, QStringLiteral("cellPaper")) != nullptr,
                  qPrintable(QStringLiteral("%1x%2 f%3x%4 n%5 vis%6 lv%7 d%8")
                                 .arg(sheetItem->width()).arg(sheetItem->height())

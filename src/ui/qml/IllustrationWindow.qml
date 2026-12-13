@@ -736,6 +736,10 @@ Rectangle {
                         objectName: "sheetLoader"
                         anchors { fill: parent; topMargin: 44 }
                         source: root.sheet ? "qrc:/XSheetView.qml" : ""
+                        // Opening the sheet is a session: the grid is laid out again
+                        // the moment it is back on screen, so it can never open onto
+                        // rows that were laid out before it was closed.
+                        onVisibleChanged: if (visible && item) Qt.callLater(item.relayout)
                         onLoaded: {
                             if (!item) return;
                             item.sheet = root.sheet;
@@ -795,8 +799,14 @@ Rectangle {
                     // change of page (a menu command, an add, an undo) moves the
                     // selection with it. A stale selection here would mean the
                     // action bar acting on a page nobody chose.
-                    onVisibleChanged: if (visible && root.controller)
-                                          selectedPage = root.controller.pageIndex
+                    onVisibleChanged: {
+                        if (!visible) return
+                        // The grid is laid out again each time the screen opens.
+                        pageList.forceLayout()
+                        if (root.controller)
+                            selectedPage = root.controller.pageIndex
+                    }
+
                     Connections {
                         target: root.controller
                         function onDocumentChanged() {

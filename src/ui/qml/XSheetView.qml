@@ -155,6 +155,17 @@ Rectangle {
         return cells;
     }
 
+    //! Re-lay the grid out from scratch — used when the sheet is opened over the
+    //! canvas. A ListView inside a panel that was closed while it existed has laid
+    //! nothing out since it was re-shown, and a sheet that reopens empty is worse than
+    //! one that never opened: the timing looks like it was lost.
+    function relayout() {
+        if (!root.sheet) return;
+        root.refreshAll();
+        flick.forceLayout();
+        root.rowNeedsRefill();
+    }
+
     function settleFetchCount() {
         if (!root.pendingFetches || root.pendingFetches.length === 0) return;
         root.cellsFetched += root.pendingFetches.length;
