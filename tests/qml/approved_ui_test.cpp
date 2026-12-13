@@ -19,7 +19,10 @@
 // Everything runs against the real QML, the real controllers and the real core.
 // These are host results: they say the behaviour exists, never how fast a tablet
 // is (docs/architecture/26-device-qualification.md).
+#include "brush_preview.h"
 #include "canvas_controller.h"
+#include "canvas_input_area.h"
+#include "canvas_item.h"
 #include "controller.h"
 #include "sheet_rig.h"
 #include "thumbnail_provider.h"
@@ -31,6 +34,7 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <qqml.h>
 
 using koma::ui::CanvasController;
 using koma::ui::SheetController;
@@ -594,5 +598,15 @@ void ApprovedUiTest::newProjectSettingsSurviveReopen() {
     QVERIFY2(names.contains(QStringLiteral("Line art")), qPrintable(names.join(QStringLiteral(","))));
 }
 
-QTEST_MAIN(ApprovedUiTest)
+// The QML types the window is made of. Every suite that loads IllustrationWindow
+// registers them itself — a test that skipped this would fail with "module Koma is
+// not installed" and blame the window.
+int main(int argc, char** argv) {
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
+    QGuiApplication app(argc, argv);
+    ApprovedUiTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "approved_ui_test.moc"
