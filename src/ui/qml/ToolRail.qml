@@ -1,19 +1,32 @@
-// Koma-San — the drawing tool rail and the two direct-manipulation dials.
+// Koma-San — the drawing tool rail and the two vertical scales beside it.
 //
-// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+// SPDX-License-Identifier: (Koma-San project license — gate G0, not yet chosen)
 //
-// Layout follows the artist's reference: a narrow scrollable column of tools on the
-// edge of the drawing surface, and beside it — shorter, vertically centred — two
-// circular controls, opacity above size. Press either one, hold, and move the
-// finger up or down: the value changes continuously and shows its number while it
-// moves. There is no plus/minus pair and no settings dialog in the way.
+// The approved layout (docs/design/13-sixth-study.md, 15-new-project.md §the rail):
 //
-// Two rules this file exists to keep:
-//  * the rail never covers the canvas and never forwards an event to it, so
-//    adjusting size cannot leave a mark on the drawing;
-//  * the tools are the real ones. A brush button selects the brush the rasteriser
-//    will use, and a brush that draws vector strokes also puts the canvas into the
-//    vector pen mode, so the selected tool and the produced mark cannot disagree.
+//   ┌────┬──────────┐
+//   │ .  │  120 px  │   the number first, at 22 px, because it is the value
+//   │ /  │  Size    │   the hand is setting — the label is the caption
+//   │ \  │   │      │
+//   │ .  │   ▬      │   the track: press anywhere, drag, the value moves
+//   │    │   │      │   continuously and the number follows it
+//   │    │          │
+//   │    │  100 %   │
+//   │    │  Opacity │
+//   └────┴──────────┘
+//
+// Rules this file keeps, each of them a thing that was wrong before:
+//
+//  * The two scales never collapse into rows while the brush panel is open, and
+//    they never leave the rail: they are the two values an artist changes most,
+//    and a value that is not on screen is a value that is not being adjusted.
+//  * The rail is its own surface. A press here is a tool press; it can never
+//    start a stroke on the canvas that happens to begin at the edge.
+//  * One number, two places: the thumb and the readout are bound to the same
+//    value, so a finger that moves the handle has already changed the number.
+//  * Press-and-drag is *relative* (a 60 px drag doubles the size, which is what
+//    makes a 1 px line placeable); a tap without a drag seeks to the point that
+//    was touched. Both end up calling the controller, never a local copy.
 import QtQuick
 import QtQuick.Controls
 
@@ -22,30 +35,31 @@ Item {
     objectName: "toolRail"
 
     property var controller: null
-    //! Mirrors the window's handedness setting; the parent layout flips this item,
-    //! and the value is only used to keep the value bubble inside the window.
+    //! Mirrors the window's handedness setting; the parent layout flips this item.
     property bool leftHanded: false
 
     //! Text of the floating readout ("Size 12.5 px", "Opacity 64%").
     property string readout: ""
     property bool readoutVisible: false
 
-    implicitWidth: 120
+    // 60 px of tools + 80 px of scales: the approved rail, in device-independent
+    // pixels, at the same distance from the canvas as the design sheet.
+    implicitWidth: 140
 
     // --- the tools ---------------------------------------------------------
     readonly property var catalog: controller ? controller.brushCatalog() : []
     readonly property int brushCount: catalog.length
 
-    //! Buttons that exist right now. A repeater's delegates are the evidence that the
-    //! rail offers the tools; counting them from the delegates themselves is the only
-    //! statement that stays true if a delegate never arrives.
+    //! Buttons that exist right now. A repeater's delegates are the evidence that
+    //! the rail offers the tools; counting them from the delegates themselves is the
+    //! only statement that stays true if a delegate never arrives.
     property int brushButtons: 0
     property int modeButtons: 0
 
     //! Hand the repeaters their sizes. The rail is built while its window is still
-    //! wiring the controller in, so the catalogue is empty at construction and arrives
-    //! a moment later; the sizes are pushed on every change rather than left to a
-    //! binding that would have to be re-evaluated in the right order.
+    //! wiring the controller in, so the catalogue is empty at construction and
+    //! arrives a moment later; the sizes are pushed on every change rather than
+    //! left to a binding that would have to be re-evaluated in the right order.
     function syncModels() {
         brushRepeater.model = catalog.length;
         modeRepeater.model = controller ? controller.toolModeNames.length : 0;
@@ -95,33 +109,33 @@ Item {
         signal activated()
 
         width: 52
-        height: caption.length > 0 ? 52 : 52
+        height: 52
 
         Rectangle {
             anchors.fill: parent
-            radius: 10
-            color: button.active ? "#2b3445" : "transparent"
-            border.width: button.active ? 1.5 : 0
-            border.color: "#6f9bdc"
+            radius: 9
+            color: button.active ? "#3A302B" : "transparent"
+            border.width: button.active ? 1 : 0
+            border.color: "#B0533A"
         }
-        // The accent bar repeats the selection at the rail's inner edge, where the
+        // The clay strip repeats the selection at the rail's inner edge, where the
         // eye already is while drawing.
         Rectangle {
             visible: button.active
             width: 3
-            height: 24
+            height: 26
             radius: 2
-            color: "#7fb0ff"
+            color: "#B0533A"
             anchors.left: parent.left
-            anchors.leftMargin: -6
+            anchors.leftMargin: -4
             anchors.verticalCenter: parent.verticalCenter
         }
         ToolIcon {
             anchors.centerIn: parent
-            width: 28
-            height: 28
+            width: 26
+            height: 26
             kind: button.iconKind
-            ink: button.active ? "#eaf1ff" : "#c3ccda"
+            ink: button.active ? "#EFEDE7" : "#C4C1BA"
         }
         MouseArea {
             anchors.fill: parent
@@ -183,9 +197,9 @@ Item {
 
             // A hairline between "what draws" and "how it draws".
             Rectangle {
-                width: 34
+                width: 30
                 height: 1
-                color: "#333a45"
+                color: "#3E3E3E"
                 anchors.horizontalCenter: parent.horizontalCenter
             }
 
@@ -206,134 +220,211 @@ Item {
         }
     }
 
-    // --- size and opacity, held and dragged --------------------------------
-    component Dial: Item {
-        id: dial
+    // --- the two vertical scales -------------------------------------------
+    //! One vertical scale. `kind` decides what it reads and writes; everything
+    //! else is the same control in the same place, twice.
+    component Scale: Item {
+        id: scale
         objectName: "dial"
         property string kind: "size"          // "size" | "opacity"
         property var controller: null
         property bool held: false
         property real holdStartY: 0
         property real holdStartValue: 0
+        property real pressY: 0
+        property bool moved: false
 
-        width: 56
-        height: 84
+        width: 72
+        height: 158
 
         readonly property real value: kind === "size"
                                       ? (controller ? controller.toolSize : 6)
                                       : (controller ? controller.toolOpacity : 1)
+        //! 0 at the bottom of the travel, 1 at the top. Size is logarithmic: half
+        //! the travel is half the diameter, so the small end stays usable.
+        readonly property real fraction: kind === "size"
+                ? Math.max(0, Math.min(1, Math.log(Math.max(0.5, value) / 0.5)
+                                          / Math.log(128 / 0.5)))
+                : Math.max(0, Math.min(1, value))
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 12
-            color: dial.held ? "#232a35" : "#1b1f26"
-            border.width: dial.held ? 1.5 : 1
-            border.color: dial.held ? "#7fb0ff" : "#2c333d"
-        }
-
-        // The mark itself: a round tip at the current size, or a mass at the
-        // current opacity. The number is in the bubble; this is what it looks like.
-        Rectangle {
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: -10
-            width: dial.kind === "size"
-                   ? Math.max(6, Math.min(38, 4 + dial.value * 0.9))
-                   : 34
-            height: width
-            radius: width / 2
-            color: "#e8eefb"
-            opacity: dial.kind === "size" ? 0.92 : Math.max(0.06, dial.value)
-            border.color: "#8fa2bd"
-            border.width: 1
-        }
-
-        Label {
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 6
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: dial.kind === "size"
-                  ? Math.round(dial.value * 10) / 10 + " px"
-                  : Math.round(dial.value * 100) + "%"
-            color: "#aab6c8"
-            font.pixelSize: 11
-        }
-
-        Label {
+        // The number first, at reading size.
+        Item {
+            id: numberBlock
             anchors.top: parent.top
-            anchors.topMargin: 5
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: dial.kind === "size" ? qsTr("SIZE") : qsTr("OPACITY")
-            color: "#6f7b8c"
-            font.pixelSize: 8
-            font.letterSpacing: 1
+            anchors.topMargin: 0
+            width: parent.width
+            height: 44
+
+            Label {
+                id: numberLabel
+                objectName: scale.kind === "size" ? "sizeReadout" : "opacityReadout"
+                anchors.left: parent.left
+                anchors.top: parent.top
+                color: "#EFEDE7"
+                font.family: "Inter"
+                font.pixelSize: 21
+                font.weight: Font.DemiBold
+                text: scale.kind === "size"
+                      ? (Math.round(scale.value * 10) / 10).toString()
+                      : Math.round(scale.value * 100).toString()
+            }
+            Label {
+                anchors.left: numberLabel.right
+                anchors.leftMargin: 4
+                anchors.baseline: numberLabel.baseline
+                color: "#8B8882"
+                font.family: "Inter"
+                font.pixelSize: 11
+                text: scale.kind === "size" ? "px" : "%"
+            }
+            Label {
+                objectName: scale.kind === "size" ? "sizeCaption" : "opacityCaption"
+                anchors.left: parent.left
+                anchors.top: numberLabel.bottom
+                anchors.topMargin: 1
+                color: "#8B8882"
+                font.family: "Inter"
+                font.pixelSize: 11
+                text: scale.kind === "size" ? qsTr("Size") : qsTr("Opacity")
+            }
         }
 
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            objectName: dial.kind === "size" ? "sizeDialArea" : "opacityDialArea"
-            preventStealing: true
+        // The track. A hairline, a filled part below the thumb in clay, and a wide
+        // enough hit area that a finger does not have to find the 2 px line.
+        Item {
+            id: trackArea
+            anchors.top: numberBlock.bottom
+            anchors.topMargin: 8
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width
+            height: parent.height - numberBlock.height - 8
 
-            function apply(dy) {
-                if (!dial.controller) return;
-                if (dial.kind === "size") {
-                    // 60 px of travel doubles the radius: slow enough near the
-                    // small end to place a 1 px line, fast enough to cross the range.
-                    const next = Math.min(128, Math.max(0.5,
-                                     dial.holdStartValue * Math.pow(2, dy / 60)));
-                    dial.controller.toolSize = Math.round(next * 4) / 4;
-                } else {
-                    const next = Math.min(1, Math.max(0,
-                                     dial.holdStartValue + dy / 180));
-                    dial.controller.toolOpacity = Math.round(next * 100) / 100;
+            readonly property real trackTop: 8
+            readonly property real trackBottom: height - 8
+            readonly property real travel: Math.max(1, trackBottom - trackTop)
+
+            Rectangle {
+                id: groove
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: trackArea.trackTop
+                width: 2
+                height: trackArea.travel
+                color: "#4C4C4C"
+            }
+            Rectangle {
+                anchors.horizontalCenter: groove.horizontalCenter
+                width: 2
+                y: trackArea.trackTop + trackArea.travel * (1 - scale.fraction)
+                height: trackArea.travel * scale.fraction
+                color: "#B0533A"
+            }
+            Rectangle {
+                id: thumb
+                objectName: scale.kind === "size" ? "sizeScaleThumb" : "opacityScaleThumb"
+                anchors.horizontalCenter: groove.horizontalCenter
+                width: 26
+                height: 10
+                radius: 3
+                y: trackArea.trackTop + trackArea.travel * (1 - scale.fraction) - height / 2
+                color: scale.held ? "#EFEDE7" : "#C4C1BA"
+                border.width: scale.held ? 2 : 0
+                border.color: "#B0533A"
+            }
+            //! A press that lands anywhere in this column is a press on the scale.
+            MouseArea {
+                id: area
+                anchors.fill: parent
+                objectName: scale.kind === "size" ? "sizeDialArea" : "opacityDialArea"
+                preventStealing: true
+
+                function commit(next) {
+                    if (!scale.controller) return;
+                    if (scale.kind === "size") {
+                        // 60 px of travel doubles the radius: slow enough near the
+                        // small end to place a 1 px line, fast enough to cross the
+                        // range in one gesture.
+                        const clamped = Math.min(128, Math.max(0.5, next));
+                        scale.controller.toolSize = Math.round(clamped * 4) / 4;
+                    } else {
+                        const clamped = Math.min(1, Math.max(0, next));
+                        scale.controller.toolOpacity = Math.round(clamped * 100) / 100;
+                    }
+                    rail.readout = scale.kind === "size"
+                                 ? qsTr("Size %1 px").arg(Math.round(scale.controller.toolSize * 10) / 10)
+                                 : qsTr("Opacity %1%").arg(Math.round(scale.controller.toolOpacity * 100));
+                    rail.readoutVisible = true;
                 }
-                rail.readout = dial.kind === "size"
-                             ? qsTr("Size %1 px").arg(Math.round(dial.controller.toolSize * 10) / 10)
-                             : qsTr("Opacity %1%").arg(Math.round(dial.controller.toolOpacity * 100));
-                rail.readoutVisible = true;
-            }
 
-            onPressed: (mouse) => {
-                if (!dial.controller) return;
-                dial.held = true;
-                dial.holdStartY = mouse.y;
-                dial.holdStartValue = dial.kind === "size" ? dial.controller.toolSize
-                                                           : dial.controller.toolOpacity;
-                rail.readout = dial.kind === "size"
-                             ? qsTr("Size %1 px").arg(Math.round(dial.holdStartValue * 10) / 10)
-                             : qsTr("Opacity %1%").arg(Math.round(dial.holdStartValue * 100));
-                rail.readoutVisible = true;
-                readoutTimer.stop();
-            }
-            onPositionChanged: (mouse) => {
-                if (!dial.held) return;
-                area.apply(dial.holdStartY - mouse.y);   // up is more
-            }
-            onReleased: {
-                dial.held = false;
-                readoutTimer.restart();
-            }
-            onCanceled: {
-                dial.held = false;
-                rail.readoutVisible = false;
+                //! The value a touch at `y` means: the inverse of `fraction`.
+                function valueAt(y) {
+                    const t = 1 - Math.max(0, Math.min(1, (y - trackArea.trackTop) / trackArea.travel));
+                    if (scale.kind === "size") return 0.5 * Math.pow(128 / 0.5, t);
+                    return t;
+                }
+
+                onPressed: (mouse) => {
+                    if (!scale.controller) return;
+                    scale.held = true;
+                    scale.holdStartY = mouse.y;
+                    scale.pressY = mouse.y;
+                    scale.moved = false;
+                    scale.holdStartValue = scale.kind === "size" ? scale.controller.toolSize
+                                                                 : scale.controller.toolOpacity;
+                    rail.readout = scale.kind === "size"
+                                 ? qsTr("Size %1 px").arg(Math.round(scale.holdStartValue * 10) / 10)
+                                 : qsTr("Opacity %1%").arg(Math.round(scale.holdStartValue * 100));
+                    rail.readoutVisible = true;
+                    readoutTimer.stop();
+                }
+                onPositionChanged: (mouse) => {
+                    if (!scale.held) return;
+                    if (Math.abs(mouse.y - scale.pressY) > 4) scale.moved = true;
+                    const dy = scale.holdStartY - mouse.y;   // up is more
+                    if (scale.kind === "size") {
+                        commit(scale.holdStartValue * Math.pow(2, dy / 60));
+                    } else {
+                        commit(scale.holdStartValue + dy / 180);
+                    }
+                }
+                onReleased: {
+                    // A tap that never dragged seeks to the point it touched.
+                    if (scale.held && !scale.moved) commit(valueAt(scale.pressY));
+                    scale.held = false;
+                    readoutTimer.restart();
+                }
+                onCanceled: {
+                    scale.held = false;
+                    rail.readoutVisible = false;
+                }
+                onDoubleClicked: {
+                    // Back to the tool's own default, read from the catalogue the
+                    // pipeline publishes — not to a number invented here.
+                    if (!scale.controller) return;
+                    const entry = rail.catalog[scale.controller.brushIndex];
+                    if (!entry) return;
+                    if (scale.kind === "size") scale.controller.toolSize = entry.size;
+                    else scale.controller.toolOpacity = entry.opacity;
+                }
             }
         }
     }
 
     Column {
         anchors.left: tools.right
-        anchors.leftMargin: 4
+        anchors.leftMargin: 0
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 10
+        spacing: 6
 
-        Dial {
-            objectName: "opacityDial"
-            kind: "opacity"
-            controller: rail.controller
-        }
-        Dial {
+        // Size above opacity: the approved order, and the order the hand reaches
+        // for while drawing.
+        Scale {
             objectName: "sizeDial"
             kind: "size"
+            controller: rail.controller
+        }
+        Scale {
+            objectName: "opacityDial"
+            kind: "opacity"
             controller: rail.controller
         }
     }

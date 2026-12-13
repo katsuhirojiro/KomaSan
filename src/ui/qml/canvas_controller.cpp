@@ -265,6 +265,175 @@ bool CanvasController::newAnimationProject(int width, int height, int fps, int f
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// New project: every setting the sheet offers, applied to one document.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+//! The named layer templates the New project sheet offers. The names are the
+//! artist's: "Rough and ink" is a stack, not a mode.
+QStringList layerTemplateNames(const QString& templateName, int count)
+{
+    const int wanted = std::max(1, count);
+    QStringList names;
+    if (templateName == QLatin1String("Line art")) {
+        names << QStringLiteral("Line art");
+    } else if (templateName == QLatin1String("Rough and ink")) {
+        names << QStringLiteral("Ink") << QStringLiteral("Rough");
+    } else if (templateName == QLatin1String("Colour and line")) {
+        names << QStringLiteral("Colour") << QStringLiteral("Line art");
+    }
+    if (names.isEmpty()) names << QStringLiteral("Layer 1");
+    while (names.size() < wanted)
+        names << QStringLiteral("Layer %1").arg(names.size() + 1);
+    while (names.size() > wanted) names.removeLast();
+    return names;
+}
+
+}  // namespace
+
+bool CanvasController::createProject(const QVariantMap& settings) {
+    const int type = settings.value(QStringLiteral("type"), 0).toInt();
+    const int width = std::max(8, settings.value(QStringLiteral("width"), 1600).toInt());
+    const int height = std::max(8, settings.value(QStringLiteral("height"), 1200).toInt());
+    const int dpi = std::clamp(settings.value(QStringLiteral("dpi"), 72).toInt(), 1, 2400);
+    const int pages = std::max(1, settings.value(QStringLiteral("pages"), 1).toInt());
+    const int frameCount = std::clamp(settings.value(QStringLiteral("frames"), 24).toInt(),
+                                      2, 10000);
+    const int fps = std::clamp(settings.value(QStringLiteral("fps"), 12).toInt(), 1, 60);
+    const int levels = std::clamp(settings.value(QStringLiteral("levels"), 1).toInt(), 1, 8);
+    const QString title = settings.value(QStringLiteral("title")).toString().trimmed();
+    const QString templatePath = settings.value(QStringLiteral("template")).toString();
+
+    bool ok = false;
+    if (type == 1) {
+        // A multi-page project is one document of N independent pages. A template
+        // image is stored once and linked from a locked layer on *every* page, so
+        // the pages are not copies of anything (docs 18 §1, design 16).
+        if (!templatePath.isEmpty())
+            ok = importStoryboardTemplate(templatePath, pages, width, height, dpi);
+        else
+            ok = newStoryboard(pages, width, height, dpi);
+    } else if (type == 2) {
+        ok = newAnimationProject(width, height, fps, frameCount, dpi);
+        if (ok) {
+            QMutexLocker lock(&m_mutex);
+            if (koma::doc::Page* page = m_document.pageAt(0); page && page->scene) {
+                // The requested column count: the sheet owns one column per level,
+                // and a film is not drawn in a single column.
+                while (static_cast<int>(page->scene->levels.size()) < levels) {
+                    koma::anim::Level level;
+                    level.id = page->scene->allocateLevelId();
+                    level.name = std::string(1, static_cast<char>('A'
+                                         + static_cast<int>(page->scene->levels.size())));
+                    level.kind = koma::anim::LevelKind::Drawing;
+                    page->scene->levels.push_back(std::move(level));
+                }
+                for (koma::anim::Level& level : page->scene->levels) {
+                    if (level.sheet.size() != static_cast<std::size_t>(frameCount)) {
+                        level.sheet.assign(static_cast<std::size_t>(frameCount),
+                                           koma::anim::Exposure::blank());
+                    }
+                }
+            }
+        }
+    } else {
+        ok = newIllustration(width, height, dpi);
+    }
+    if (!ok) return false;
+
+    // Title and layer template are document facts, applied once, before any edit:
+    // no history entry exists yet, so undoing cannot unpick the project it was
+    // created with.
+    {
+        QMutexLocker lock(&m_mutex);
+        if (!title.isEmpty()) m_document.metadata.title = title.toStdString();
+    }
+    const QStringList layerNames = layerTemplateNames(
+        settings.value(QStringLiteral("layerTemplate")).toString(),
+        std::clamp(settings.value(QStringLiteral("layers"), 1).toInt(), 1, 16));
+    {
+        QMutexLocker lock(&m_mutex);
+        for (int index = 0; index < m_document.pageCount(); ++index) {
+            koma::doc::Page* page = m_document.pageAt(index);
+            if (page == nullptr) continue;
+            // Rename the drawing stack the page already has onto the template's
+            // names, then add what is missing. A reference image is not part of the
+            // drawing stack: it keeps its own name and its link to the one asset, so
+            // a renamed template can never look like a copy of it.
+            int drawingLayers = 0;
+            for (koma::doc::Layer& layer : page->layers) {
+                if (layer.kind == koma::doc::LayerKind::Template) continue;
+                if (drawingLayers < layerNames.size())
+                    layer.name = layerNames.at(drawingLayers).toStdString();
+                ++drawingLayers;
+            }
+            for (int i = drawingLayers; i < layerNames.size(); ++i) {
+                m_document.addLayer(index, koma::doc::LayerKind::Raster,
+                                    layerNames.at(i).toStdString());
+            }
+        }
+        if (const koma::doc::Page* active = m_document.pageAt(m_pageIndex);
+                active != nullptr && !active->layers.empty()) {
+            m_activeLayerId = active->layers.front().id;
+        }
+    }
+    ++m_previewRevision;
+    m_pageThumbs.clear();
+    m_layerModel.refresh();
+    emit documentChanged();
+    emit layersChanged();
+    emit historyChanged();
+    emit dirtyChanged();
+    return true;
+}
+
+QString CanvasController::pageThumbUrl(int pageIndex) const {
+    // Read on the GUI thread, from the document, exactly like projectSummary: the
+    // document is not shared with the render thread, and the provider is the only
+    // place pixels cross over.
+    const koma::doc::Page* page = m_document.pageAt(pageIndex);
+    if (page == nullptr || page->width <= 0 || page->height <= 0) return QString();
+    const std::uint64_t revision = pageArtworkRevision(page->id);
+    const koma::canvas::ThumbnailImage* preview =
+        m_pageThumbs.get(m_document, *page, revision, 320, 200);
+    if (preview == nullptr) return QString();
+    const QString key = QStringLiteral("page/%1/%2").arg(page->id).arg(revision);
+    if (m_thumbSink) m_thumbSink(key, preview->width, preview->height, preview->rgba);
+    return QStringLiteral("image://koma-thumb/") + key;
+}
+
+QVariantList CanvasController::pageSummaries() const {
+    QVariantList list;
+    const int count = m_document.pageCount();
+    list.reserve(count);
+    for (int index = 0; index < count; ++index) {
+        const koma::doc::Page* page = m_document.pageAt(index);
+        if (page == nullptr) continue;
+        QVariantMap entry;
+        entry.insert(QStringLiteral("index"), index);
+        entry.insert(QStringLiteral("id"), page->id);
+        entry.insert(QStringLiteral("name"), QString::fromStdString(page->name));
+        entry.insert(QStringLiteral("width"), page->width);
+        entry.insert(QStringLiteral("height"), page->height);
+        entry.insert(QStringLiteral("dpi"), page->dpi);
+        entry.insert(QStringLiteral("animated"), page->hasAnimation());
+        entry.insert(QStringLiteral("current"), index == m_pageIndex);
+        // A page that carries the project's reference image says so, so the grid can
+        // show the one template every page shares instead of implying a copy.
+        bool templated = false;
+        for (const koma::doc::Layer& layer : page->layers)
+            if (layer.kind == koma::doc::LayerKind::Template) templated = true;
+        entry.insert(QStringLiteral("template"), templated);
+        // The preview is published here, on the GUI thread, from the document; the
+        // image provider only ever reads the pixels it was handed.
+        entry.insert(QStringLiteral("thumb"), pageThumbUrl(index));
+        list.push_back(entry);
+    }
+    return list;
+}
+
 QVariantMap CanvasController::projectSummary() const {
     QVariantMap summary;
     const koma::doc::Document& document = m_document;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
 // One application: a menu bar that is always there, a project browser, and the
-// drawing window that hosts all three workspaces. Illustration, Storyboard and
+// drawing window that hosts all three workspaces. Illustration, Multi page and
 // Animation are project types and workspaces *inside* this shell — never three
 // applications, never three packages.
 //
@@ -17,7 +17,7 @@ import QtQuick.Layouts
 Rectangle {
     id: shell
     objectName: "appShell"
-    color: "#14161a"
+    color: "#232323"
 
     property var controller: null
     property var sheet: null
@@ -58,26 +58,12 @@ Rectangle {
     }
 
     // --- project lifecycle --------------------------------------------------
+    //! New project, in one call. The assistant collects every setting the type
+    //! has; `createProject` applies them to one document and reports exactly one
+    //! failure reason. Nothing here re-implements project creation.
     function createProject(params) {
         if (!controller) return;
-        let ok = false;
-        if (params.type === 0) {
-            ok = controller.newIllustration(params.width, params.height, params.dpi);
-        } else if (params.type === 1) {
-            ok = controller.newStoryboard(params.pages, params.width, params.height, params.dpi);
-            if (ok && params.template && params.template.length > 0) {
-                // A template replaces the blank pages with N independent pages that
-                // all show the same stored image (never N copies of it).
-                if (!controller.importStoryboardTemplate(params.template, params.pages,
-                                                         params.width, params.height, params.dpi)) {
-                    say(qsTr("The template could not be imported: %1").arg(controller.lastError));
-                }
-            }
-        } else {
-            ok = controller.newAnimationProject(params.width, params.height, params.fps,
-                                                params.frames, params.dpi);
-        }
-        if (!ok) {
+        if (!controller.createProject(params)) {
             say(controller.lastError.length > 0 ? controller.lastError
                                                 : qsTr("The project could not be created"));
             return;
@@ -133,7 +119,7 @@ Rectangle {
         if (!controller) return "";
         const s = controller.projectSummary();
         const kind = s.kind === 2 ? qsTr("Animation")
-                   : s.kind === 1 ? qsTr("Storyboard") : qsTr("Illustration");
+                   : s.kind === 1 ? qsTr("Multi page") : qsTr("Illustration");
         let text = qsTr("%1\n%2 — page %3 of %4\n%5 × %6 px at %7 dpi (%8 × %9 mm)")
                    .arg(s.title).arg(kind).arg(s.page).arg(s.pages)
                    .arg(s.width).arg(s.height).arg(s.dpi)
@@ -191,14 +177,14 @@ Rectangle {
         implicitWidth: Math.max(76, implicitContentWidth + 22)
         contentItem: Label {
             text: menuButton.text
-            color: menuButton.hovered || menuButton.down ? "#eef2f8" : "#c6cedb"
+            color: menuButton.hovered || menuButton.down ? "#EFEDE7" : "#C4C1BA"
             font.pixelSize: 13
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
             radius: 8
-            color: menuButton.down ? "#232a35"
+            color: menuButton.down ? "#333333"
                  : menuButton.hovered ? "#1c222b" : "transparent"
         }
     }
@@ -213,7 +199,7 @@ Rectangle {
             objectName: "menuBar"
             Layout.fillWidth: true
             height: 44
-            color: "#0f1217"
+            color: "#1B1B1B"
 
             RowLayout {
                 anchors.fill: parent
@@ -252,7 +238,7 @@ Rectangle {
 
                 Label {
                     objectName: "menuTitleLabel"
-                    color: "#8d96a6"
+                    color: "#8B8882"
                     font.pixelSize: 12
                     elide: Text.ElideRight
                     text: !shell.controller ? ""
@@ -493,7 +479,7 @@ Rectangle {
         MenuItem {
             implicitHeight: 44
             objectName: "viewStoryboard"
-            text: qsTr("Storyboard")
+            text: qsTr("Multi page")
             enabled: shell.projectOpen
             onTriggered: shell.setWorkspace(1)
         }
@@ -660,7 +646,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#c6cedb"
+                color: "#C4C1BA"
                 text: qsTr("Path to a .koma project. Recent projects are listed in the "
                          + "File menu and on the start screen.")
             }
@@ -714,7 +700,7 @@ Rectangle {
                 objectName: "saveAsHelp"
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#8d96a6"
+                color: "#8B8882"
                 font.pixelSize: 11
                 text: qsTr("A project is one .koma file: its pages, layers, artwork and "
                          + "X-sheets. Saving replaces the recovery snapshot for this session.")
@@ -767,7 +753,7 @@ Rectangle {
                 objectName: "projectInfoText"
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#dbe0e8"
+                color: "#DCD9D1"
                 font.pixelSize: 12
                 text: projectInfoDialog.summary
             }
@@ -788,23 +774,23 @@ Rectangle {
             spacing: 8
             Label {
                 text: qsTr("Koma-San")
-                color: "#eef2f8"
+                color: "#EFEDE7"
                 font.pixelSize: 20
                 font.bold: true
             }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#c6cedb"
+                color: "#C4C1BA"
                 font.pixelSize: 12
-                text: qsTr("One application for illustration, storyboard and traditional 2D "
+                text: qsTr("One application for illustration, multi-page boards and traditional 2D "
                          + "animation. One document, one history, one project file.\n\n"
                          + "Everything works offline: no account, no cloud, no server.")
             }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#8d96a6"
+                color: "#8B8882"
                 font.pixelSize: 11
                 text: qsTr("Build %1 · Android package org.komasan.app")
                       .arg(Qt.application.version)
@@ -827,7 +813,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#c6cedb"
+                color: "#C4C1BA"
                 font.pixelSize: 12
                 text: qsTr("• Draw with the stylus or a finger; a palm resting on the glass is "
                          + "refused while the stylus is near.\n"

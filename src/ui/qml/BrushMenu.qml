@@ -40,7 +40,7 @@ Popup {
 
     background: Rectangle {
         color: "#181b21"
-        border.color: "#333a45"
+        border.color: "#444444"
         radius: 10
     }
 
@@ -51,7 +51,7 @@ Popup {
             id: header
             Layout.fillWidth: true
             height: 44
-            color: "#101318"
+            color: "#1F1F1F"
             radius: 10
 
             RowLayout {
@@ -154,7 +154,7 @@ Popup {
                         text: qsTr("%1 · %2").arg(modelData.category)
                                              .arg(modelData.vector ? qsTr("vector strokes")
                                                                        : qsTr("raster"))
-                        color: "#8d96a6"
+                        color: "#8B8882"
                         font.pixelSize: 11
                         elide: Text.ElideRight
                         width: parent.width

@@ -15,8 +15,8 @@ Canvas {
     //! 0 pencil, 1 sketching pencil, 2 ink pen, 3 marker, 4 eraser, 5 vector pen,
     //! 6 technical pen, 7 shading, 8 freehand, 9 line, 10 curve, 11 select.
     property int kind: 0
-    property color ink: "#dbe0e8"
-    property color accent: "#7fb0ff"
+    property color ink: "#DCD9D1"
+    property color accent: "#C4654A"
 
     implicitWidth: 30
     implicitHeight: 30
@@ -93,7 +93,7 @@ Canvas {
             ctx.lineTo(-9 * s, 3.5 * s);
             ctx.closePath();
             ctx.fill();
-            ctx.strokeStyle = "#14161a";
+            ctx.strokeStyle = "#232323";
             ctx.lineWidth = 1.1 * s;
             ctx.beginPath();
             ctx.moveTo(4 * s, 0);
@@ -123,7 +123,7 @@ Canvas {
             ctx.rotate(Math.PI / 4);
             ctx.fillRect(-9 * s, -4 * s, 18 * s, 8 * s);
             ctx.globalAlpha = 0.45;
-            ctx.fillStyle = "#14161a";
+            ctx.fillStyle = "#232323";
             ctx.fillRect(1 * s, -4 * s, 8 * s, 8 * s);
             ctx.restore();
             break;

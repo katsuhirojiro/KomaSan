@@ -12,6 +12,7 @@
 #pragma once
 
 #include "canvas/camera.h"
+#include "canvas/thumbnail.h"
 #include "canvas/renderer.h"
 #include "canvas/tile_cache.h"
 #include "doc/document.h"
@@ -236,6 +237,38 @@ public:
     //! Press a named brush into service (the menu's action). Returns false when the
     //! name is unknown, so a menu entry can never select nothing.
     Q_INVOKABLE bool selectBrushByName(const QString& name);
+    //! The whole New-project sheet, in one call: type, size, dpi, page count, the
+    //! layer template, fps/frames/levels, the template image and the title. The
+    //! three constructors above stay (the command line and the tests use them);
+    //! this is the only path the New project screen takes, so a setting the sheet
+    //! offers and a setting the document receives cannot drift apart.
+    //!
+    //! Settings, all optional: `type` (0 illustration, 1 multi page, 2 animation),
+    //! `title`, `width`, `height`, `dpi`, `pages`, `layers`, `layerTemplate`
+    //! ("Single", "Line art", "Rough and ink", "Colour and line"), `fps`, `frames`,
+    //! `levels`, `template` (path to an image copied onto every page).
+    //! Returns false with `lastError` set, document untouched.
+    Q_INVOKABLE bool createProject(const QVariantMap& settings);
+
+    // --- page previews (the Pages screen) ---------------------------------
+    //! Installed by the shell. The same shape as the X-sheet's sink, so the one
+    //! image provider serves both and QML never learns a second URL scheme.
+    using ThumbnailSink =
+        std::function<void(const QString& key, int width, int height,
+                           const std::vector<std::uint8_t>& rgba)>;
+    void setThumbnailSink(ThumbnailSink sink) { m_thumbSink = std::move(sink); }
+    //! URL of page `pageIndex`'s preview, or an empty string when there is no such
+    //! page. Rendered by the same core thumbnail cache the X-sheet uses, so a page
+    //! preview in the grid and a drawing preview in a cell cannot disagree about
+    //! what a page looks like.
+    Q_INVOKABLE QString pageThumbUrl(int pageIndex) const;
+    //! One entry per page, in page order: `index`, `id`, `name`, `thumb`, `width`,
+    //! `height`, `dpi`, `animated`, `current`. The Pages grid is built from this.
+    Q_INVOKABLE QVariantList pageSummaries() const;
+    //! Bumped whenever anything a page preview shows may have changed, so the grid
+    //! knows to re-ask for its URLs.
+    Q_INVOKABLE int pagePreviewRevision() const { return m_previewRevision; }
+
     //! The storyboard template workflow: import one image, generate `pages`
     //! independent pages, each with a locked template layer that references the
     //! *same* stored asset. The image is decoded once and stored once; nothing is
@@ -586,6 +619,11 @@ private:
 
     koma::doc::Document m_document;
     koma::doc::History m_history;
+    //! Page previews: keyed by page, bounded by bytes, re-rendered only when the
+    //! page's artwork revision changes (the same cache the X-sheet uses).
+    mutable koma::canvas::ThumbnailCache m_pageThumbs;
+    ThumbnailSink m_thumbSink;
+    int m_previewRevision = 0;
     koma::canvas::Camera m_camera;
     //! True once the person has zoomed or panned: then a resize must not refit.
     bool m_viewAdjusted = false;

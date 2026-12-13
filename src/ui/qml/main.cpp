@@ -104,6 +104,20 @@ int main(int argc, char** argv) {
         // The sheet follows whichever page the canvas is on, including after a new
         // project replaces the document (docs 21).
         koma::ui::followCanvasPage(controller, canvasController);
+        // The preview pipeline, wired where both ends exist: the sheet renders the
+        // drawing of an exposure, the canvas renders a page, and both hand the
+        // pixels to the one image provider. Without these two lines the X-sheet's
+        // cells have URLs that resolve to nothing — which is what they did until
+        // this was installed here rather than only in the test rig.
+        controller.setArtworkRevisionFn([&canvasController](std::uint32_t pageId) {
+            return canvasController.pageArtworkRevision(pageId);
+        });
+        const auto publish = [thumbnails](const QString& key, int width, int height,
+                                          const std::vector<std::uint8_t>& rgba) {
+            thumbnails->publish(key, width, height, rgba);
+        };
+        controller.setThumbnailSink(publish);
+        canvasController.setThumbnailSink(publish);
         static koma::ui::WorkspaceBridge bridge(canvasController, controller);
         view.engine()->addImageProvider(QStringLiteral("koma-thumb"), thumbnails);
         view.setInitialProperties(

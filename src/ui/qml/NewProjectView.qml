@@ -17,9 +17,15 @@ import QtQuick.Layouts
 Rectangle {
     id: assistant
     objectName: "newProjectView"
-    color: "#14161a"
+    color: "#232323"
 
     property int projectType: -1      // -1 not chosen, else 0/1/2
+    //! The layer template the project starts on. The names are the stacking order
+    //! the document will actually have, not a mode: `layerTemplateNames()` in the
+    //! controller owns the mapping.
+    property int layerTemplateIndex: 1
+    readonly property var layerTemplates: ["Single", "Line art", "Rough and ink",
+                                           "Colour and line"]
     property string error: ""
 
     signal cancelled()
@@ -34,7 +40,11 @@ Rectangle {
         pagesField.text = "4";
         fpsField.text = "24";
         framesField.text = "24";
+        levelsField.text = "1";
+        layersField.text = "1";
+        titleField.text = "";
         templateField.text = "";
+        layerTemplateIndex = 1;      // "Line art": what a drawing starts on
     }
 
     Component.onCompleted: reset()
@@ -69,6 +79,7 @@ Rectangle {
         else if (kind === 1) { widthField.text = "2480"; heightField.text = "3508"; dpiField.text = "300"; }
         else if (kind === 2) { widthField.text = "2000"; heightField.text = "2000"; dpiField.text = "150"; }
         else if (kind === 3) { widthField.text = "1600"; heightField.text = "1200"; dpiField.text = "150"; }
+        else if (kind === 4) { widthField.text = "1920"; heightField.text = "1200"; dpiField.text = "150"; }
     }
 
     function createProject() {
@@ -84,12 +95,17 @@ Rectangle {
             error = qsTr("Resolution must be between 24 and 2400 dpi.");
             return;
         }
+        const layers = parseInt(layersField.text) || 1;
         const params = { type: projectType, width: width, height: height, dpi: dpi,
-                         pages: 1, fps: 24, frames: 24, template: "" };
+                         pages: 1, fps: 24, frames: 24, template: "",
+                         title: titleField.text.trim(),
+                         layers: Math.max(1, Math.min(16, layers)),
+                         layerTemplate: assistant.layerTemplates[assistant.layerTemplateIndex],
+                         levels: Math.max(1, Math.min(8, parseInt(levelsField.text) || 1)) };
         if (projectType === 1) {
             const pages = parseInt(pagesField.text);
             if (!(pages >= 1) || pages > 64) {
-                error = qsTr("A storyboard needs between 1 and 64 pages.");
+                error = qsTr("A multi-page project needs between 1 and 64 pages.");
                 return;
             }
             params.pages = pages;
@@ -120,7 +136,7 @@ Rectangle {
         Layout.fillWidth: true
         Layout.fillHeight: true
         radius: 14
-        color: hover.hovered ? "#20262f" : "#1a1e25"
+        color: hover.hovered ? "#20262f" : "#262626"
         border.color: hover.hovered ? "#4d7bd0" : "#2b323d"
         border.width: 1.5
 
@@ -134,13 +150,13 @@ Rectangle {
             spacing: 8
             Label {
                 text: card.title
-                color: "#eef2f8"
+                color: "#EFEDE7"
                 font.pixelSize: 20
                 font.bold: true
             }
             Label {
                 text: card.subtitle
-                color: "#aab6c8"
+                color: "#B5B2AA"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -169,7 +185,7 @@ Rectangle {
 
         Label {
             text: qsTr("New project")
-            color: "#eef2f8"
+            color: "#EFEDE7"
             font.pixelSize: 26
             font.bold: true
         }
@@ -196,7 +212,7 @@ Rectangle {
             }
             TypeCard {
                 objectName: "newTypeStoryboard"
-                title: qsTr("Storyboard")
+                title: qsTr("Multi page")
                 subtitle: qsTr("A multi-page board. Optional image template repeated on every page.")
                 detail: qsTr("opens the Storyboard workspace")
                 onPicked: assistant.chooseType(1)
@@ -238,9 +254,9 @@ Rectangle {
             Label {
                 objectName: "newProjectTitle"
                 text: assistant.projectType === 0 ? qsTr("New illustration")
-                    : assistant.projectType === 1 ? qsTr("New storyboard")
+                    : assistant.projectType === 1 ? qsTr("New multi page")
                     : qsTr("New animation")
-                color: "#eef2f8"
+                color: "#EFEDE7"
                 font.pixelSize: 22
                 font.bold: true
                 Layout.fillWidth: true
@@ -250,8 +266,9 @@ Rectangle {
         // Presets: the sizes an artist actually starts from.
         RowLayout {
             spacing: 8
-            Label { text: qsTr("Preset"); color: "#8d96a6"; font.pixelSize: 12 }
-            Button { objectName: "presetHd"; text: qsTr("HD 1920×1080"); onClicked: assistant.applyPreset(0) }
+            Label { text: qsTr("Preset"); color: "#8B8882"; font.pixelSize: 12 }
+            Button { objectName: "presetHd"; text: qsTr("Screen 1920×1200"); onClicked: assistant.applyPreset(4) }
+            Button { objectName: "presetLandscape"; text: qsTr("Landscape 1920×1080"); onClicked: assistant.applyPreset(0) }
             Button { objectName: "presetA4"; text: qsTr("A4 300 dpi"); onClicked: assistant.applyPreset(1) }
             Button { objectName: "presetSquare"; text: qsTr("Square 2000"); onClicked: assistant.applyPreset(2) }
             Button { objectName: "presetTablet"; text: qsTr("1600×1200"); onClicked: assistant.applyPreset(3) }
@@ -263,7 +280,7 @@ Rectangle {
             columnSpacing: 10
             rowSpacing: 10
 
-            Label { text: qsTr("Width (px)"); color: "#aab6c8" }
+            Label { text: qsTr("Width (px)"); color: "#B5B2AA" }
             TextField {
                 objectName: "projectWidthField"
                 id: widthField
@@ -271,7 +288,7 @@ Rectangle {
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 1; top: 16384 }
             }
-            Label { text: qsTr("Height (px)"); color: "#aab6c8" }
+            Label { text: qsTr("Height (px)"); color: "#B5B2AA" }
             TextField {
                 objectName: "projectHeightField"
                 id: heightField
@@ -280,7 +297,7 @@ Rectangle {
                 validator: IntValidator { bottom: 1; top: 16384 }
             }
 
-            Label { text: qsTr("Resolution (dpi)"); color: "#aab6c8" }
+            Label { text: qsTr("Resolution (dpi)"); color: "#B5B2AA" }
             TextField {
                 objectName: "projectDpiField"
                 id: dpiField
@@ -296,10 +313,42 @@ Rectangle {
                 Layout.columnSpan: 2
             }
 
-            // Storyboard only
+            // Every type: the name it is saved under, and the stack it starts on.
+            Label { text: qsTr("Name"); color: "#B5B2AA" }
+            TextField {
+                objectName: "projectTitleField"
+                id: titleField
+                Layout.preferredWidth: 160
+                placeholderText: qsTr("Untitled")
+            }
+            Label { text: qsTr("Layers"); color: "#B5B2AA" }
+            TextField {
+                objectName: "projectLayersField"
+                id: layersField
+                Layout.preferredWidth: 120
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: IntValidator { bottom: 1; top: 16 }
+            }
+
+            Label { text: qsTr("Layer template"); color: "#B5B2AA" }
+            ComboBox {
+                objectName: "projectLayerTemplate"
+                Layout.preferredWidth: 180
+                model: assistant.layerTemplates
+                currentIndex: assistant.layerTemplateIndex
+                onActivated: (index) => assistant.layerTemplateIndex = index
+            }
+            Label { text: qsTr("Resolution"); color: "#B5B2AA" }
+            Label {
+                objectName: "projectColourMode"
+                color: "#8B8882"
+                text: qsTr("RGB · 8 bit · sRGB")
+            }
+
+            // Multi page only
             Label {
                 visible: assistant.projectType === 1
-                text: qsTr("Pages"); color: "#aab6c8"
+                text: qsTr("Pages"); color: "#B5B2AA"
             }
             TextField {
                 objectName: "projectPagesField"
@@ -311,7 +360,7 @@ Rectangle {
             }
             Label {
                 visible: assistant.projectType === 1
-                text: qsTr("Template image (optional)"); color: "#aab6c8"
+                text: qsTr("Template image (optional)"); color: "#B5B2AA"
             }
             TextField {
                 objectName: "projectTemplateField"
@@ -324,7 +373,7 @@ Rectangle {
             // Animation only
             Label {
                 visible: assistant.projectType === 2
-                text: qsTr("Frame rate"); color: "#aab6c8"
+                text: qsTr("Frame rate"); color: "#B5B2AA"
             }
             TextField {
                 objectName: "projectFpsField"
@@ -336,7 +385,7 @@ Rectangle {
             }
             Label {
                 visible: assistant.projectType === 2
-                text: qsTr("Frames"); color: "#aab6c8"
+                text: qsTr("Frames"); color: "#B5B2AA"
             }
             TextField {
                 objectName: "projectFramesField"
@@ -345,6 +394,18 @@ Rectangle {
                 Layout.preferredWidth: 120
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: 2; top: 2000 }
+            }
+            Label {
+                visible: assistant.projectType === 2
+                text: qsTr("Levels"); color: "#B5B2AA"
+            }
+            TextField {
+                objectName: "projectLevelsField"
+                id: levelsField
+                visible: assistant.projectType === 2
+                Layout.preferredWidth: 120
+                inputMethodHints: Qt.ImhDigitsOnly
+                validator: IntValidator { bottom: 1; top: 8 }
             }
         }
 
@@ -365,7 +426,7 @@ Rectangle {
             Label {
                 objectName: "newProjectSummary"
                 Layout.fillWidth: true
-                color: "#8d96a6"
+                color: "#8B8882"
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
                 text: assistant.projectType === 0

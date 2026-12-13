@@ -12,6 +12,8 @@
 #include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickView>
+
+#include <algorithm>
 #include <QtTest>
 
 using koma::ui::SheetController;
@@ -291,9 +293,25 @@ void ViewTest::largeDocumentKeepsItemCountSmall() {
     createView(controller, view);
 
     const auto items = view.rootObject()->findChildren<QQuickItem*>();
-    // Virtualised: a handful of items per visible row, never one per cell.
-    QVERIFY2(items.size() < 600,
-             qPrintable(QStringLiteral("created %1 items for 576000 cells")
+    // Virtualised: a constant number of items per *visible* cell, never one per
+    // cell of the document. The constant grew when the approved X-sheet started
+    // giving every exposed cell a paper card, a preview image and a number — so the
+    // bound is stated per visible cell (the window is ~15 rows by ~9 columns here)
+    // instead of as a magic total. What it still forbids is the only thing it ever
+    // existed to forbid: a count that follows the 576 000 cells.
+    // This suite loads the sheet itself, so the root *is* the sheet view; inside
+    // the application it is the Loader's item. Either way the window sizes come
+    // from the view that is actually on screen.
+    auto* sheetItem = view.rootObject()->findChild<QQuickItem*>(QStringLiteral("sheetView"));
+    if (!sheetItem) sheetItem = qobject_cast<QQuickItem*>(view.rootObject());
+    const int visibleRows = sheetItem ? sheetItem->property("visibleRows").toInt() : 0;
+    const int visibleLevels = sheetItem ? sheetItem->property("visibleLevels").toInt() : 0;
+    const int windowCells = std::max(1, visibleRows) * std::max(1, visibleLevels + 2);
+    QVERIFY2(items.size() < 8 * windowCells + 200,
+             qPrintable(QStringLiteral("created %1 items for 576000 cells (%2 in the window)")
+                            .arg(items.size()).arg(windowCells)));
+    QVERIFY2(items.size() < 4000,
+             qPrintable(QStringLiteral("created %1 items: the sheet is not virtualised")
                             .arg(items.size())));
 
     QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, cellCentre(3, 2));

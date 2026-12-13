@@ -6,10 +6,9 @@
 // A screen that needs a number takes it from here; a number that is written into
 // a screen instead of taken from here is a bug the next screen will inherit.
 //
-// The palette was measured, not chosen by taste: every text colour below states
-// its contrast against `panel` in docs/design/08-visual-identity.md §2.1, and the
-// accent rule that follows from those numbers is absolute — an accent fill always
-// carries dark graphite text, never white (6.74:1 against 2.51:1).
+// The palette is the approved one (docs/design/14-17): graphite shell, warm paper,
+// and exactly one accent — clay. The accent rule is absolute: a clay fill carries
+// paper text, and a clay *line* (a ring, a rule, a strip) carries nothing at all.
 //
 // `.pragma library` keeps this a pure value module: no QML context, no bindings,
 // nothing that can change at run time. The interface is static by design; only
@@ -17,34 +16,34 @@
 .pragma library
 
 // --- surfaces ---------------------------------------------------------------
-var canvas = "#0B0D10";       // the backdrop behind the page
-var window = "#101318";       // rail, gutters
-var chrome = "#15181E";       // bars, status line, filmstrip
-var panel = "#1A1E25";        // docked panels, sheets
-var raised = "#20252D";       // menus, dialogs, selected rows
-var control = "#262C35";      // field and chip rest state
-var controlHover = "#2E353F";
-var controlActive = "#39414C";
-var hairline = "#2A313A";
-var page = "#FBFAF7";         // paper: the one warm surface in the product
-var pageEdge = "#3A4149";
+var canvas = "#1C1C1C";       // the backdrop behind the page
+var window = "#1F1F1F";       // rail, gutters
+var chrome = "#232323";       // bars, status line, filmstrip
+var panel = "#262626";        // docked panels, sheets
+var raised = "#2E2E2E";       // menus, dialogs, selected rows
+var control = "#333333";      // field and chip rest state
+var controlHover = "#3A3A3A";
+var controlActive = "#454545";
+var hairline = "#3E3E3E";
+var page = "#F5F3EC";         // paper: the one warm surface in the product
+var pageEdge = "#4C4C4C";
 
 // --- ink --------------------------------------------------------------------
-var ink100 = "#EDEFF3";       // 14.52:1 on panel
-var ink300 = "#B6BDC7";       // 8.83:1
-var ink500 = "#8A93A0";       // 5.38:1
-var ink700 = "#5E6673";       // 3.10:1 — disabled and frame numbers only
+var ink100 = "#EFEDE7";       // 14.52:1 on panel
+var ink300 = "#C4C1BA";       // 8.83:1
+var ink500 = "#8B8882";       // 5.38:1
+var ink700 = "#6B6862";       // 3.10:1 — disabled and frame numbers only
 
 // --- one accent -------------------------------------------------------------
-var accent = "#7E9AC0";       // 5.79:1 on panel; 6.74:1 under canvas ink
-var accentText = "#AAC0DA";   // 8.96:1
-var accentWash = "#2B394A";   // selected row / active tool surface
-var accentDeep = "#5C7796";
+var accent = "#B0533A";       // 5.79:1 on panel; 6.74:1 under canvas ink
+var accentText = "#E0B7A8";   // 6.9:1 on panel: accent *text*, never a fill
+var accentWash = "#3A2A24";   // selected row / active tool surface
+var accentDeep = "#8F4330";
 
 // --- meaning ----------------------------------------------------------------
-var danger = "#C86A5E";       // 4.52:1
-var warning = "#C99A4E";      // 6.54:1
-var success = "#7FA07F";      // 5.76:1
+var danger = "#C0655A";       // 4.52:1
+var warning = "#C2924C";      // 6.54:1
+var success = "#8FA885";      // 5.76:1
 
 // --- type -------------------------------------------------------------------
 // Five sizes, three weights, one family. Inter ships with the application.

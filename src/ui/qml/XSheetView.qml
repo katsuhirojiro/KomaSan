@@ -26,9 +26,14 @@ Rectangle {
     color: "#141416"
 
     // --- geometry (all in pixels; the theme supplies these in the shell) ----
-    property int rowHeight: 32
-    property int levelWidth: 170
+    //! Standard is the drawing-first default: tall enough for a paper preview in
+    //! every cell, short enough that exposures are still read as timing.
+    property int rowHeight: 56
+    property int levelWidth: 190
     property int headerWidth: 56
+    //! Width of the frame column inside each cell: the exposure number and the
+    //! hold's braid live here, the paper lives to the right of it.
+    property int numberColumn: 34
     property int onionBefore: 2
     property int onionAfter: 1
 
@@ -60,8 +65,23 @@ Rectangle {
     property var assignable: []
     property int revisionCount: 0
     property var selectionInfo: ({ row: 0, level: 0, width: 1, height: 1 })
+    //! The hold under the selection, so every frame that exposes the *same* drawing
+    //! can say so. Read through the controller, which reads the engine: the view
+    //! keeps no second copy of the exposure.
+    readonly property var selectedHold: {
+        root.revisionCount;
+        root.selectionInfo;
+        if (!root.sheet) return ({ valid: false, drawing: 0 });
+        return root.sheet.holdAt(root.selectionInfo.row, root.selectionInfo.level);
+    }
+    //! Drawing the selection stands for; 0 when it stands for a blank cell.
+    readonly property int identityDrawing: selectedHold && selectedHold.valid
+                                          ? selectedHold.drawing : 0
     property string notice: ""
-    property int density: rowHeight >= 48 ? 1 : 0
+    //! 0 compact (number + a print of the drawing), 1 standard (paper preview),
+    //! 2 preview (a large paper card). Derived from the row height, never stored
+    //! twice: the button changes the height and the density follows.
+    readonly property int density: rowHeight >= 88 ? 2 : rowHeight >= 46 ? 1 : 0
 
     //! Playhead-follow diagnostics: view_test prints them when the window fails
     //! to track the playhead, so the numbers explain the failure.
@@ -426,13 +446,17 @@ Rectangle {
                 text: "\u25B6"
                 onClicked: root.sheet.stepFrame(1)
             }
+            // Three densities, named for what they show: the timing alone, the
+            // paper previews, or the previews large enough to check a drawing in.
             Button {
                 objectName: "densityButton"
-                text: root.density ? qsTr("Compact") : qsTr("Expanded")
+                text: root.density === 0 ? qsTr("Compact")
+                    : root.density === 1 ? qsTr("Preview") : qsTr("Large")
                 onClicked: {
-                    root.rowHeight = root.density ? 32 : 64;
-                    root.levelWidth = root.density ? 170 : 300;
-                    root.density = !root.density;
+                    const next = (root.density + 1) % 3;
+                    root.rowHeight = next === 0 ? 32 : next === 1 ? 56 : 96;
+                    root.levelWidth = next === 0 ? 170 : next === 1 ? 190 : 240;
+                    root.updateViewport();
                     root.refreshAll();
                 }
             }
@@ -717,10 +741,10 @@ Rectangle {
             //! model: the playhead moves every frame and the model must not.
             readonly property int onionDistance: index - root.playheadRow
 
-            color: onPlayhead ? "#2a2413"
-                 : (onionDistance < 0 && onionDistance >= -root.onionBefore) ? "#101a24"
-                 : (onionDistance > 0 && onionDistance <= root.onionAfter) ? "#241416"
-                 : hasDrawing ? "#1b1b1f" : "#141416"
+            color: onPlayhead ? "#33291C"
+                 : (onionDistance < 0 && onionDistance >= -root.onionBefore) ? "#20262B"
+                 : (onionDistance > 0 && onionDistance <= root.onionAfter) ? "#2B2020"
+                 : "#1C1C1C"
 
             // One cell per level that the window actually fetched. Cells are drawn
             // at their absolute x, so horizontal scrolling needs no re-layout.
@@ -729,61 +753,150 @@ Rectangle {
                 // items only for the rows that entered the window.
                 model: { root.revisionCount; root.levelRevision; return root.cellsForRow(index) }
                 delegate: Item {
+                    id: cellItem
                     Component.onCompleted: root.cellItemsCreated++
                     required property var modelData
                     readonly property var cell: modelData
+
+                    // --- what this cell is, in the sheet's own vocabulary --------
+                    //! A cell that exposes a drawing: it has paper and a preview.
+                    readonly property bool exposed: cell.state === "drawn"
+                                                    || cell.state === "held"
+                                                    || cell.state === "missing"
+                    //! A frame of a hold: the same drawing, not a new one.
+                    readonly property bool heldFrame: cell.state === "held"
+                    readonly property bool missing: cell.state === "missing"
+                    //! Part of a multi-frame exposure: the braid runs down it.
+                    readonly property bool inRun: cell.runLength > 1
+                    readonly property bool runStart: cell.runStart === index
+                    //! Every frame that exposes the drawing currently selected — the
+                    //! selection's relationship to the artwork.
+                    readonly property bool sameArtwork: root.identityDrawing !== 0
+                            && cell.drawing === root.identityDrawing
+                            && cell.level === root.selectionInfo.level
+                    readonly property bool selected: cell.level === root.selectionInfo.level
+                            && index >= root.selectionInfo.row
+                            && index < root.selectionInfo.row + root.selectionInfo.height
+
                     x: cell.level * root.levelWidth
                     width: root.levelWidth
                     height: root.rowHeight
                     visible: cell.level >= root.firstLevel - 1 &&
                              cell.level <= root.firstLevel + root.visibleLevels + 1
 
+                    // --- the cell frame -----------------------------------------
                     Rectangle {
                         anchors { fill: parent; margins: 1 }
                         color: "transparent"
-                        border.width: (cell.level === root.selectionInfo.level &&
-                                       index >= root.selectionInfo.row &&
-                                       index < root.selectionInfo.row + root.selectionInfo.height)
-                                      ? 2 : 1
-                        border.color: (cell.level === root.selectionInfo.level &&
-                                       index >= root.selectionInfo.row &&
-                                       index < root.selectionInfo.row + root.selectionInfo.height)
-                                      ? "#57a6ff" : "#262a30"
+                        border.width: cellItem.selected ? 2 : 1
+                        border.color: cellItem.selected ? "#C4654A"
+                                    : cellItem.sameArtwork ? "#8F4330"
+                                    : "#2E2E2E"
                     }
 
-                    // A cell with no drawing builds no image item at all: most of a
-                    // long sheet is blank, and an invisible Image is still an item
-                    // to construct, bind and keep.
+                    // --- the braid: a hold, across its whole duration -----------
+                    // One hairline down the left of the number column, unbroken
+                    // between the frames of a hold, with a tick where it begins. It
+                    // is what says "one drawing, held" without repeating the number
+                    // on every frame.
+                    Rectangle {
+                        objectName: "cellHoldBraid"
+                        visible: cellItem.inRun && root.density > 0
+                        x: root.numberColumn - 3
+                        y: 0
+                        width: 1.5
+                        height: parent.height
+                        color: cellItem.sameArtwork ? "#C4654A" : "#6B6862"
+                    }
+                    Rectangle {
+                        visible: cellItem.inRun && cellItem.runStart && root.density > 0
+                        x: root.numberColumn - 7
+                        y: parent.height / 2 - 3
+                        width: 9
+                        height: 1.5
+                        color: cellItem.sameArtwork ? "#C4654A" : "#6B6862"
+                    }
+
+                    // --- the paper: the drawing, at the exposure it belongs to --
+                    // A drawn cell is a piece of paper in the grid. A held frame is
+                    // the *same* piece of paper, quieter: same preview, same
+                    // identity, one layer down. A blank cell has no paper at all,
+                    // which is why an empty frame is unmistakable.
+                    Rectangle {
+                        id: paper
+                        objectName: "cellPaper"
+                        visible: cellItem.exposed && root.density > 0
+                        x: root.numberColumn + 1
+                        y: 3
+                        width: Math.max(12, parent.width - x - 8)
+                        height: parent.height - 6
+                        color: cellItem.missing ? "#E7D9D2" : "#F5F3EC"
+                        border.width: 1
+                        border.color: cellItem.sameArtwork ? "#C4654A" : "#CFCBC0"
+                        opacity: cellItem.heldFrame ? 0.78 : 1
+                    }
+
+                    // The preview is the actual artwork: the page the canvas draws
+                    // on, rendered by the core thumbnail cache and served under a
+                    // revision-keyed URL. A blank cell builds no image item at all.
                     Loader {
-                        active: cell.thumb !== ""
-                        anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
-                        width: Math.min(root.rowHeight - 6, 48)
-                        height: root.rowHeight - 6
+                        active: cellItem.exposed && cellItem.cell.thumb !== "" && root.density > 0
+                        anchors.fill: paper
+                        anchors.margins: 3
                         sourceComponent: Image {
                             objectName: "cellThumb"
-                            source: cell.thumb
+                            source: cellItem.cell.thumb
                             cache: true
                             asynchronous: true
                             fillMode: Image.PreserveAspectFit
                             smooth: true
+                            // A held frame is the same drawing: the preview stays,
+                            // the contrast drops, and the braid carries the timing.
+                            opacity: cellItem.heldFrame ? 0.7 : 1
                         }
                     }
 
-                    Label {
-                        anchors {
-                            left: parent.left; leftMargin: cell.thumb !== "" ? 56 : 8
-                            verticalCenter: parent.verticalCenter
+                    // Compact density: no paper, a small print of the drawing, so
+                    // scrolling a long sheet still shows which drawing is where.
+                    Loader {
+                        active: cellItem.exposed && cellItem.cell.thumb !== ""
+                                && root.density === 0
+                        x: root.numberColumn
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 26
+                        height: Math.max(10, root.rowHeight - 10)
+                        sourceComponent: Image {
+                            objectName: "cellThumbCompact"
+                            source: cellItem.cell.thumb
+                            cache: true
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            smooth: false
+                            opacity: cellItem.heldFrame ? 0.55 : 0.95
                         }
-                        color: cell.state === "missing" ? "#c98792"
-                             : index === root.playheadRow ? "#e8d9a8" : "#cfcfd4"
-                        font.pixelSize: root.density ? 14 : 12
+                    }
+
+                    // The drawing number: on the exposure's first frame at full ink,
+                    // on the frames of its hold quietly, nowhere on a blank. The
+                    // number *is* the drawing's identity in the column.
+                    Label {
+                        objectName: "cellNumber"
+                        width: root.numberColumn - 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        color: cellItem.missing ? "#C4796B"
+                             : cellItem.selected ? "#E0B7A8"
+                             : cellItem.heldFrame ? "#7A766E"
+                             : index === root.playheadRow ? "#D9C48F" : "#C4C1BA"
+                        font.family: "Inter"
+                        font.pixelSize: root.density === 0 ? 13 : 12
+                        font.weight: cellItem.runStart || cellItem.selected
+                                     ? Font.DemiBold : Font.Normal
                         text: cell.number
                     }
                 }
             }
-
         }
-
     }
 
     // Row numbers, scrolled with the grid and never overlapping the cells.

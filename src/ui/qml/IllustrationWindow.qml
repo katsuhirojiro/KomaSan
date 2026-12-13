@@ -20,13 +20,13 @@ Rectangle {
     //! The workflow bridge (docs 22): opening a drawing's artwork from its exposure
     //! and coming back. Null in windows that only show the canvas.
     property var bridge: null
-    //! 0 Illustration, 1 Storyboard, 2 Animate: three views of one document,
+    //! 0 Illustration, 1 Multi page, 2 Animate: three views of one document,
     //! never three documents (docs 21 §6).
     property int workspace: 0
-    color: "#14161a"
+    color: "#232323"
 
     function workspaceName() {
-        return workspace === 1 ? qsTr("Storyboard")
+        return workspace === 1 ? qsTr("Multi page")
              : workspace === 2 ? qsTr("Animate") : qsTr("Illustration");
     }
 
@@ -157,11 +157,13 @@ Rectangle {
     //! The input inspector is a developer panel, not part of the drawing
     //! interface: it is one tap away and it is not on screen by default.
     property bool showDiagnostics: false
-    //! The storyboard page manager is asked for, not lived in (design C.4).
+    //! The Pages screen is asked for, not lived in (design C.4).
     property bool pageManagerOpen: false
+    //! The template sheet on the Pages screen: closed until an image is imported.
+    property bool templateSheetOpen: false
     property bool onionEnabled: true
     //! Layers are reachable from every workspace, as a sheet over the canvas
-    //! rather than a permanent column: Storyboard and Animate are small screens.
+    //! rather than a permanent column: Multi page and Animate are small screens.
     property bool layersOpen: false
     //! Illustration's inspector is retractable too (design E.6): a drawing surface
     //! that cannot be given back to the canvas is not canvas-first.
@@ -259,7 +261,7 @@ Rectangle {
                 }
                 Chip {
                     objectName: "workspaceStoryboard"
-                    text: qsTr("Storyboard")
+                    text: qsTr("Multi page")
                     checkable: true
                     checked: root.workspace === 1
                     onClicked: root.workspace = 1
@@ -285,7 +287,7 @@ Rectangle {
                 }
                 Label {
                     objectName: "workspaceLabel"
-                    color: "#9aa0aa"
+                    color: "#8B8882"
                     font.pixelSize: 12
                     elide: Text.ElideRight
                     Layout.maximumWidth: 220
@@ -448,7 +450,7 @@ Rectangle {
             // inspector changes side and no control changes meaning.
             LayoutMirroring.enabled: root.leftHanded
             LayoutMirroring.childrenInherit: false
-            // The canvas is present in all three workspaces: Storyboard draws on a
+            // The canvas is present in all three workspaces: Multi page draws on a
             // page and Animate draws on a drawing. Only Illustration keeps the
             // side inspector, which is why it is hidden below for the others.
             visible: true
@@ -712,7 +714,7 @@ Rectangle {
                     Rectangle {
                         anchors { left: parent.left; right: parent.right; top: parent.top }
                         height: 44
-                        color: "#1c1c1e"
+                        color: "#262626"
 
                         Label {
                             anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
@@ -729,135 +731,487 @@ Rectangle {
                     }
                 }
 
-                // --- the storyboard page manager, on demand (design C.4) -------
+                // --- the Pages screen, on demand (design C.4) -----------------
+                // ===================================================== Pages
+                //
+                // The approved screen (docs/design/16-pages.md, 09-pages-manager):
+                // one grid of every page, the open one edged in clay, and an action
+                // bar at the bottom that acts on the page you selected. Each cell
+                // is the page's *actual* artwork on paper — the same core thumbnail
+                // the X-sheet shows for a drawing, rendered from the same document.
+                //
+                // Nothing here writes anything itself: every control calls the
+                // controller, which edits the shared document and its history.
                 Rectangle {
                     objectName: "pageManager"
                     visible: root.workspace === 1 && root.pageManagerOpen
                     anchors.fill: parent
-                    color: "#12141a"
-                    // eats taps so nothing draws underneath the panel
+                    color: "#232323"
+                    // eats taps so nothing draws underneath
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
                     z: 10
 
-                    RowLayout {
-                        anchors { fill: parent; margins: 8 }
-                        spacing: 8
+                    property int selectedPage: root.controller ? root.controller.pageIndex : 0
+                    property int pagesTick: 0
 
-                        ListView {
-                            id: pageList
-                            objectName: "pageList"
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            spacing: 4
-                            clip: true
-                            model: root.controller ? root.controller.pageCount : 0
-                            currentIndex: root.controller ? root.controller.pageIndex : -1
-                            delegate: Rectangle {
-                                required property int index
-                                width: pageList.width
-                                height: 48
-                                radius: 3
-                                color: index === (root.controller ? root.controller.pageIndex : -1)
-                                       ? "#2b3644" : "#1d2027"
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 8
-                                    Label {
-                                        Layout.fillWidth: true
-                                        color: "#dfe3ea"
-                                        text: qsTr("Page %1").arg(index + 1)
-                                    }
-                                    Button {
-                                        text: qsTr("Open")
-                                        onClicked: root.controller.selectPage(index)
-                                    }
-                                }
+                    Connections {
+                        target: root.controller
+                        function onDocumentChanged() { pageManager.pagesTick++ }
+                        function onHistoryChanged() { pageManager.pagesTick++ }
+                    }
+
+                    //! Every page, with its preview, rebuilt when the document or the
+                    //! history moved. `pageSummaries()` publishes the previews to the
+                    //! image provider as it goes, so every URL in this list resolves.
+                    readonly property var pages: {
+                        root.controller;
+                        pageManager.pagesTick;
+                        pageManager.selectedPage;
+                        return root.controller ? root.controller.pageSummaries() : [];
+                    }
+                    readonly property int pageColumns: Math.max(2, Math.min(6,
+                            Math.floor((width - 112) / 232)))
+                    readonly property var templateInfo: {
+                        pageManager.pagesTick;
+                        for (let i = 0; i < pageManager.pages.length; ++i)
+                            if (pageManager.pages[i].template) return pageManager.pages[i];
+                        return null;
+                    }
+
+                    function openSelected() {
+                        if (!root.controller) return;
+                        if (root.controller.selectPage(pageManager.selectedPage))
+                            root.pageManagerOpen = false;
+                    }
+                    function act(fn) {
+                        if (!root.controller) return;
+                        // The page actions act on the *open* page, so the selection
+                        // is made first: what the artist chose is what is acted on.
+                        root.controller.selectPage(pageManager.selectedPage);
+                        fn();
+                        pageManager.pagesTick++;
+                    }
+
+                    // --- header -------------------------------------------------
+                    Item {
+                        id: pagesHeader
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                        anchors.leftMargin: 56
+                        anchors.rightMargin: 40
+                        height: 118
+
+                        Label {
+                            id: pagesTitle
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.topMargin: 34
+                            text: qsTr("Pages")
+                            color: "#EFEDE7"
+                            font.family: "Inter"
+                            font.pixelSize: 26
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            objectName: "pagesSubtitle"
+                            anchors.left: parent.left
+                            anchors.top: pagesTitle.bottom
+                            anchors.topMargin: 6
+                            color: "#8B8882"
+                            font.family: "Inter"
+                            font.pixelSize: 12
+                            text: {
+                                pageManager.pagesTick;
+                                const summary = root.controller ? root.controller.projectSummary() : null;
+                                if (!summary) return "";
+                                let line = qsTr("%1 · %2 pages · one layout")
+                                        .arg(summary.title).arg(summary.pages);
+                                line += pageManager.templateInfo
+                                        ? qsTr(" · one template") : qsTr(" · no template");
+                                return line;
                             }
                         }
 
-                        ColumnLayout {
-                            Layout.preferredWidth: 260
-                            Layout.fillHeight: true
+                        Row {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: pagesTitle.verticalCenter
+                            spacing: 14
+
+                            // The save state, where the design puts it: quiet, right.
+                            Row {
+                                spacing: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                Rectangle {
+                                    width: 7; height: 7; radius: 4
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: root.controller && root.controller.dirty ? "#C2924C" : "#8FA885"
+                                }
+                                Label {
+                                    objectName: "pagesSaveState"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: "#8B8882"
+                                    font.family: "Inter"
+                                    font.pixelSize: 12
+                                    text: root.controller && root.controller.dirty
+                                          ? qsTr("unsaved changes")
+                                          : (root.controller && root.controller.currentPath.length > 0
+                                             ? qsTr("saved") : qsTr("not saved yet"))
+                                }
+                            }
+                            Label {
+                                objectName: "pagesFolderLabel"
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: "#6B6862"
+                                font.family: "Inter"
+                                font.pixelSize: 11
+                                elide: Text.ElideMiddle
+                                width: 260
+                                horizontalAlignment: Text.AlignRight
+                                text: root.controller ? root.controller.currentPath : ""
+                            }
+                            Button {
+                                objectName: "closePageManagerButton"
+                                width: 32; height: 32
+                                text: "\u00d7"
+                                onClicked: root.pageManagerOpen = false
+                            }
+                        }
+                    }
+
+                    // --- the grid -----------------------------------------------
+                    GridView {
+                        id: pageList
+                        objectName: "pageList"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: pagesHeader.bottom
+                        anchors.bottom: pagesActions.top
+                        anchors.leftMargin: 56
+                        anchors.rightMargin: 40
+                        clip: true
+                        cellWidth: Math.floor(width / pageManager.pageColumns)
+                        cellHeight: Math.floor(cellWidth * 0.78) + 34
+                        model: pageManager.pages
+                        // Keep the open page in view when the screen opens.
+                        Component.onCompleted: positionViewAtIndex(
+                            Math.max(0, Math.min(count - 1, pageManager.selectedPage)),
+                            GridView.Beginning)
+                        onWidthChanged: positionViewAtCurrent()
+
+                        function positionViewAtCurrent() {
+                            if (count > 0) positionViewAtIndex(
+                                Math.max(0, Math.min(count - 1, root.controller
+                                                             ? root.controller.pageIndex : 0)),
+                                GridView.Contain)
+                        }
+
+                        delegate: Item {
+                            id: pageCard
+                            required property var modelData
+                            required property int index
+                            width: pageList.cellWidth
+                            height: pageList.cellHeight
+
+                            readonly property bool selected: index === pageManager.selectedPage
+                            readonly property bool current: index === (root.controller
+                                                                       ? root.controller.pageIndex : -1)
+
+                            // The paper, with the page's own artwork on it. The preview
+                            // is the composite the canvas draws, at thumbnail size.
+                            Rectangle {
+                                id: cardPaper
+                                objectName: "pageThumbCard"
+                                x: 8
+                                y: 4
+                                width: parent.width - 16
+                                height: parent.height - 34
+                                color: "#F5F3EC"
+                                border.width: pageCard.selected ? 2 : 1
+                                border.color: pageCard.selected ? "#C4654A" : "#3E3E3E"
+
+                                Image {
+                                    objectName: "pageThumb"
+                                    anchors.fill: parent
+                                    anchors.margins: 5
+                                    source: pageCard.modelData.thumb
+                                    cache: true
+                                    asynchronous: true
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                }
+                                // A page that has never been drawn on reads as paper,
+                                // which is the truth: it is a blank page, not a broken
+                                // preview.
+                                Rectangle {
+                                    visible: pageCard.modelData.thumb.length === 0
+                                    anchors.fill: parent
+                                    anchors.margins: 5
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: "#E4E0D5"
+                                }
+                                // The template every page shares, named on the page
+                                // that carries it.
+                                Label {
+                                    visible: pageCard.modelData.template === true
+                                    anchors.left: parent.left
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: 5
+                                    color: "#8B8882"
+                                    font.family: "Inter"
+                                    font.pixelSize: 9
+                                    text: qsTr("template")
+                                }
+                            }
+
+                            Label {
+                                anchors.top: cardPaper.bottom
+                                anchors.topMargin: 7
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                color: pageCard.selected ? "#E0B7A8"
+                                     : pageCard.current ? "#C4C1BA" : "#8B8882"
+                                font.family: "Inter"
+                                font.pixelSize: 12
+                                text: index + 1
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: pageManager.selectedPage = index
+                                onDoubleClicked: pageManager.openSelected()
+                            }
+                        }
+                    }
+
+                    // --- the action bar -----------------------------------------
+                    Rectangle {
+                        id: pagesActions
+                        objectName: "pagesActionBar"
+                        anchors { left: parent.left; right: parent.right; bottom: pagesFooter.top }
+                        anchors.leftMargin: 56
+                        anchors.rightMargin: 40
+                        height: 76
+                        color: "transparent"
+                        border.width: 0
+
+                        Row {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
 
-                            Label {
-                                text: qsTr("Pages")
-                                color: "#dfe3ea"
-                                font.bold: true
+                            // The one clay button on the screen: opening the page you
+                            // selected is what this screen is for.
+                            Button {
+                                id: openPageButton
+                                objectName: "pageManagerOpenButton"
+                                height: 44
+                                width: Math.max(150, implicitWidth)
+                                text: qsTr("Open page %1").arg(pageManager.selectedPage + 1)
+                                onClicked: pageManager.openSelected()
+                                background: Rectangle {
+                                    radius: 3
+                                    color: openPageButton.down ? "#8F4330" : "#B0533A"
+                                }
+                                contentItem: Label {
+                                    text: openPageButton.text
+                                    color: "#1A1613"
+                                    font.family: "Inter"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
                             }
-                            RowLayout {
-                                spacing: 6
-                                Button {
-                                    objectName: "pageManagerAddButton"
-                                    text: qsTr("Add")
-                                    onClicked: root.controller.addPage()
-                                }
-                                Button {
-                                    objectName: "pageManagerDuplicateButton"
-                                    text: qsTr("Duplicate")
-                                    onClicked: root.controller.duplicatePage()
-                                }
-                                Button {
-                                    objectName: "pageManagerDeleteButton"
-                                    text: qsTr("Delete")
-                                    onClicked: root.controller.deletePage()
-                                }
+                            Button {
+                                objectName: "pageManagerAddButton"
+                                height: 44; text: qsTr("Add page")
+                                onClicked: pageManager.act(() => root.controller.addPage())
                             }
-                            RowLayout {
-                                spacing: 6
-                                Button {
-                                    objectName: "pageManagerUpButton"
-                                    text: qsTr("Move up")
-                                    onClicked: root.controller.movePageUp()
+                            Button {
+                                objectName: "pageManagerDuplicateButton"
+                                height: 44; text: qsTr("Duplicate")
+                                onClicked: pageManager.act(() => root.controller.duplicatePage())
+                            }
+                            Button {
+                                objectName: "pageManagerDeleteButton"
+                                height: 44; text: qsTr("Delete")
+                                enabled: pageManager.pages.length > 1
+                                onClicked: pageManager.act(() => root.controller.deletePage())
+                            }
+                            Button {
+                                objectName: "pageManagerUpButton"
+                                height: 44; text: "\u2190"
+                                enabled: pageManager.selectedPage > 0
+                                onClicked: pageManager.act(() => {
+                                    root.controller.selectPage(pageManager.selectedPage);
+                                    root.controller.movePageUp();
+                                    pageManager.selectedPage--;
+                                })
+                            }
+                            Button {
+                                objectName: "pageManagerDownButton"
+                                height: 44; text: "\u2192"
+                                enabled: pageManager.selectedPage < pageManager.pages.length - 1
+                                onClicked: pageManager.act(() => {
+                                    root.controller.selectPage(pageManager.selectedPage);
+                                    root.controller.movePageDown();
+                                    pageManager.selectedPage++;
+                                })
+                            }
+
+                            // Renaming the page you are looking at is the one page
+                            // operation that needs a word rather than a tap.
+                            TextField {
+                                id: renameField
+                                objectName: "pageRenameField"
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 130
+                                height: 44
+                                placeholderText: qsTr("name")
+                                text: {
+                                    pageManager.pagesTick;
+                                    const p = pageManager.pages[pageManager.selectedPage];
+                                    return p ? p.name : "";
                                 }
-                                Button {
-                                    objectName: "pageManagerDownButton"
-                                    text: qsTr("Move down")
-                                    onClicked: root.controller.movePageDown()
+                                onAccepted: {
+                                    if (!root.controller) return;
+                                    root.controller.selectPage(pageManager.selectedPage);
+                                    if (root.controller.renamePage(renameField.text))
+                                        pageManager.pagesTick++;
+                                    else
+                                        root.errorText(root.controller.lastError);
                                 }
                             }
 
+                            // The template: one image, stored once, on every page.
+                            Button {
+                                objectName: "importTemplateButton"
+                                height: 44
+                                text: pageManager.templateInfo ? qsTr("Replace template…")
+                                                               : qsTr("Template…")
+                                onClicked: root.templateSheetOpen = !root.templateSheetOpen
+                            }
+                        }
+
+                        Label {
+                            objectName: "pagesHint"
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#6B6862"
+                            font.family: "Inter"
+                            font.pixelSize: 12
+                            text: qsTr("select a page, then one of these")
+                        }
+                    }
+
+                    // --- template import ----------------------------------------
+                    // Only open when asked for: an image is imported, not configured,
+                    // and the field stays out of the way until then.
+                    Rectangle {
+                        id: templateSheet
+                        objectName: "templateSheet"
+                        visible: root.templateSheetOpen
+                        anchors.right: parent.right
+                        anchors.rightMargin: 40
+                        anchors.bottom: pagesFooter.top
+                        anchors.bottomMargin: 84
+                        width: 380
+                        height: 210
+                        color: "#2E2E2E"
+                        border.width: 1
+                        border.color: "#4C4C4C"
+
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 10
+
                             Label {
-                                text: qsTr("Import a reference image")
-                                color: "#dfe3ea"
-                                Layout.topMargin: 8
+                                text: qsTr("One image, on every page")
+                                color: "#EFEDE7"
+                                font.family: "Inter"
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            Label {
+                                color: "#8B8882"
+                                font.family: "Inter"
+                                font.pixelSize: 11
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: qsTr("A PNG, JPG or TIFF from this device. It is stored "
+                                         + "once and linked from a locked layer on every page.")
                             }
                             TextField {
                                 id: templatePathField
                                 objectName: "templatePathField"
-                                Layout.fillWidth: true
-                                placeholderText: qsTr("image path on this device")
-                                text: ""
+                                width: parent.width
+                                height: 40
+                                placeholderText: qsTr("path to the image")
                             }
-                            SpinBox {
-                                id: templatePageCount
-                                objectName: "templatePageCount"
-                                from: 1
-                                to: 64
-                                value: 6
-                                editable: true
-                            }
-                            Button {
-                                objectName: "importTemplateButton"
-                                text: qsTr("Import and make pages")
-                                enabled: templatePathField.text.length > 0
-                                onClicked: {
-                                    const ok = root.controller.importStoryboardTemplate(
-                                                    templatePathField.text, templatePageCount.value,
-                                                    Math.round(root.controller.pageWidth),
-                                                    Math.round(root.controller.pageHeight));
-                                    if (!ok) root.errorText(qsTr("Import failed"));
-                                    else root.errorText(qsTr("Imported %1 pages").arg(templatePageCount.value));
+                            Row {
+                                spacing: 10
+                                SpinBox {
+                                    id: templatePageCount
+                                    objectName: "templatePageCount"
+                                    from: 1
+                                    to: 64
+                                    value: pageManager.pages.length > 0
+                                           ? pageManager.pages.length : 6
+                                    editable: true
+                                }
+                                Button {
+                                    objectName: "pageManagerTemplateApply"
+                                    height: 40
+                                    text: qsTr("Make pages")
+                                    enabled: templatePathField.text.length > 0
+                                    onClicked: {
+                                        const ok = root.controller.importStoryboardTemplate(
+                                                        templatePathField.text, templatePageCount.value,
+                                                        Math.round(root.controller.pageWidth),
+                                                        Math.round(root.controller.pageHeight),
+                                                        root.controller.projectSummary().dpi);
+                                        if (!ok) root.errorText(qsTr("Import failed: %1")
+                                                                .arg(root.controller.lastError));
+                                        else {
+                                            root.errorText(qsTr("Imported %1 pages")
+                                                           .arg(templatePageCount.value));
+                                            root.templateSheetOpen = false;
+                                            pageManager.pagesTick++;
+                                        }
+                                    }
                                 }
                             }
+                        }
+                    }
 
-                            Item { Layout.fillHeight: true }
+                    // --- footer -------------------------------------------------
+                    Item {
+                        id: pagesFooter
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        anchors.leftMargin: 56
+                        anchors.rightMargin: 40
+                        height: 52
 
-                            Button {
-                                objectName: "closePageManagerButton"
-                                text: qsTr("Done")
-                                onClicked: root.pageManagerOpen = false
-                            }
+                        Label {
+                            objectName: "pagesFooterNote"
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#6B6862"
+                            font.family: "Inter"
+                            font.pixelSize: 11
+                            text: pageManager.pages.length > 0
+                                  ? qsTr("%1 pages · every change written as it happens")
+                                    .arg(pageManager.pages.length)
+                                  : ""
+                        }
+                        Label {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#6B6862"
+                            font.family: "Inter"
+                            font.pixelSize: 11
+                            text: root.controller && root.controller.dirty
+                                  ? qsTr("unsaved") : qsTr("up to date")
                         }
                     }
                 }
@@ -932,7 +1286,7 @@ Rectangle {
             }
         }
 
-        // --- storyboard: the page strip, inside the thumb arc -----------------
+        // --- multi page: the page strip, inside the thumb arc ----------------
         Rectangle {
             objectName: "pageStrip"
             visible: root.workspace === 1
@@ -1037,7 +1391,7 @@ Rectangle {
                     }
                     Label {
                         objectName: "animateStatusLabel"
-                        color: root.sheet && root.sheet.playing ? "#cfe3b8" : "#9aa0aa"
+                        color: root.sheet && root.sheet.playing ? "#B9C7A4" : "#8B8882"
                         font.pixelSize: 11
                         text: root.sheet
                               ? (root.sheet.playing ? qsTr("playing at %1 fps")
