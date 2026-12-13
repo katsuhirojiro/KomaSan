@@ -1,0 +1,140 @@
+name: android-apk
+
+# A real APK, built from this repository's own C++ and QML for the tablet.
+#
+# The agent sandbox has no Qt, no JDK and no Android SDK, so an APK cannot be
+# produced there — and a build that claims to be an APK without having been built
+# would be the one thing worse than no APK. This workflow is the build: Qt for
+# Android (aqt), the Android SDK/NDK, Gradle through Qt's own deployment, and the
+# finished package as a downloadable artifact.
+#
+# What it proves: the application compiles for arm64-v8a and packages. What it does
+# *not* prove: how it behaves on glass. Stylus pressure, palm rejection, frame
+# timing and layout on the Redmi Pad SE remain a physical-device exercise
+# (docs/architecture/26-device-qualification.md).
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'android/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/android-apk.yml'
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JDK 17 (Qt for Android's supported toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK, build tools and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Python for aqt
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Qt 6 for Android (arm64-v8a) and the matching host Qt
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          # A single version for both sides: Qt's cross build requires the host Qt
+          # to be the same release as the target, or moc/rcc disagree at link time.
+          V=6.7.3
+          if ! OUT=$(aqt install-qt linux android "$V" android_arm64_v8a \
+                        --autodesktop -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -20 | sed 's/^/::error::aqt: /'
+            exit 1
+          fi
+          ls "$HOME/Qt" | tr '\n' ' '; echo
+          HOST=$(ls -d "$HOME"/Qt/"$V"/gcc_64 2>/dev/null | head -1)
+          TARGET=$(ls -d "$HOME"/Qt/"$V"/android_arm64_v8a 2>/dev/null | head -1)
+          if [ -z "$HOST" ] || [ -z "$TARGET" ]; then
+            echo "::error::Qt layout unexpected: host='$HOST' target='$TARGET'"
+            exit 1
+          fi
+          echo "QT_HOST=$HOST" >> "$GITHUB_ENV"
+          echo "QT_ANDROID=$TARGET" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V host=$HOST target=$TARGET"
+
+      - name: Android SDK packages (NDK pinned to the one Qt 6.7 is built against)
+        run: |
+          set -eu
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-34" \
+                      "build-tools;34.0.0" "ndk;26.1.10909125" > /tmp/sdk.log 2>&1 || {
+            tail -20 /tmp/sdk.log | sed 's/^/::error::sdkmanager: /'; exit 1; }
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/26.1.10909125" >> "$GITHUB_ENV"
+          echo "::notice::NDK at $ANDROID_SDK_ROOT/ndk/26.1.10909125"
+
+      - name: Toolchain packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Configure (arm64-v8a, Qt for Android)
+        run: |
+          set +e
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$QT_ANDROID/lib/cmake/Qt6/qt.toolchain.cmake" \
+            -DQT_HOST_PATH="$QT_HOST" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DKOMA_BUILD_TESTS=OFF \
+            -DKOMA_WITH_QT_TESTS=OFF \
+            2>&1 | tee /tmp/configure.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "CMake Error" -A5 /tmp/configure.log | head -40 | sed 's/^/::error::/'
+          fi
+          exit $rc
+
+      - name: Build the APK
+        run: |
+          set +e
+          cmake --build build-android --target apk 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error:|FAILURE:|What went wrong|Execution failed" -A4 /tmp/build.log \
+              | head -50 | cut -c1-240 | sed 's/^/::error::/'
+          fi
+          exit $rc
+
+      - name: Collect the package
+        run: |
+          set -eu
+          APK=$(find build-android -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::no .apk was produced"
+            find build-android -name '*.apk' -o -name '*.aab' | head
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$APK" dist/KomaSan-0.1-arm64-v8a.apk
+          ls -l dist
+          # The package facts that matter for installation, printed as an
+          # annotation so they survive the log: the ABI, the package name and the
+          # minimum SDK the tablet must have.
+          "$ANDROID_SDK_ROOT"/build-tools/34.0.0/aapt2 dump badging dist/KomaSan-0.1-arm64-v8a.apk 2>/dev/null \
+            | grep -E "^package|^sdkVersion|^targetSdkVersion|^native-code|^application-label" \
+            | sed 's/^/::notice::/' || true
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: komasan-apk
+          path: dist/KomaSan-0.1-arm64-v8a.apk
+          if-no-files-found: error
+          retention-days: 30
