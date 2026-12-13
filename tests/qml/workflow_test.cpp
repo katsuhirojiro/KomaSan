@@ -355,7 +355,7 @@ void WorkflowTest::thumbnailsAppearAndInvalidate() {
     // empty one in the grid — the design call is the opposite: the paper stays.)
     QCOMPARE(heldCell.value(QStringLiteral("state")).toString(), QStringLiteral("held"));
     QCOMPARE(heldCell.value(QStringLiteral("thumb")).toString(),
-             firstCell.value(QStringLiteral("thumb")).toString());
+             drawnCell.value(QStringLiteral("thumb")).toString());
 
     // The provider actually serves the pixels, and they are the artwork's.
     const QString key = providerKey(drawnCell.value(QStringLiteral("thumb")).toString());
