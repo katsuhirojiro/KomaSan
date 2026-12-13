@@ -319,15 +319,15 @@ void ApprovedUiTest::exposedCellShowsThatDrawing() {
     for (int i = 0; i < 24 && (!flick || flick->property("count").toInt() == 0); ++i)
         render(*m_rig);
     QVERIFY2(flick, "the sheet has a scrolling grid");
+    auto* sheetItem = qobject_cast<QQuickItem*>(sheetView);
     QTRY_VERIFY2(itemNamed(sheetView, QStringLiteral("cellPaper")) != nullptr,
-                 qPrintable(QStringLiteral("no paper in the grid: rows=%1 sheet=%2x%3 "
-                                           "flick=%4x%5 levels=%6 window=%7")
-                                .arg(flick->property("count").toInt())
-                                .arg(qobject_cast<QQuickItem*>(sheetView)->width())
-                                .arg(qobject_cast<QQuickItem*>(sheetView)->height())
+                 qPrintable(QStringLiteral("%1x%2 f%3x%4 n%5 vis%6 lv%7 d%8")
+                                .arg(sheetItem->width()).arg(sheetItem->height())
                                 .arg(flick->width()).arg(flick->height())
+                                .arg(flick->property("count").toInt())
+                                .arg(sheetItem->isVisible() ? 1 : 0)
                                 .arg(sheetView->property("visibleLevels").toInt())
-                                .arg(sheetView->property("visibleRows").toInt())));
+                                .arg(sheetView->property("density").toInt())));
     auto* thumbItem = sheetView->findChild<QQuickItem*>(QStringLiteral("cellThumb"));
     QVERIFY2(thumbItem, "the cell renders an image of the drawing");
     QCOMPARE(thumbItem->property("source").toUrl().toString(), thumb);
@@ -340,6 +340,10 @@ void ApprovedUiTest::holdKeepsOneIdentityAcrossItsFrames() {
 
     // Extend the exposure by two frames: the same drawing, three frames long.
     QVERIFY2(m_sheet->extendExposure(0, 0, 2), qPrintable(m_sheet->lastError()));
+    // Read all three *after* the edit. A preview URL carries the artwork's revision,
+    // and extending the hold is an edit: a snapshot taken before it is a legally
+    // different URL for the same paper, which is not what this test is about.
+    const QVariantMap head = firstCell();
     const QVariantMap second = cellAt(*m_sheet, 1, 0);
     const QVariantMap third = cellAt(*m_sheet, 2, 0);
     auto describe = [](const QVariantMap& cell) {
@@ -357,14 +361,17 @@ void ApprovedUiTest::holdKeepsOneIdentityAcrossItsFrames() {
              qPrintable(describe(third)));
     // One drawing, one preview: a hold is not three drawings that look alike.
     QVERIFY2(second.value(QStringLiteral("thumb")).toString()
-                 == first.value(QStringLiteral("thumb")).toString(),
-             qPrintable(QStringLiteral("hold frame 2: %1 vs first %2")
-                            .arg(describe(second), describe(first))));
+                 == head.value(QStringLiteral("thumb")).toString(),
+             qPrintable(QStringLiteral("2:%1 1:%2")
+                            .arg(second.value(QStringLiteral("thumb")).toString(),
+                                 head.value(QStringLiteral("thumb")).toString())));
     QVERIFY2(third.value(QStringLiteral("thumb")).toString()
-                 == first.value(QStringLiteral("thumb")).toString(),
-             qPrintable(QStringLiteral("hold frame 3: %1").arg(describe(third))));
+                 == head.value(QStringLiteral("thumb")).toString(),
+             qPrintable(QStringLiteral("3:%1 1:%2")
+                            .arg(third.value(QStringLiteral("thumb")).toString(),
+                                 head.value(QStringLiteral("thumb")).toString())));
     QVERIFY2(second.value(QStringLiteral("drawing")).toUInt()
-                 == first.value(QStringLiteral("drawing")).toUInt(),
+                 == head.value(QStringLiteral("drawing")).toUInt(),
              qPrintable(describe(second)));
     // The run is described as a run, which is what the braid in the grid draws.
     QVERIFY2(second.value(QStringLiteral("runStart")).toInt() == 0, qPrintable(describe(second)));

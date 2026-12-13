@@ -61,6 +61,12 @@ Rectangle {
     //! Instrumentation for sheet_perf_test: how many per-row queries and how many
     //! cell items have been created since the last reset.
     property int cellsFetched: 0
+    //! Queries made while a binding was being evaluated. Counting them inline wrote
+    //! to a property of `root` *inside* the Repeater's `model` binding, which Qt
+    //! reports — correctly — as a binding loop, and a row whose model binding has been
+    //! broken never shows its cells. The rows therefore queue, and the count is
+    //! settled on the next turn of the event loop, outside any binding.
+    property var pendingFetches: []
     property int cellItemsCreated: 0
     //! The frame the playhead is on. Kept as its own property so moving the playhead
     //! repaints two rows instead of rebuilding the window's model.
@@ -138,9 +144,16 @@ Rectangle {
                 ? root.sheet.cells(row, 1, levels.start, levels.count,
                                    root.onionBefore, root.onionAfter)
                 : [];
-        root.cellsFetched++;
         root.rowCellCache[row] = cells;
+        root.pendingFetches.push(row);
+        Qt.callLater(root.settleFetchCount);
         return cells;
+    }
+
+    function settleFetchCount() {
+        if (!root.pendingFetches || root.pendingFetches.length === 0) return;
+        root.cellsFetched += root.pendingFetches.length;
+        root.pendingFetches.length = 0;
     }
 
     //! The model for one row's Repeater. A function call, not an inline binding that
