@@ -67,6 +67,11 @@ Rectangle {
     //! broken never shows its cells. The rows therefore queue, and the count is
     //! settled on the next turn of the event loop, outside any binding.
     property var pendingFetches: []
+    //! Emitted when every row must ask for its cells again. The rows fill their
+    //! Repeater *imperatively* from this signal: a binding whose evaluation writes
+    //! anything on the view (a cache, a counter) is reported as a binding loop, and a
+    //! row whose model binding has been broken silently shows no cells at all.
+    signal rowNeedsRefill()
     property int cellItemsCreated: 0
     //! The frame the playhead is on. Kept as its own property so moving the playhead
     //! repaints two rows instead of rebuilding the window's model.
@@ -210,6 +215,7 @@ Rectangle {
         const selection = root.sheet.selection();
         if (selection)
             root.selectionInfo = selection;
+        root.rowNeedsRefill();
     }
 
     function rowInfo(row) { return rowState(row); }
@@ -255,6 +261,7 @@ Rectangle {
             if (levelChanged) {
                 root.rowCellCache = ({});
                 root.levelRevision++;
+                root.rowNeedsRefill();
             }
             root.pruneRowCaches();
         }
@@ -778,10 +785,20 @@ Rectangle {
             // at their absolute x, so horizontal scrolling needs no re-layout.
             Repeater {
                 // The row asks for its own cells (cached), so a scroll step creates
-                // items only for the rows that entered the window.
-                // `revisionCount` is read here so an edit re-reads the row; the
-                // returned array is the cached one, so a repaint costs no query.
-                model: root.cellModelFor(index)
+                // items only for the rows that entered the window. The model is set
+                // by `refill()` rather than by a binding: filling the cache inside a
+                // binding is a binding loop, and Qt then stops evaluating it.
+                id: cellRepeater
+                model: []
+                function refill() {
+                    const cells = root.cellsForRow(index);
+                    cellRepeater.model = cells ? cells : [];
+                }
+                Component.onCompleted: refill()
+                Connections {
+                    target: root
+                    function onRowNeedsRefill() { cellRepeater.refill(); }
+                }
                 delegate: Item {
                     id: cellItem
                     Component.onCompleted: root.cellItemsCreated++

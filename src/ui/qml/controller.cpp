@@ -605,6 +605,10 @@ QVariantMap SheetController::holdAt(int row, int level) const {
     map.insert(QStringLiteral("runLength"), last - first + 1);
     map.insert(QStringLiteral("lastRow"), last);
     map.insert(QStringLiteral("number"), drawing ? drawing->number.value : 0);
+    // The drawing the hold stands for — without this the view's `identityDrawing`
+    // (which every frame exposing the same artwork is highlighted by) was always 0,
+    // so selecting a drawing highlighted nothing.
+    map.insert(QStringLiteral("drawing"), cell.drawingId());
     return map;
 }
 
