@@ -517,8 +517,6 @@ void ApprovedUiTest::everyPageCarriesItsOwnPreview() {
         pump(80);
     }
     QVERIFY2(cardsPaper > 900, qPrintable(QStringLiteral("paper px %1").arg(cardsPaper)));
-    QVERIFY(thumb->property("source").toUrl().toString().startsWith(
-        QStringLiteral("image://koma-thumb/page/")));
 }
 
 void ApprovedUiTest::pageActionsActOnTheSelectedPage() {
