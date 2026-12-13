@@ -44,7 +44,7 @@ def sheet(c, title, sub):
     c.line(SX, SY + 100, SX + SW, SY + 100, HAIR, 1)
 
     c.text(IX, SY + 118, "Type", 11.5, "regular", INK4)
-    c.text(IX, SY + 282, "Settings", 11.5, "regular", INK4)
+    c.text(IX, SY + 262, "Settings", 11.5, "regular", INK4)
 
     c.line(SX, SY + SH - 80, SX + SW, SY + SH - 80, HAIR, 1)
     c.text(IX, SY + SH - 54, "Nothing is created until Create is pressed.",
@@ -53,14 +53,14 @@ def sheet(c, title, sub):
 
 def type_card(c, x, y, icon, name, desc, sel):
     fill = "#343434" if sel else SHELL2
-    c.rect(x, y, CARD_W, 116, fill=fill,
+    c.rect(x, y, CARD_W, 96, fill=fill,
            outline=CLAY if sel else HAIR, width=1.5 if sel else 1)
-    glyph(c, icon, x + 22, y + 24, 22, INK2 if sel else INK3, 1.5, bg=fill)
-    c.text(x + 58, y + 27, name, 15, "semibold", INK1 if sel else INK2)
+    glyph(c, icon, x + 22, y + 20, 21, INK2 if sel else INK3, 1.5, bg=fill)
+    c.text(x + 56, y + 22, name, 14.5, "semibold", INK1 if sel else INK2)
     for i, line in enumerate(desc):
-        c.text(x + 22, y + 64 + i * 18, line, 11.5, "regular", INK3)
+        c.text(x + 22, y + 55 + i * 17, line, 11, "regular", INK3)
     if sel:
-        glyph(c, "check", x + CARD_W - 30, y + 26, 16, CLAY, 1.6, bg=fill)
+        glyph(c, "check", x + CARD_W - 30, y + 22, 15, CLAY, 1.6, bg=fill)
 
 
 def type_row(c, sel):
@@ -80,20 +80,20 @@ def type_row(c, sel):
 
 def field(c, x, y, w, label, value, unit="", chev=False):
     c.text(x, y, label, 11.5, "regular", INK3)
-    c.rect(x, y + 20, w, 36, fill=WELL, outline=HAIR, width=1, radius=3)
-    c.text(x + 12, y + 31, value, 13.5, "medium", INK1)
+    c.rect(x, y + 19, w, 34, fill=WELL, outline=HAIR, width=1, radius=3)
+    c.text(x + 12, y + 29, value, 13.5, "medium", INK1)
     if unit:
-        c.text(x + w - (30 if chev else 12), y + 32, unit, 11, "regular", INK4, "ra")
+        c.text(x + w - (30 if chev else 12), y + 30, unit, 11, "regular", INK4, "ra")
     if chev:
-        glyph(c, "caret", x + w - 20, y + 30, 12, INK4, 1.3, bg=WELL)
+        glyph(c, "caret", x + w - 20, y + 28, 12, INK4, 1.3, bg=WELL)
 
 
 def stepper(c, x, y, w, label, value):
     c.text(x, y, label, 11.5, "regular", INK3)
-    c.rect(x, y + 20, w, 36, fill=WELL, outline=HAIR, width=1, radius=3)
-    glyph(c, "minus", x + 12, y + 31, 14, INK3, 1.3, bg=WELL)
-    c.text(x + w / 2, y + 30, str(value), 13.5, "medium", INK1, "ma")
-    glyph(c, "plus", x + w - 26, y + 31, 14, INK3, 1.3, bg=WELL)
+    c.rect(x, y + 19, w, 34, fill=WELL, outline=HAIR, width=1, radius=3)
+    glyph(c, "minus", x + 12, y + 29, 14, INK3, 1.3, bg=WELL)
+    c.text(x + w / 2, y + 28, str(value), 13.5, "medium", INK1, "ma")
+    glyph(c, "plus", x + w - 26, y + 29, 14, INK3, 1.3, bg=WELL)
 
 
 def chips(c, x, y, w, label, options, sel):
@@ -235,36 +235,46 @@ def _name_field(c, value):
 
 
 def screen_illustration():
+    """Every setting an illustration actually has — dpi, unit, colour, margins."""
     c = C()
     menubar(c, doc=False, zoom="")
     sheet(c, "New project",
           "A project is a document. The type decides what the shell opens with.")
     type_row(c, 0)
-    _name_field(c, "rooftop-chase")
-    chips(c, IX, SY + R2, COL_W, "Canvas",
-          ["Screen", "Print", "Square", "Landscape"], 1)
-    field(c, IX, SY + R3, 308, "Width", "3 200", "px")
-    field(c, IX + 332, SY + R3, 308, "Height", "2 400", "px")
-    field(c, IX, SY + R4, 308, "Resolution", "300", "dpi")
-    field(c, IX + 332, SY + R4, 308, "Layers", "3", "template")
-    setting_row(c, IX, SY + R5, COL_W, "Background", "Paper white",
-                swatch=PAPER, chevron=True)
-    setting_row(c, IX, SY + R6, COL_W, "Layer template",
-                "Line art · Colour · Sketch", chevron=True)
-    c.text(IX, SY + RS, "271 × 203 mm at 300 dpi · 4 : 3 · 37.9 MB", 11.5,
-           "regular", INK4)
 
-    preview_page(c, COL2_X, SY + R1, 440, 330, _illus_inner,
-                 "one page · the sheet fills the screen, not a frame inside it",
+    n, j = 276, 55
+    field(c, IX, SY + n, COL_W, "Project name", "rooftop-chase")
+    field(c, IX, SY + n + j, COL_W - 96, "Save in", "KomaSan / rooftop-chase")
+    _button(c, IX + COL_W - 88, SY + n + j + 19, 88, "Change…")
+
+    chips(c, IX, SY + n + 2 * j, COL_W, "Canvas",
+          ["Screen", "Print", "Square", "Landscape"], 1)
+    field(c, IX, SY + n + 3 * j, 308, "Width", "3 200", "px")
+    field(c, IX + 332, SY + n + 3 * j, 308, "Height", "2 400", "px")
+    field(c, IX, SY + n + 4 * j, 308, "Resolution", "300", "dpi")
+    field(c, IX + 332, SY + n + 4 * j, 308, "Unit", "Pixels", chev=True)
+    field(c, IX, SY + n + 5 * j, 308, "Colour", "RGB · 8 bit", chev=True)
+    field(c, IX + 332, SY + n + 5 * j, 308, "Background", "Paper white", chev=True)
+    field(c, IX, SY + n + 6 * j, 308, "Layers", "3", "at start")
+    field(c, IX + 332, SY + n + 6 * j, 308, "Layer template", "Line art", chev=True)
+    setting_row(c, IX, SY + n + 7 * j + 2, 308, "Margin", "None", chevron=True)
+    setting_row(c, IX + 332, SY + n + 7 * j + 2, 308, "Safety margin", "None",
+                chevron=True)
+
+    preview_page(c, COL2_X, SY + 280, 420, 315, _illus_inner,
+                 "271 × 203 mm at 300 dpi · 4 : 3 · 37.9 MB",
                  cx=COL2_X + COL2_W / 2)
+    c.text(COL2_X + COL2_W / 2 - 210, SY + 632,
+           "sRGB · 8 bit · no guides · no crop marks", 11, "regular", INK4)
+
     secondary(c, "Cancel")
     primary(c, "Create illustration")
     return c, "05-new-project-illustration"
 
 
-def _button(c, x, y, w, label, h=36):
+def _button(c, x, y, w, label, h=34):
     c.rect(x, y, w, h, outline=HAIR2, width=1, radius=3)
-    c.text(x + w / 2, y + 11, label, 12, "medium", INK2, "ma")
+    c.text(x + w / 2, y + 10, label, 12, "medium", INK2, "ma")
 
 
 def screen_multi_page():
@@ -275,10 +285,10 @@ def screen_multi_page():
           "A project is a document. The type decides what the shell opens with.")
     type_row(c, 1)
 
-    n, j = 296, 58                       # first row, row pitch
+    n, j = 276, 55                       # first row, row pitch
     field(c, IX, SY + n, COL_W, "Project name", "rooftop-chase")
     field(c, IX, SY + n + j, COL_W - 96, "Save in", "KomaSan / rooftop-chase")
-    _button(c, IX + COL_W - 88, SY + n + j + 20, 88, "Change…")
+    _button(c, IX + COL_W - 88, SY + n + j + 19, 88, "Change…")
 
     chips(c, IX, SY + n + 2 * j, COL_W, "Page",
           ["Board 16:10", "A4", "A5", "Custom"], 0)
@@ -289,8 +299,11 @@ def screen_multi_page():
     stepper(c, IX, SY + n + 5 * j, 308, "Pages", 24)
     field(c, IX + 332, SY + n + 5 * j, 308, "Template", "frame.png", "PNG · JPG · TIFF")
 
-    c.text(IX, SY + n + 5 * j + 64, "the template is copied into every page — "
-           "including the pages you add later", 11.5, "regular", INK4)
+    field(c, IX, SY + n + 6 * j, 308, "Layers per page", "3")
+    field(c, IX + 332, SY + n + 6 * j, 308, "Numbering", "1 → 24", chev=True)
+    setting_row(c, IX, SY + n + 7 * j + 2, 308, "Page content",
+                "Frame + two note lines", chevron=True)
+    setting_row(c, IX + 332, SY + n + 7 * j + 2, 308, "Bleed", "None", chevron=True)
 
     preview_page(c, COL2_X, SY + 280, COL2_W, 192, _pages_inner,
                  "one layout, twenty-four pages, the template on all of them",
@@ -308,25 +321,40 @@ def screen_multi_page():
 
 
 def screen_animation():
+    """Animation asks for a dpi too: the film is drawn at a size, not at a guess."""
     c = C()
     menubar(c, doc=False, zoom="")
     sheet(c, "New project",
           "A project is a document. The type decides what the shell opens with.")
     type_row(c, 2)
-    _name_field(c, "rooftop-chase")
-    chips(c, IX, SY + R2, COL_W, "Canvas", ["Screen", "4 : 3", "Square"], 0)
-    field(c, IX, SY + R3, 308, "Width", "1 920", "px")
-    field(c, IX + 332, SY + R3, 308, "Height", "1 200", "px")
-    stepper(c, IX, SY + R4, 308, "Frame rate", "12 fps")
-    stepper(c, IX + 332, SY + R4, 308, "Frames", "24")
-    setting_row(c, IX, SY + R5, COL_W, "Exposure", "On twos", chevron=True)
-    setting_row(c, IX, SY + R6, COL_W, "Levels", "A–D · four", chevron=True)
-    c.text(IX, SY + RS, "twenty-four frames at twelve a second · two seconds "
-           "· four levels before the first stroke", 11.5, "regular", INK4)
 
-    preview_page(c, COL2_X, SY + R1, COL2_W, 306, _anim_inner,
-                 "the sheet the project will open with · blank, until it is drawn",
+    n, j = 276, 55
+    field(c, IX, SY + n, COL_W, "Project name", "rooftop-chase")
+    field(c, IX, SY + n + j, COL_W - 96, "Save in", "KomaSan / rooftop-chase")
+    _button(c, IX + COL_W - 88, SY + n + j + 19, 88, "Change…")
+
+    chips(c, IX, SY + n + 2 * j, COL_W, "Canvas",
+          ["Screen", "4 : 3", "Square"], 0)
+    field(c, IX, SY + n + 3 * j, 308, "Width", "1 920", "px")
+    field(c, IX + 332, SY + n + 3 * j, 308, "Height", "1 200", "px")
+    field(c, IX, SY + n + 4 * j, 308, "Resolution", "150", "dpi")
+    field(c, IX + 332, SY + n + 4 * j, 308, "Colour", "RGB · 8 bit", chev=True)
+    stepper(c, IX, SY + n + 5 * j, 308, "Frame rate", "12 fps")
+    stepper(c, IX + 332, SY + n + 5 * j, 308, "Frames", "24")
+    field(c, IX, SY + n + 6 * j, 308, "Exposure", "On twos", chev=True)
+    field(c, IX + 332, SY + n + 6 * j, 308, "Levels", "A–D · four", chev=True)
+    setting_row(c, IX, SY + n + 7 * j + 2, 308, "Background", "Paper white",
+                chevron=True)
+    setting_row(c, IX + 332, SY + n + 7 * j + 2, 308, "Playback", "Loop",
+                chevron=True)
+
+    preview_page(c, COL2_X, SY + 280, COL2_W, 300, _anim_inner,
+                 "1 920 × 1 200 at 150 dpi · 24 frames · 2.0 s",
                  cx=COL2_X + COL2_W / 2)
+    c.text(COL2_X + COL2_W / 2 - COL2_W / 2, SY + 616,
+           "frame column and one level, blank · sRGB · export PNG sequence or MP4",
+           11, "regular", INK4)
+
     secondary(c, "Cancel")
     primary(c, "Create animation")
     return c, "07-new-project-animation"

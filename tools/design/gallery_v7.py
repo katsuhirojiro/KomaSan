@@ -33,20 +33,21 @@ SCREENS = [
      "The menu bar is the only place a project starts: File, and New project at the "
      "top of it. No workspace tabs, no plus button in a corner, no second way in."),
     ("05-new-project-illustration-1920x1200.png", "05  New project — Illustration",
-     "The type first, then only the settings that type has",
-     "Three types across the top; the chosen one is edged in clay and says what it is "
-     "for. Illustration asks for a canvas, a resolution and a layer template — and for "
-     "nothing an illustration has no use for."),
+     "Every setting an illustration has, and none it has not",
+     "Name, folder, canvas preset, width and height, resolution in dpi, the unit it is "
+     "measured in, colour depth, background, how many layers and what they are called, "
+     "and the margins — basic frame and safety — with the physical size the dpi works "
+     "out to."),
     ("06-new-project-multi-page-1920x1200.png", "06  New project — Multi-page",
      "A stack of pages on one layout, with the options a stack needs",
-     "Name, the folder it saves into, page size and colour, how many pages, one "
-     "imported template copied into every page, binding, facing pages and a separate "
-     "cover."),
+     "Name, folder, page preset, size in px, dpi, colour, page count, the imported "
+     "template, layers per page, numbering, page content, bleed, binding, facing pages "
+     "and a separate cover."),
     ("07-new-project-animation-1920x1200.png", "07  New project — Animation",
-     "Frame rate, frames, exposure — and the sheet it will open with",
-     "Twenty-four frames at twelve a second is two seconds of film, and the preview "
-     "shows the sheet the project opens with: the frame column and one level, blank "
-     "until it is drawn."),
+     "A dpi too: film is drawn at a size, not at a guess",
+     "Width and height, resolution, colour depth, frame rate, frames, the exposure "
+     "everything starts on, the levels, the background and whether it loops — and the "
+     "sheet it will open with, blank until it is drawn."),
 
     ("08-new-project-template-1920x1200.png", "08  New project — the template",
      "Any image, laid under the paper of every page",

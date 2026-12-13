@@ -189,7 +189,7 @@ def screen_template():
     pj.type_row(c, 1)
     pj.field(c, IX, SY + 296, COL_W, "Project name", "rooftop-chase")
     pj.field(c, IX, SY + 354, COL_W - 96, "Save in", "KomaSan / rooftop-chase")
-    pj._button(c, IX + COL_W - 88, SY + 354 + 20, 88, "Change…")
+    pj._button(c, IX + COL_W - 88, SY + 354 + 19, 88, "Change…")
     pj.chips(c, IX, SY + 412, COL_W, "Page",
              ["Board 16:10", "A4", "A5", "Custom"], 0)
     pj.stepper(c, IX, SY + 586, 308, "Pages", 24)
@@ -275,7 +275,7 @@ def screen_storage():
     pj.type_row(c, 1)
     pj.field(c, IX, SY + 296, COL_W, "Project name", "rooftop-chase")
     pj.field(c, IX, SY + 354, COL_W - 96, "Save in", "KomaSan / rooftop-chase")
-    pj._button(c, IX + COL_W - 88, SY + 354 + 20, 88, "Change…")
+    pj._button(c, IX + COL_W - 88, SY + 354 + 19, 88, "Change…")
     pj.chips(c, IX, SY + 412, COL_W, "Page",
              ["Board 16:10", "A4", "A5", "Custom"], 0)
     pj.stepper(c, IX, SY + 470, 308, "Pages", 24)
