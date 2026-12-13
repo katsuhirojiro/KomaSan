@@ -78,12 +78,14 @@ def type_row(c, sel):
 
 # --- controls ----------------------------------------------------------------
 
-def field(c, x, y, w, label, value, unit=""):
+def field(c, x, y, w, label, value, unit="", chev=False):
     c.text(x, y, label, 11.5, "regular", INK3)
     c.rect(x, y + 20, w, 36, fill=WELL, outline=HAIR, width=1, radius=3)
     c.text(x + 12, y + 31, value, 13.5, "medium", INK1)
     if unit:
-        c.text(x + w - 12, y + 32, unit, 11, "regular", INK4, "ra")
+        c.text(x + w - (30 if chev else 12), y + 32, unit, 11, "regular", INK4, "ra")
+    if chev:
+        glyph(c, "caret", x + w - 20, y + 30, 12, INK4, 1.3, bg=WELL)
 
 
 def stepper(c, x, y, w, label, value):
@@ -260,29 +262,46 @@ def screen_illustration():
     return c, "05-new-project-illustration"
 
 
+def _button(c, x, y, w, label, h=36):
+    c.rect(x, y, w, h, outline=HAIR2, width=1, radius=3)
+    c.text(x + w / 2, y + 11, label, 12, "medium", INK2, "ma")
+
+
 def screen_multi_page():
+    """The type that needed the most options, set out so none of them is buried."""
     c = C()
     menubar(c, doc=False, zoom="")
     sheet(c, "New project",
           "A project is a document. The type decides what the shell opens with.")
     type_row(c, 1)
-    _name_field(c, "rooftop-chase")
-    chips(c, IX, SY + R2, COL_W, "Page",
-          ["Board 16:10", "A4", "A5", "Custom"], 0)
-    field(c, IX, SY + R3, 308, "Width", "1 920", "px")
-    field(c, IX + 332, SY + R3, 308, "Height", "1 200", "px")
-    stepper(c, IX, SY + R4, 308, "Pages", 24)
-    field(c, IX + 332, SY + R4, 308, "Template", "frame.png", "import")
-    setting_row(c, IX, SY + R5, COL_W, "Page content",
-                "Frame + two note lines", chevron=True)
-    setting_row(c, IX, SY + R6, COL_W, "Export",
-                "PDF · one page per sheet", chevron=True)
-    c.text(IX, SY + RS, "twenty-four pages on one layout · one template, locked "
-           "on every page", 11.5, "regular", INK4)
 
-    preview_page(c, COL2_X, SY + R1, COL2_W, 192, _pages_inner,
-                 "one layout, twenty-four pages · a template on all of them",
+    n, j = 296, 58                       # first row, row pitch
+    field(c, IX, SY + n, COL_W, "Project name", "rooftop-chase")
+    field(c, IX, SY + n + j, COL_W - 96, "Save in", "KomaSan / rooftop-chase")
+    _button(c, IX + COL_W - 88, SY + n + j + 20, 88, "Change…")
+
+    chips(c, IX, SY + n + 2 * j, COL_W, "Page",
+          ["Board 16:10", "A4", "A5", "Custom"], 0)
+    field(c, IX, SY + n + 3 * j, 308, "Width", "1 920", "px")
+    field(c, IX + 332, SY + n + 3 * j, 308, "Height", "1 200", "px")
+    field(c, IX, SY + n + 4 * j, 308, "Resolution", "300", "dpi")
+    field(c, IX + 332, SY + n + 4 * j, 308, "Colour", "Monochrome", chev=True)
+    stepper(c, IX, SY + n + 5 * j, 308, "Pages", 24)
+    field(c, IX + 332, SY + n + 5 * j, 308, "Template", "frame.png", "PNG · JPG · TIFF")
+
+    c.text(IX, SY + n + 5 * j + 64, "the template is copied into every page — "
+           "including the pages you add later", 11.5, "regular", INK4)
+
+    preview_page(c, COL2_X, SY + 280, COL2_W, 192, _pages_inner,
+                 "one layout, twenty-four pages, the template on all of them",
                  cx=COL2_X + COL2_W / 2, fill=None)
+    setting_row(c, COL2_X, SY + 588, COL2_W, "Binding",
+                "Left · page 1 on the right", chevron=True)
+    setting_row(c, COL2_X, SY + 626, COL2_W, "Facing pages",
+                "Combined into spreads", chevron=True)
+    setting_row(c, COL2_X, SY + 664, COL2_W, "Cover",
+                "Separate · colour, 350 dpi", chevron=True)
+
     secondary(c, "Cancel")
     primary(c, "Create 24 pages")
     return c, "06-new-project-multi-page"

@@ -38,15 +38,36 @@ SCREENS = [
      "for. Illustration asks for a canvas, a resolution and a layer template — and for "
      "nothing an illustration has no use for."),
     ("06-new-project-multi-page-1920x1200.png", "06  New project — Multi-page",
-     "A stack of pages on one layout, not a board with a special name",
-     "Pages, page size, one imported template locked on every page, and what the "
-     "pages hold. It is the same project a board, a comic and a picture book all are: "
-     "many pages, one layout, drawn page by page."),
+     "A stack of pages on one layout, with the options a stack needs",
+     "Name, the folder it saves into, page size and colour, how many pages, one "
+     "imported template copied into every page, binding, facing pages and a separate "
+     "cover."),
     ("07-new-project-animation-1920x1200.png", "07  New project — Animation",
      "Frame rate, frames, exposure — and the sheet it will open with",
      "Twenty-four frames at twelve a second is two seconds of film, and the preview "
      "shows the sheet the project opens with: the frame column and one level, blank "
      "until it is drawn."),
+
+    ("08-new-project-template-1920x1200.png", "08  New project — the template",
+     "Any image, laid under the paper of every page",
+     "PNG, JPG, TIFF, PSD or WEBP, on its own locked layer: fitted, faded if you like, "
+     "hideable, drawn over. Replace it once and all twenty-four pages follow — "
+     "including the pages you add afterwards."),
+    ("09-pages-manager-1920x1200.png", "09  Pages — the page manager",
+     "Every page at once; tap one to go to it",
+     "Twenty-four pages as twenty-four files, the open one edged in clay. Open, add, "
+     "duplicate, delete, move, pair into a spread, align the file names — every one of "
+     "them acts on disk the moment it is pressed."),
+    ("10-pages-delete-1920x1200.png", "10  Pages — a page deleted, live",
+     "The file is gone and the grid has already closed the gap",
+     "No confirmation dialog, no pending state, no Save afterwards: page-07.png is "
+     "erased, 8–24 are renumbered 7–23, and Undo puts the file back. The only progress "
+     "the app shows is which file it is writing."),
+    ("11-storage-1920x1200.png", "11  Where it saves",
+     "One folder you choose — a tablet's own storage, an SD card, a synced drive",
+     "The project is a folder: an index and one file per page. Written on every change, "
+     "erased on every delete, so the same folder opens on a PC as the same 24 pages. "
+     "Nothing is buffered, so there is nothing to reconcile."),
 ]
 
 
@@ -69,7 +90,7 @@ def main():
     html = f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Koma-San — colour and the new project, seven screens</title>
+<title>Koma-San — colour, the new project, and its pages</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {{
@@ -104,7 +125,7 @@ def main():
   footer b {{ color: var(--ink3); font-weight: 500; }}
 </style>
 <header>
-  <h1>Koma-San <em>— colour and the new project: seven screens, 1920 × 1200, the Redmi Pad SE in landscape</em></h1>
+  <h1>Koma-San <em>— colour, the new project, and a folder of pages: eleven screens, 1920 × 1200</em></h1>
   <nav>{'  '.join(index)}</nav>
 </header>
 <main>{''.join(rows)}</main>
@@ -116,7 +137,10 @@ def main():
   <b>New project:</b> the type is the first decision and the only one that changes the
   rest of the sheet. The middle type is a <b>multi-page project</b> — a stack of pages on
   one layout — because that is what a board, a comic and a picture book all are.<br>
-  <b>Not approved:</b> both are proposals added to the design, not changes to the app.
+  <b>Pages:</b> a multi-page project is a folder — an index and one file per page —
+  written on every change. Add a page, delete a page, replace the template: the files
+  change as you press, and the same folder is the same work on a tablet or a PC.<br>
+  <b>Not approved:</b> all of it is a proposal added to the design, not a change to the app.
   No QML has been written for either.
 </footer>
 </html>
