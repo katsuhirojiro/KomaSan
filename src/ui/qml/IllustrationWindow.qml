@@ -162,6 +162,33 @@ Rectangle {
     //! The template sheet on the Pages screen: closed until an image is imported.
     property bool templateSheetOpen: false
     property bool onionEnabled: true
+    //! The frame Flip returns to, and the timer that alternates while it is held.
+    property int flipReturnFrame: -1
+    function startFlip() {
+        if (!controller || !controller.pageHasAnimation()) return;
+        flipReturnFrame = controller.frame;
+        flipTimer.restart();
+        if (flipReturnFrame > 0) controller.frame = flipReturnFrame - 1;
+    }
+    function stopFlip() {
+        flipTimer.stop();
+        if (flipReturnFrame >= 0 && controller) controller.frame = flipReturnFrame;
+        flipReturnFrame = -1;
+    }
+
+    //! The flip rhythm: about four alternations a second — faster than a hand can
+    //! flip paper, slower than the eye blurs two drawings into one.
+    Timer {
+        id: flipTimer
+        interval: 130
+        repeat: true
+        onTriggered: {
+            if (!root.controller) { stop(); return; }
+            const base = Math.max(0, root.flipReturnFrame);
+            root.controller.frame = (root.controller.frame === base)
+                    ? Math.max(0, base - 1) : base;
+        }
+    }
     //! Layers are reachable from every workspace, as a sheet over the canvas
     //! rather than a permanent column: Multi page and Animate are small screens.
     property bool layersOpen: false
@@ -1413,6 +1440,17 @@ Rectangle {
                     objectName: "drawingNextButton"
                     text: qsTr("drawing \u25B6")
                     onClicked: if (root.sheet) root.sheet.selectNextDrawing()
+                }
+                // Traditional frame checking. Hold Flip and the canvas alternates
+                // between the drawing you are on and the one before it, four times a
+                // second — the way a hand flips paper. Release, and you are back on
+                // the drawing you were on. It moves the frame, because that is what
+                // checking a drawing against the previous one *is*.
+                Button {
+                    objectName: "flipButton"
+                    text: qsTr("Flip")
+                    enabled: root.controller !== null && root.controller.pageHasAnimation()
+                    onDownChanged: down ? root.startFlip() : root.stopFlip()
                 }
                 Button {
                     objectName: "onionButton"
