@@ -376,15 +376,18 @@ QVariantList SheetController::cells(int firstRow, int rowCount_, int firstLevel,
             const anim::Drawing* entry = level ? level->findDrawing(cell.drawing) : nullptr;
             const std::uint32_t artwork = page->artworkPageFor(cell.drawing);
             const bool held = cell.runStart != cell.row;
+            // A hold is the *same drawing* on later frames: it carries the same
+            // preview and the same identity, and only its state differs. Gating the
+            // preview on "not held" (as this did) gave every frame of a hold an empty
+            // cell, which is the one thing the paper preview exists to prevent.
             if (entry == nullptr) {
                 map.insert(QStringLiteral("state"), QStringLiteral("missing"));
-            } else if (held) {
-                map.insert(QStringLiteral("state"), QStringLiteral("held"));
             } else if (artwork == 0) {
                 map.insert(QStringLiteral("state"), QStringLiteral("undrawn"));
             } else if (const koma::doc::Page* artworkPage = m_document->pageById(artwork)) {
                 const std::uint64_t revision = m_revision ? m_revision(artwork) : 0;
-                map.insert(QStringLiteral("state"), QStringLiteral("drawn"));
+                map.insert(QStringLiteral("state"),
+                           held ? QStringLiteral("held") : QStringLiteral("drawn"));
                 map.insert(QStringLiteral("artworkPage"), artwork);
                 const koma::canvas::ThumbnailImage* preview =
                     m_thumbnails.get(*m_document, *artworkPage, revision, kMaxThumbWidth,

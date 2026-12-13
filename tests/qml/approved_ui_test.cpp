@@ -128,7 +128,16 @@ private:
     //! Enter Animate, make sure the page has a sheet, and draw one stroke — the
     //! path an artist takes. The drawing, its page and its exposure come from the
     //! application, not from the test.
-    //! Put the window in Animate, on the page's own sheet, with the canvas bare:
+    //! Force layout and a frame. A QML view that has never rendered has never polished
+//! its delegates: a `ListView` inside a panel that was hidden at load time has no
+//! rows to find until one frame has been drawn. Offscreen, that frame has to be
+//! asked for.
+void render(koma::tests::SheetRig& rig) {
+    rig.view.grabWindow();
+    pump(60);
+}
+
+//! Put the window in Animate, on the page's own sheet, with the canvas bare:
     //! the X-sheet is a session *over* the drawing surface, so a stroke drawn with
     //! it open would land on the sheet and this suite would be testing the wrong
     //! surface.
@@ -303,10 +312,16 @@ void ApprovedUiTest::exposedCellShowsThatDrawing() {
              "a drawn cell shows its drawing number");
 
     // And the grid shows it: a paper card and an image in the row that exposes it.
-    m_rig->showSheet();
-    pump(160);
+    QVERIFY(m_rig->showSheet());
     QObject* sheetView = m_rig->root()->findChild<QObject*>(QStringLiteral("sheetView"));
     QVERIFY2(sheetView, "the X-sheet is loaded");
+    auto* flick = itemNamed(sheetView, QStringLiteral("flick"));
+    for (int i = 0; i < 24 && (!flick || flick->property("count").toInt() == 0); ++i)
+        render(*m_rig);
+    QVERIFY2(flick, "the sheet has a scrolling grid");
+    QVERIFY2(flick->property("count").toInt() > 0,
+             qPrintable(QStringLiteral("the sheet has no rows to draw (%1)")
+                            .arg(flick->property("count").toInt())));
     QTRY_VERIFY(itemNamed(sheetView, QStringLiteral("cellPaper")) != nullptr);
     auto* thumbItem = sheetView->findChild<QQuickItem*>(QStringLiteral("cellThumb"));
     QVERIFY2(thumbItem, "the cell renders an image of the drawing");
@@ -433,7 +448,7 @@ void ApprovedUiTest::everyPageCarriesItsOwnPreview() {
     QObject* root = m_rig->root();
     root->setProperty("workspace", 1);
     root->setProperty("pageManagerOpen", true);
-    pump(200);
+    for (int i = 0; i < 12; ++i) render(*m_rig);
     auto* grid = itemNamed(root, QStringLiteral("pageList"));
     QVERIFY2(grid, "the Pages screen has a grid");
     QTRY_COMPARE(grid->property("count").toInt(), 3);
@@ -449,7 +464,7 @@ void ApprovedUiTest::pageActionsActOnTheSelectedPage() {
     QObject* root = m_rig->root();
     root->setProperty("workspace", 1);
     root->setProperty("pageManagerOpen", true);
-    pump(200);
+    for (int i = 0; i < 12; ++i) render(*m_rig);
 
     QObject* pageManager = root->findChild<QObject*>(QStringLiteral("pageManager"));
     QVERIFY(pageManager);
