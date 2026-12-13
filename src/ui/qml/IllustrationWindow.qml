@@ -731,15 +731,23 @@ Rectangle {
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
                     z: 10
 
+                    // Opening the sheet is a session: the grid is laid out again the
+                    // moment it comes back on screen, so it cannot open onto rows that
+                    // were laid out before it was closed — or, on the first open, onto
+                    // nothing at all, because a hidden view never laid itself out.
+                    Connections {
+                        target: root
+                        function onSheetOpenChanged() {
+                            if (root.sheetOpen && sheetLoader.item)
+                                Qt.callLater(sheetLoader.item.relayout)
+                        }
+                    }
+
                     Loader {
                         id: sheetLoader
                         objectName: "sheetLoader"
                         anchors { fill: parent; topMargin: 44 }
                         source: root.sheet ? "qrc:/XSheetView.qml" : ""
-                        // Opening the sheet is a session: the grid is laid out again
-                        // the moment it is back on screen, so it can never open onto
-                        // rows that were laid out before it was closed.
-                        onVisibleChanged: if (visible && item) Qt.callLater(item.relayout)
                         onLoaded: {
                             if (!item) return;
                             item.sheet = root.sheet;
@@ -802,7 +810,7 @@ Rectangle {
                     onVisibleChanged: {
                         if (!visible) return
                         // The grid is laid out again each time the screen opens.
-                        pageList.forceLayout()
+                        Qt.callLater(pageList.forceLayout)
                         if (root.controller)
                             selectedPage = root.controller.pageIndex
                     }
