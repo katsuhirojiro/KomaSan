@@ -85,3 +85,10 @@ Built by `tools/design/v6kit.py` and `tools/design/v6.py`; the gallery is
 - Toon Boom Harmony, interface overview (Timeline, Xsheet, Drawing Substitutions) — `docs.toonboom.com/help/harmony-21/premium/getting-started/interface.html`
 - Toon Boom Harmony, onion skin across layers — `docs.toonboom.com/help/harmony-22/essentials/paperless-animation/display-onion-skin-other-layer.html`
 - OpenToonz, working in the X-sheet — `opentoonz.readthedocs.io/en/latest/working_in_xsheet.html`
+
+## Review copy
+
+https://docs.google.com/document/d/1HXNDVw3hx4FzhoNDe54iob8kS5vyByuHoMSc_RTrEYM/edit
+
+Seven pages, one per screen, at full size. The fifth and fourth studies' documents are
+untouched.
