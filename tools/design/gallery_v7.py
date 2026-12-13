@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build docs/design/mockups/v7/index.html: the colour panel, three screens.
+"""Build docs/design/mockups/v7/index.html: the seventh study — colour and the new project.
 
 Images are embedded as base64 data URIs so the page opens from disk with no server.
 
@@ -13,23 +13,40 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "docs" / "design" / "mockups" / "v7"
 
 SCREENS = [
-    ("01-colour-panel-1920x1200.png", "01  Colour — the wheel, opened from the ink swatch",
-     "Clip Studio's ring and square, at the right edge, one hand away",
-     "The ring is hue and nothing else; the square inside it is saturation across and "
-     "value down, at the hue the ring is showing. Two knots: one on the ring at the hue, "
-     "one in the square at the saturation and value. Under them the colour said three "
-     "ways — hex, HSV, RGB — then the last colours, then the two things you do with one: "
-     "add it to the palette, or take it off the canvas."),
+    ("01-colour-panel-1920x1200.png", "01  Colour",
+     "CSP's ring, with the square inside it",
+     "The ring is hue and nothing else; the square is saturation across and value "
+     "down, filled at the hue the ring is showing. Two knots — one in the band, one "
+     "in the square. Under them the colour said three ways, then the last eight "
+     "colours, then the two verbs worth having."),
     ("02-colour-hue-1920x1200.png", "02  Colour — the ring under a finger",
-     "Hue is the only thing that moves, and both knots say where it landed",
-     "The knot on the ring grows while it is held and the square re-fills at the new hue, "
-     "so the square is always the honest interior of the ring. The number changes as the "
-     "finger moves; the drawing does not."),
+     "One thing moves, and both knots say where it landed",
+     "The knot grows while it is held and the square re-fills at the new hue, so the "
+     "square is always the honest interior of the ring."),
     ("03-colour-in-scene-1920x1200.png", "03  Colour — the same panel in a scene",
      "One panel, at the same distance, whatever the project is",
-     "Over the animate screen: the level row, the frames, flip and onion stay in place and "
-     "the wheel opens where the ink swatch is. Colour is not a workspace and not a mode — "
-     "it is the same panel, in the same corner, at every stage."),
+     "Over animate: the level row, the frames, flip and onion stay where they are and "
+     "the wheel opens from the ink swatch. Colour is not a workspace and not a mode."),
+
+    ("04-file-menu-1920x1200.png", "04  File",
+     "Where a new project comes from",
+     "The menu bar is the only place a project starts: File, and New project at the "
+     "top of it. No workspace tabs, no plus button in a corner, no second way in."),
+    ("05-new-project-illustration-1920x1200.png", "05  New project — Illustration",
+     "The type first, then only the settings that type has",
+     "Three types across the top; the chosen one is edged in clay and says what it is "
+     "for. Illustration asks for a canvas, a resolution and a layer template — and for "
+     "nothing an illustration has no use for."),
+    ("06-new-project-multi-page-1920x1200.png", "06  New project — Multi-page",
+     "A stack of pages on one layout, not a board with a special name",
+     "Pages, page size, one imported template locked on every page, and what the "
+     "pages hold. It is the same project a board, a comic and a picture book all are: "
+     "many pages, one layout, drawn page by page."),
+    ("07-new-project-animation-1920x1200.png", "07  New project — Animation",
+     "Frame rate, frames, exposure — and the sheet it will open with",
+     "Twenty-four frames at twelve a second is two seconds of film, and the preview "
+     "shows the sheet the project opens with: the frame column and one level, blank "
+     "until it is drawn."),
 ]
 
 
@@ -52,7 +69,7 @@ def main():
     html = f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Koma-San — colour: three screens</title>
+<title>Koma-San — colour and the new project, seven screens</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {{
@@ -87,17 +104,20 @@ def main():
   footer b {{ color: var(--ink3); font-weight: 500; }}
 </style>
 <header>
-  <h1>Koma-San <em>— colour: three screens, 1920 × 1200, the Redmi Pad SE in landscape</em></h1>
+  <h1>Koma-San <em>— colour and the new project: seven screens, 1920 × 1200, the Redmi Pad SE in landscape</em></h1>
   <nav>{'  '.join(index)}</nav>
 </header>
 <main>{''.join(rows)}</main>
 <footer>
-  <b>What this adds:</b> a colour panel, borrowed from Clip Studio Paint's wheel and drawn
-  in this shell's hand — a hue ring, a saturation/value square inside it, two knots, and one
-  line that says the colour in hex, HSV and RGB. It opens from the ink swatch in the right
-  strip, so colour has one door and one place, in every mode.<br>
-  <b>Not approved:</b> this is a proposal added to the design, not a change to the app. No
-  QML has been written for it.
+  <b>Colour:</b> Clip Studio Paint's wheel, drawn in this shell's hand — a hue ring, the
+  saturation and value square inside it, two knots, and one line that says the colour in
+  hex, HSV and RGB. It opens from the ink swatch, so colour has one door and one place, in
+  every mode.<br>
+  <b>New project:</b> the type is the first decision and the only one that changes the
+  rest of the sheet. The middle type is a <b>multi-page project</b> — a stack of pages on
+  one layout — because that is what a board, a comic and a picture book all are.<br>
+  <b>Not approved:</b> both are proposals added to the design, not changes to the app.
+  No QML has been written for either.
 </footer>
 </html>
 """

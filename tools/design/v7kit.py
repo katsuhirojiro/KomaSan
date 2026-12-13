@@ -165,10 +165,11 @@ def menubar(c, title="rooftop-chase", right=None, zoom="74 %", doc=True,
         c.text(x, 12, m, 11.5, "regular", INK2)
         x += slot
     right = W - 18 if right is None else right
-    c.text(right, 13, zoom, 10.5, "regular", INK4, "ra")
-    right -= c.tw(zoom, 10.5) + 14
-    c.line(right, 11, right, 30, HAIR, 1)
-    right -= 12
+    if zoom:
+        c.text(right, 13, zoom, 10.5, "regular", INK4, "ra")
+        right -= c.tw(zoom, 10.5) + 14
+        c.line(right, 11, right, 30, HAIR, 1)
+        right -= 12
     if doc:
         c.text(right, 13, title, 11.5, "regular", INK3, "ra")
 
