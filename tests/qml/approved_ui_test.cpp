@@ -128,6 +128,11 @@ private:
     //! Enter Animate, make sure the page has a sheet, and draw one stroke — the
     //! path an artist takes. The drawing, its page and its exposure come from the
     //! application, not from the test.
+    //! Put the window in Animate, on the page's own sheet, with the canvas bare:
+    //! the X-sheet is a session *over* the drawing surface, so a stroke drawn with
+    //! it open would land on the sheet and this suite would be testing the wrong
+    //! surface.
+    bool enterAnimate();
     bool drawOnCurrentFrame();
     //! One stroke on whatever frame the canvas is on. No new drawing is forced
     //! here: whether a drawing appears is the application's decision (D-7).
@@ -166,10 +171,18 @@ void ApprovedUiTest::cleanup() {
     m_provider = nullptr;
 }
 
-bool ApprovedUiTest::drawOnCurrentFrame() {
+bool ApprovedUiTest::enterAnimate() {
     if (!m_canvas->pageHasAnimation() && !m_canvas->ensureAnimationForPage()) return false;
-    m_rig->showSheet();
+    QObject* root = m_rig->root();
+    root->setProperty("workspace", 2);
+    root->setProperty("sheetOpen", false);
     m_canvas->setAnimateDrawing(true);
+    pump(140);
+    return true;
+}
+
+bool ApprovedUiTest::drawOnCurrentFrame() {
+    if (!enterAnimate()) return false;
     m_canvas->setFrame(0);
     pump(60);
     return drawStroke();
@@ -333,8 +346,9 @@ void ApprovedUiTest::differentDrawingsLookDifferent() {
     QVERIFY(!firstThumb.isEmpty());
 
     // Frame 2, another stroke: a second drawing, with its own artwork page.
+    QVERIFY(enterAnimate());
     m_canvas->setFrame(1);
-    pump(60);
+    pump(80);
     QVERIFY(drawStroke());
     const QVariantMap second = cellAt(*m_sheet, 1, 0);
     QCOMPARE(second.value(QStringLiteral("state")).toString(), QStringLiteral("drawn"));
@@ -361,7 +375,8 @@ void ApprovedUiTest::selectionNamesTheArtworkItStandsFor() {
     const QVariantMap cell = firstCell();
 
     m_sheet->selectCell(0, 0);
-    pump(80);
+    QVERIFY(m_rig->showSheet());   // the sheet is a session: open it to look at it
+    pump(160);
     QObject* sheetView = m_rig->root()->findChild<QObject*>(QStringLiteral("sheetView"));
     QVERIFY(sheetView);
     QCOMPARE(sheetView->property("identityDrawing").toUInt(),
