@@ -97,3 +97,7 @@ them was asked for.
   file names": <https://help.clip-studio.com/en-us/manual_en/570_pages/Page_Manager.htm>
 - Clip Studio Paint, *Creating a multi-page file* — a destination folder, a page management
   file and one page file per page: <http://www.clip-studio.com/site/gd_en/csp/userguide/csp_userguide/650_page_management/650_page_management_make.htm>
+
+## Review copy
+
+https://docs.google.com/document/d/1rhEAQkazH2B2w8hEdMxsP_53-91UlsQbhFHnZzz-c-0
