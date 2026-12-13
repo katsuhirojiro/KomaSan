@@ -277,8 +277,8 @@ These are the things this build does **not** do. None of them is disguised as do
 
 ## 9. Android build status
 
-Latest green build: `build-test` **success** (21 suites, `approved_ui_test` among them) and
-`android-build` **success** on commit `49d1dba`.
+Latest green build: `build-test` **success** (21 test entries, `approved_ui_test` among
+them) and `android-build` **success** on commit `42bc000`.
 
 The APK is built by CI (`.github/workflows/xsheet-ci.yml`, job `android-build`): Qt 6.7.3
 for Android, arm64-v8a, NDK 26.1.10909125, Gradle through Qt's own deployment, then
@@ -288,8 +288,10 @@ release asset on tag `qualification-latest` and as a workflow artifact, with a s
 alongside it.
 
 - Package: `org.komasan.app`, `versionCode` 1, `minSdk` 28, `targetSdk` 34, ABI `arm64-v8a`
-- Artifact: `koma-san-qualification.apk`, 20 522 601 bytes,
-  sha256 `eb951cfc8bda3fd1d58dda178718b1059a838d690549e9efc67dde9eda3be446`
+- Artifact: `koma-san-qualification.apk`, 20 522 601 bytes. The digest differs by a few
+  bytes between builds (the archive carries build timestamps), so the authoritative
+  checksum for whatever is published is the `koma-san-qualification.apk.sha256` asset
+  beside it, not a number copied into this document.
 - Download: <https://github.com/katsuhirojiro/KomaSan/releases/download/qualification-latest/koma-san-qualification.apk>
 - Install: download the APK on the tablet and open it (allow installation from this source
   when Android asks), or `adb install -r koma-san-qualification.apk`
