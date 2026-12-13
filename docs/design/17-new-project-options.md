@@ -53,4 +53,4 @@ other than sRGB, and per-layer expression colour at creation time.
 
 ## Review copy
 
-https://docs.google.com/document/d/1SHDmRdGhBvWDjLtvl4HcH7wVprmx6yPCK9u0lPIq3aE
+https://docs.google.com/document/d/1LFQXLSz4ZuHzFyS6T9B798B2UpT0nmYvGjIS9NgQOjU
