@@ -228,13 +228,13 @@ evidence that behaviour exists; they are not device measurements.
 |---|---|
 | `railKeepsTwoVerticalScalesThatAdjust` | both scales exist, are vertical, a drag changes the value *and* the number on screen, and the number equals the tool's size |
 | `scalesStayOnScreenWhileTheBrushPanelIsOpen` | neither scale nor readout collapses or hides with the panel open |
-| `exposedCellShowsThatDrawing` | a drawn cell's preview URL resolves to an image with **ink in it** (not a placeholder), larger than 40 px, the number is present, and the grid renders paper + an `Image` bound to that same URL |
+| `exposedCellShowsThatDrawing` | a drawn cell's preview URL resolves to an image with **ink in it** (not a placeholder), larger than 40 px, the number is present, the sheet created cell items, and the window's own frame contains the grid's paper (counted pixel by pixel, so the evidence is what is on the screen rather than how a delegate's objects are parented) |
 | `holdKeepsOneIdentityAcrossItsFrames` | extending to three frames yields two `held` cells with the **same preview** and the **same drawing**, `runStart` 0, `runLength` 3, and the next frame blank |
 | `differentDrawingsLookDifferent` | a second stroke on frame 2 creates a second drawing with a different preview |
 | `blankFramesHaveNoPaper` | an untouched row is `blank`, has no preview and no drawing |
 | `selectionNamesTheArtworkItStandsFor` | the sheet's `identityDrawing` equals the selected cell's drawing, and `selectedDrawing()` agrees |
 | `previewsSurviveSaveAndReopen` | save → load → the drawing's preview still has ink |
-| `everyPageCarriesItsOwnPreview` | every page summary has a preview URL, a blank page's preview is paper (no ink), and the Pages grid's `count` matches the document with a card and a real `page/…` image |
+| `everyPageCarriesItsOwnPreview` | every page summary has a preview URL, a blank page's preview is paper (no ink), the Pages grid's `count` matches the document, and the screen draws its cards (paper pixels in the frame) |
 | `pageActionsActOnTheSelectedPage` | Add/Duplicate/Delete/Open pressed in the UI move the document's page count and index, and the grid follows |
 | `templateIsOneAssetLinkedFromEveryPage` | 4 pages, one asset, 4 template layers, all the same asset id, no copied pixels, title/dpi/pages in the summary |
 | `newProjectAppliesEverySetting` | type, title, size, dpi, fps, frames, levels (3 columns, 36 rows), layer template names (Ink, Rough) all reach the document; the illustration path takes the same settings |
@@ -277,6 +277,9 @@ These are the things this build does **not** do. None of them is disguised as do
 
 ## 9. Android build status
 
+Latest green build: `build-test` **success** (21 suites, `approved_ui_test` among them) and
+`android-build` **success** on commit `49d1dba`.
+
 The APK is built by CI (`.github/workflows/xsheet-ci.yml`, job `android-build`): Qt 6.7.3
 for Android, arm64-v8a, NDK 26.1.10909125, Gradle through Qt's own deployment, then
 `zipalign`, then signing with the committed qualification key, then an audit with the
@@ -285,6 +288,9 @@ release asset on tag `qualification-latest` and as a workflow artifact, with a s
 alongside it.
 
 - Package: `org.komasan.app`, `versionCode` 1, `minSdk` 28, `targetSdk` 34, ABI `arm64-v8a`
+- Artifact: `koma-san-qualification.apk`, 20 522 601 bytes,
+  sha256 `eb951cfc8bda3fd1d58dda178718b1059a838d690549e9efc67dde9eda3be446`
+- Download: <https://github.com/katsuhirojiro/KomaSan/releases/download/qualification-latest/koma-san-qualification.apk>
 - Install: download the APK on the tablet and open it (allow installation from this source
   when Android asks), or `adb install -r koma-san-qualification.apk`
 - The signing key is a public, debug-grade qualification key. It exists so successive
