@@ -91,3 +91,9 @@ Built by `tools/design/v5kit.py` and `tools/design/v5.py`; the gallery is
 - OpenToonz, working in the X-sheet — `opentoonz.readthedocs.io/en/latest/working_in_xsheet.html`
 - OpenToonz, interface overview — `opentoonz.readthedocs.io/en/latest/interface_overview.html`
 - ibisPaint X, Android tablet — ergonomics only, per the note above
+
+## Review copy
+
+https://docs.google.com/document/d/1yqoc9c0Nj85v1dLVDqNsSNDxKP34BtuDqgKDOMcKIRY/edit
+
+Six pages, one per screen, at full size; the fourth study's document is untouched.
