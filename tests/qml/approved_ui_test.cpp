@@ -543,14 +543,20 @@ void ApprovedUiTest::pageActionsActOnTheSelectedPage() {
     pageManager->setProperty("selectedPage", 1);
     pump(60);
     const int before = m_canvas->pageCount();
+    auto countIs = [&](const QString& step, int expected) {
+        const int now = m_canvas->pageCount();
+        QVERIFY2(now == expected, qPrintable(QStringLiteral("%1: %2 pages, want %3 (open %4)")
+                                                .arg(step).arg(now).arg(expected)
+                                                .arg(m_canvas->pageIndex())));
+    };
     QVERIFY(click("pageManagerAddButton"));
-    QCOMPARE(m_canvas->pageCount(), before + 1);
+    countIs(QStringLiteral("after Add"), before + 1);
 
     QVERIFY(click("pageManagerDuplicateButton"));
-    QCOMPARE(m_canvas->pageCount(), before + 2);
+    countIs(QStringLiteral("after Duplicate"), before + 2);
 
     QVERIFY(click("pageManagerDeleteButton"));
-    QCOMPARE(m_canvas->pageCount(), before + 1);
+    countIs(QStringLiteral("after Delete"), before + 1);
 
     // The grid follows the document, not a copy of it.
     auto* grid = itemNamed(root, QStringLiteral("pageList"));
@@ -561,8 +567,11 @@ void ApprovedUiTest::pageActionsActOnTheSelectedPage() {
     pageManager->setProperty("selectedPage", 0);
     pump(40);
     QVERIFY(click("pageManagerOpenButton"));
-    QCOMPARE(root->property("pageManagerOpen").toBool(), false);
-    QCOMPARE(m_canvas->pageIndex(), 0);
+    QVERIFY2(root->property("pageManagerOpen").toBool() == false,
+             qPrintable(QStringLiteral("the screen is still open after Open page (index %1)")
+                            .arg(m_canvas->pageIndex())));
+    QVERIFY2(m_canvas->pageIndex() == 0,
+             qPrintable(QStringLiteral("opened page %1, not 0").arg(m_canvas->pageIndex())));
 }
 
 void ApprovedUiTest::templateIsOneAssetLinkedFromEveryPage() {
