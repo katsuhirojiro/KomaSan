@@ -743,6 +743,7 @@ Rectangle {
                 // Nothing here writes anything itself: every control calls the
                 // controller, which edits the shared document and its history.
                 Rectangle {
+                    id: pageManager
                     objectName: "pageManager"
                     visible: root.workspace === 1 && root.pageManagerOpen
                     anchors.fill: parent

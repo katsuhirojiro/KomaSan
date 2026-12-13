@@ -312,7 +312,11 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
     pathField->setProperty("text", referencePath);
     countBox->setProperty("value", 6);
     pump(40);
+    // The action bar's Template… opens the import sheet; the sheet's own button is
+    // the one that imports (one door for "choose an image", one for "make pages").
     QVERIFY(clickButton(rig.window(), QStringLiteral("importTemplateButton")));
+    pump(60);
+    QVERIFY(clickButton(rig.window(), QStringLiteral("pageManagerTemplateApply")));
 
     QCOMPARE(rig.canvas.pageCount(), 6);
     const Document& document = rig.canvas.document();

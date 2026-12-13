@@ -55,6 +55,9 @@ Rectangle {
     property var rowStateCache: ({})
     //! Bumped when the level window changes: cached cell arrays hold specific levels.
     property int levelRevision: 0
+    //! Bumped whenever `rowCellCache` is rebuilt wholesale (an edit, an undo, a
+    //! density change). The row delegates read it through `cellModelFor()`.
+    property int rowCacheTick: 0
     //! Instrumentation for sheet_perf_test: how many per-row queries and how many
     //! cell items have been created since the last reset.
     property int cellsFetched: 0
@@ -76,7 +79,7 @@ Rectangle {
     }
     //! Drawing the selection stands for; 0 when it stands for a blank cell.
     readonly property int identityDrawing: selectedHold && selectedHold.valid
-                                          ? selectedHold.drawing : 0
+                                          ? Number(selectedHold.drawing) || 0 : 0
     property string notice: ""
     //! 0 compact (number + a print of the drawing), 1 standard (paper preview),
     //! 2 preview (a large paper card). Derived from the row height, never stored
@@ -140,6 +143,14 @@ Rectangle {
         return cells;
     }
 
+    //! The model for one row's Repeater. A function call, not an inline binding that
+    //! reads `rowCellCache`: a binding that both reads and writes the cache is a
+    //! binding loop, and Qt says so on every sheet.
+    function cellModelFor(row) {
+        root.rowCacheTick;
+        return root.cellsForRow(row);
+    }
+
     //! One row's state (frame number, whether it holds a drawing).
     function rowState(row) {
         if (!root.sheet || row < 0 || row >= root.sheet.rowCount)
@@ -161,7 +172,10 @@ Rectangle {
         const high = root.firstRow + root.visibleRows + root.rowMargin + 1;
         for (const key in root.rowCellCache) {
             const row = +key;
-            if (row < low || row > high) delete root.rowCellCache[key];
+            if (row < low || row > high) {
+                delete root.rowCellCache[key];
+                root.rowCacheTick++;
+            }
         }
         for (const key in root.rowStateCache) {
             const row = +key;
@@ -175,6 +189,7 @@ Rectangle {
         if (!root.sheet)
             return;
         root.rowCellCache = ({});
+        root.rowCacheTick++;
         root.rowStateCache = ({});
         root.playheadRow = root.sheet.frame;
         root.assignable = root.sheet.drawingChoices();
@@ -751,7 +766,9 @@ Rectangle {
             Repeater {
                 // The row asks for its own cells (cached), so a scroll step creates
                 // items only for the rows that entered the window.
-                model: { root.revisionCount; root.levelRevision; return root.cellsForRow(index) }
+                // `revisionCount` is read here so an edit re-reads the row; the
+                // returned array is the cached one, so a repaint costs no query.
+                model: root.cellModelFor(index)
                 delegate: Item {
                     id: cellItem
                     Component.onCompleted: root.cellItemsCreated++

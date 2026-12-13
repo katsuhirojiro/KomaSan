@@ -67,6 +67,14 @@ void ViewTest::createView(SheetController& controller, QQuickView& view) {
     view.resize(1024, 720);
     view.show();
     QTRY_VERIFY_WITH_TIMEOUT(view.rootObject() != nullptr, 5000);
+    // The click arithmetic in this file is stated in the metrics below, so the
+    // sheet is put at those metrics explicitly. The product default moved to a
+    // taller row when the approved design gave every cell a paper preview; a test
+    // that silently inherited it would have been clicking the wrong cell and
+    // blaming the sheet.
+    view.rootObject()->setProperty("rowHeight", kRowHeight);
+    view.rootObject()->setProperty("levelWidth", kLevelWidth);
+    view.rootObject()->setProperty("headerWidth", kHeaderWidth);
     pump(view, 100);
 }
 
