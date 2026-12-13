@@ -845,8 +845,10 @@ Rectangle {
 
                     function openSelected() {
                         if (!root.controller) return;
-                        if (root.controller.selectPage(pageManager.selectedPage))
-                            root.pageManagerOpen = false;
+                        // `selectPage` returns nothing, so guarding on it read as false
+                        // and the screen stayed open over the page it had just opened.
+                        root.controller.selectPage(pageManager.selectedPage);
+                        root.pageManagerOpen = false;
                     }
                     function act(fn) {
                         if (!root.controller) return;
