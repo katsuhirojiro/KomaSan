@@ -54,3 +54,7 @@ still holds the shell, animate and the sheet.
 
 - Clip Studio Paint, colour wheel — hue on the ring, saturation and value in the square
   inside it, with the current and previous colours beside it.
+
+## Review copy
+
+https://docs.google.com/document/d/1W0GhblvMNJfB3EQAi38-6sDvXLwOrqjt8kZDldxrQG4
