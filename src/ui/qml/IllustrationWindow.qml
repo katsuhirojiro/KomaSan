@@ -782,9 +782,20 @@ Rectangle {
                     property int selectedPage: root.controller ? root.controller.pageIndex : 0
                     property int pagesTick: 0
 
+                    // The grid and the document cannot disagree about which page is
+                    // selected: opening the screen selects the open page, and any
+                    // change of page (a menu command, an add, an undo) moves the
+                    // selection with it. A stale selection here would mean the
+                    // action bar acting on a page nobody chose.
+                    onVisibleChanged: if (visible && root.controller)
+                                          selectedPage = root.controller.pageIndex
                     Connections {
                         target: root.controller
-                        function onDocumentChanged() { pageManager.pagesTick++ }
+                        function onDocumentChanged() {
+                            pageManager.pagesTick++;
+                            if (pageManager.visible)
+                                pageManager.selectedPage = root.controller.pageIndex;
+                        }
                         function onHistoryChanged() { pageManager.pagesTick++ }
                     }
 
@@ -1069,21 +1080,13 @@ Rectangle {
                                 objectName: "pageManagerUpButton"
                                 height: 44; text: "\u2190"
                                 enabled: pageManager.selectedPage > 0
-                                onClicked: pageManager.act(() => {
-                                    root.controller.selectPage(pageManager.selectedPage);
-                                    root.controller.movePageUp();
-                                    pageManager.selectedPage--;
-                                })
+                                onClicked: pageManager.act(() => root.controller.movePageUp())
                             }
                             Button {
                                 objectName: "pageManagerDownButton"
                                 height: 44; text: "\u2192"
                                 enabled: pageManager.selectedPage < pageManager.pages.length - 1
-                                onClicked: pageManager.act(() => {
-                                    root.controller.selectPage(pageManager.selectedPage);
-                                    root.controller.movePageDown();
-                                    pageManager.selectedPage++;
-                                })
+                                onClicked: pageManager.act(() => root.controller.movePageDown())
                             }
 
                             // Renaming the page you are looking at is the one page

@@ -142,7 +142,8 @@ private:
 void ApprovedUiTest::init() {
     QVERIFY(m_dir.isValid());
     m_rig.reset(new koma::tests::SheetRig);
-    QVERIFY(m_rig->open(1200, 860));
+    if (!m_rig->open(1200, 860))
+        QFAIL(qPrintable(QStringLiteral("the window did not load: %1").arg(m_rig->lastError)));
     m_canvas = &m_rig->canvas;
     m_sheet = &m_rig->sheet;
     m_provider = m_rig->provider;

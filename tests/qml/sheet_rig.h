@@ -43,6 +43,8 @@ struct SheetRig {
     koma::ui::SheetController sheet;
     koma::ui::WorkspaceBridge bridge{canvas, sheet};
     koma::ui::ThumbnailProvider* provider = nullptr;
+    //! Why the last load failed, if it did.
+    QString lastError;
     koma::ui::GuardedQuickView view;
 
     bool open(int width = 1200, int height = 900) {
@@ -75,7 +77,12 @@ struct SheetRig {
              {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)}});
         view.setSource(source);
         if (view.status() != QQuickView::Ready) {
-            for (const QQmlError& error : view.errors()) qWarning("%s", qPrintable(error.toString()));
+            // The reason, kept as text: a suite that only knew "the window did not
+            // load" could not report why, and CI logs are not readable from here.
+            for (const QQmlError& error : view.errors()) {
+                lastError += error.toString() + QLatin1Char('\n');
+                qWarning("%s", qPrintable(error.toString()));
+            }
             return false;
         }
         view.resize(1200, 860);
