@@ -298,6 +298,69 @@ Defects the shot and the audits exposed, all fixed here:
 
 ---
 
+## 7c. The first on-device report: a freeze and text out of its boxes
+
+The second APK was installed on a Redmi Pad SE and reported back with two defects, both
+of which block use:
+
+> "Texts are out of there boxes" ... "app froze after making a project, so couldn't even
+> test".
+
+**The freeze.** Two layout children — the shell's status bar and the editor's artwork
+banner — bound their own `height` *and* carried `visible: height > 0`. A `ColumnLayout`
+writes the height of its children, the binding writes it back, and the two spin; the
+editor's own `onCompleted` never returned on the device. Both now drive both properties
+from the condition (`visible: <condition>`, `Layout.preferredHeight: visible ? h : 0`).
+A third, older loop was found in the same audit: the recovery bar's `visible` read
+`controller.hasRecoverableWork`, which scans the journal lazily *on that read* and emitted
+`recoverableChanged` synchronously, re-entering the binding that was still evaluating.
+The notification is queued now. The shell also logs the phase it reaches
+(`[shell] created type … — loading the editor`, `[shell] editor loaded`, `[editor]
+constructed …`), so if a workspace ever stalls again the log names the last phase instead
+of stopping at a blank window.
+
+The X-sheet is no longer built into a workspace that does not show it: it is a large
+scrolling grid with a fetch loop, and an illustration has no reason to wait for it.
+
+**The text.** A test was added that the word is inside its box, because every suite
+checked that a control existed and that a tap reached it, never that its label still
+fitted: `ui_shot_test` walks every visible text item in the running application, compares
+what the text needs (`implicitWidth`, `implicitHeight`) with what it was given, and fails
+with the list. It runs at 1920 × 1200 and at 960 × 600 — about what a 1920 × 1200 tablet
+gives Qt in logical pixels — on the project browser, the New Project sheet and the
+illustration workspace. All 22 suites pass, which means the text fits at those two sizes
+on the host; the shots at 960 × 600 are new evidence for what the artist actually meets.
+
+The audit and those shots found three real defects that a 1920 × 1200 shot had hidden:
+
+* **The New Project sheet did not fit a short window and could not be scrolled.** At
+  960 × 600 the sheet is 510 px tall and its settings are taller: the layout squeezed the
+  fields until their labels left them and drew *Create illustration* below the window
+  edge. The body scrolls now, the title and the Cancel/Create row stay put, and the sheet
+  opens with Illustration already chosen — it used to open with nothing chosen, which
+  showed a dim Create button and no reason for it.
+* **The sheet was not the approved geometry.** Frame 05 draws it 1576 × 990 with 172 px of
+  margin at 1920; the built sheet was 1360 × 860 with the settings row stretched to fill
+  it, leaving a band of nothing under the type cards. It is the frame's geometry now,
+  with the *Settings* heading, the form at the top of its column, and the paper drawn on
+  the card the frame draws it on with its two caption lines under it.
+* **The rail at 600 px** keeps its caption clipped to *Sketch …* and its last tools below
+  the fold. It scrolls (it always did) but nothing says so; this is on the list below.
+
+Evidence, all rendered by the same code the APK runs (`docs/design/shots/`):
+
+| files | size |
+| --- | --- |
+| `01-illustration.png`, `02-animate.png`, `03-xsheet.png`, `04-pages.png` | 1920 × 1200 |
+| `13-new-project-1920x1200.png` | 1920 × 1200, beside mockup frame 05 |
+| `10-illustration-960x600.png`, `11-xsheet-960x600.png`, `12-new-project-960x600.png` | 960 × 600, the tablet's own |
+
+**Still not proven:** that the freeze is gone. The loops are real and are fixed, but the
+only device that showed the freeze is the one in the artist's hands. Nothing here claims
+the tablet was run: this round's evidence is the host, at two sizes.
+
+---
+
 ## 8. Remaining limitations
 
 These are the things this build does **not** do. None of them is disguised as done.
@@ -318,7 +381,18 @@ These are the things this build does **not** do. None of them is disguised as do
    grid is mostly empty cells, which is what an almost-empty document looks like. The
    preview path itself is exercised by `animate_draw_test` and the sheet suites, not by
    the photograph.
-8. **Host numbers are not device numbers.** The X-sheet budgets, paint timings and latency
+8. **The New project sheet offers five of the ten settings frame 05 draws.** *Unit*
+   (pixels), *Colour* (RGB · 8 bit), *Background* (paper white), *Margin* and *Safety
+   margin* are not settings the document has, and a *Change…* button would need a folder
+   picker that does not exist on Android here. They are absent rather than present and
+   inert: a control that cannot act is not drawn.
+9. **The tool rail at 600 px of height** scrolls but does not say so, and its brush name
+   is clipped to *Sketch …* even though the rail is 140 px wide. The next pass gives the
+   caption the rail's width and the scroll its affordance.
+10. **The freeze is fixed by argument, not by observation.** The two binding loops are
+    real defects and are gone, and the phase log will name any future stall, but no
+    device has been run since: the tablet is the artist's.
+11. **Host numbers are not device numbers.** The X-sheet budgets, paint timings and latency
    percentiles in CI are recorded on a virtual machine, offscreen, with the software
    backend.
 
