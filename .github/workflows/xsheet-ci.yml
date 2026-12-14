@@ -156,15 +156,14 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          rm -rf build/shots
-          ./build/tests/qml/ui_shot_test -v1 > /tmp/shots.log 2>&1
+          rm -f docs/design/shots/*.png
+          KOMA_SHOT_DIR="$PWD/docs/design/shots" ./build/tests/qml/ui_shot_test -v1 > /tmp/shots.log 2>&1
           rc=$?
           echo "::notice::ui_shot_test exit ${rc}"
-          ls -l build/shots 2>/dev/null | head -12
+          ls -l docs/design/shots 2>/dev/null | head -12
           grep -E "^FAIL!|shot:" /tmp/shots.log | cut -c1-190 | sed 's/^/::notice::  /' | head -12
           mkdir -p docs/design/shots
-          if ls build/shots/*.png >/dev/null 2>&1; then
-            cp build/shots/*.png docs/design/shots/
+          if ls docs/design/shots/*.png >/dev/null 2>&1; then
             git config user.name "Koma-San CI"
             git config user.email "ci@komasan.invalid"
             git add -A docs/design/shots

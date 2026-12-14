@@ -30,13 +30,23 @@ using koma::tests::pump;
 
 namespace {
 
+//! Where the shots go: `KOMA_SHOT_DIR` when it is set, else docs/design/shots, so a
+//! run in the repository leaves the evidence where the design documents point at it.
 QString shotsDirectory() {
-    QDir dir(QDir::currentPath() + QStringLiteral("/shots"));
+    const QByteArray override = qgetenv("KOMA_SHOT_DIR");
+    const QString path = override.isEmpty()
+                             ? QDir::currentPath() + QStringLiteral("/docs/design/shots")
+                             : QString::fromLocal8Bit(override);
+    QDir dir(path);
     dir.mkpath(QStringLiteral("."));
     return dir.absolutePath();
 }
 
 void save(SheetRig& rig, const QString& path) {
+    // The tablet, not the desktop default: the window is 1920 x 1200 so the shot can
+    // be put beside the approved mockups without a mental scale factor.
+    rig.view.resize(1920, 1200);
+    pump(160);
     // Two frames: one to lay out, one to draw. A QML window that has never
     // rendered has never polished its delegates.
     (void)rig.view.grabWindow();
