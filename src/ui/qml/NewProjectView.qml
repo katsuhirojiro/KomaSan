@@ -378,6 +378,10 @@ Rectangle {
                         // the form
                         ColumnLayout {
                             Layout.preferredWidth: 620
+                            // At the top of its column: the paper is taller than the
+                            // fields, and a centred form leaves a band of nothing
+                            // between the heading and the first field.
+                            Layout.alignment: Qt.AlignTop
                             spacing: 12
 
                             Field {
@@ -525,7 +529,6 @@ Rectangle {
                         // the paper, at the size the settings say, on the card the
                         // approved frame draws it on
                         ColumnLayout {
-                            Layout.fillWidth: true
                             Layout.preferredWidth: 520
                             spacing: 10
 
