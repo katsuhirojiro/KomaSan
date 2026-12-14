@@ -124,6 +124,7 @@ private slots:
     void illustrationFitsItsText();
     void illustrationFitsOnTheTablet();
     void compactSheet();
+    void sheetAtFullSize();
     void compact();
     void compactXsheet();
     void illustration();
@@ -257,6 +258,15 @@ void UiShotTest::compactSheet() {
     QVERIFY2(openShell(rig, 960, 600), qPrintable(rig.lastError));
     QVERIFY(openNewProjectSheet(rig.root()));
     save(rig, shotsDirectory() + QStringLiteral("/12-new-project-960x600.png"));
+}
+
+//! The New Project sheet at the size the approved mockup was drawn at, so the two can
+//! be put beside each other without a scale factor.
+void UiShotTest::sheetAtFullSize() {
+    SheetRig rig;
+    QVERIFY2(openShell(rig), qPrintable(rig.lastError));
+    QVERIFY(openNewProjectSheet(rig.root()));
+    save(rig, shotsDirectory() + QStringLiteral("/13-new-project-1920x1200.png"));
 }
 
 //! The same workspace at 960 x 600 — about what the tablet gives Qt in logical pixels —
