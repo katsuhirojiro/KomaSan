@@ -168,6 +168,12 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
         std::function<bool(QObject*)> happened;
     };
 
+    // The panel's own buttons are only reachable while it is open, so it opens
+    // first: the audit meets the screen an artist meets, not a screen with the
+    // panel already dismissed.
+    QVERIFY(showSidePanel(root, true));
+    pump(120);
+
     // Every one of these is a control that a finger has to be able to reach while
     // the canvas is holding the rest of the screen. The predicate proves the action
     // ran; `samplesDelivered` proves the canvas did not eat the press on the way.
