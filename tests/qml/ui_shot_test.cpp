@@ -69,6 +69,48 @@ private slots:
     void pages();
 };
 
+//! The shell's own create path, so the shots show the application and not a view
+//! of one component.
+bool createProject(QObject* shell, int type, int width, int height, int dpi = 150,
+                   int pages = 1, int fps = 24, int frames = 24) {
+    QVariantMap params;
+    params.insert(QStringLiteral("type"), type);
+    params.insert(QStringLiteral("width"), width);
+    params.insert(QStringLiteral("height"), height);
+    params.insert(QStringLiteral("dpi"), dpi);
+    params.insert(QStringLiteral("pages"), pages);
+    params.insert(QStringLiteral("fps"), fps);
+    params.insert(QStringLiteral("frames"), frames);
+    params.insert(QStringLiteral("template"), QString());
+    return QMetaObject::invokeMethod(shell, "createProject", Q_ARG(QVariant, params));
+}
+
+//! Open the real application at the tablet's size, with a project in it.
+bool openShell(SheetRig& rig) {
+    if (!rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml")))) return false;
+    rig.view.resize(1920, 1200);
+    pump(240);
+    return true;
+}
+
+//! The editor inside the shell: the window that hosts the three workspaces.
+QObject* editorOf(QObject* shell) {
+    QObject* editor = nullptr;
+    if (!shell) return nullptr;
+    if (!QMetaObject::invokeMethod(shell, "editorItem", Q_RETURN_ARG(QObject*, editor)))
+        return nullptr;
+    return editor;
+}
+
+//! Put the application in front of one workspace, the way the View menu does.
+bool show(QObject* shell, int workspace) {
+    QObject* editor = editorOf(shell);
+    if (!editor) return false;
+    editor->setProperty("workspace", workspace);
+    pump(200);
+    return editor->property("workspace").toInt() == workspace;
+}
+
 static void drawSomething(SheetRig& rig) {
     auto* root = rig.root();
     auto* canvasItem = itemNamed(root, QStringLiteral("canvasItem"));
@@ -90,51 +132,59 @@ static void drawSomething(SheetRig& rig) {
 
 void UiShotTest::illustration() {
     SheetRig rig;
-    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
-    QVERIFY(rig.canvas.newIllustration(1600, 1200));
-    pump(200);
+    QVERIFY2(openShell(rig), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 0, 1600, 1200));
+    pump(320);
     drawSomething(rig);
-    rig.root()->setProperty("workspace", 0);
-    pump(160);
+    QVERIFY(show(rig.root(), 0));
     save(rig, shotsDirectory() + QStringLiteral("/01-illustration.png"));
 }
 
 void UiShotTest::animate() {
     SheetRig rig;
-    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
-    QVERIFY(rig.canvas.newIllustration(1600, 1200));
+    QVERIFY2(openShell(rig), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 48));
+    pump(320);
     rig.canvas.ensureAnimationForPage();
-    pump(200);
+    pump(160);
     drawSomething(rig);
-    rig.root()->setProperty("workspace", 2);
-    rig.root()->setProperty("sheetOpen", false);
-    pump(200);
+    QVERIFY(show(rig.root(), 2));
+    QObject* editor = editorOf(rig.root());
+    QVERIFY(editor);
+    editor->setProperty("sheetOpen", false);
+    pump(240);
     save(rig, shotsDirectory() + QStringLiteral("/02-animate.png"));
 }
 
 void UiShotTest::xsheet() {
     SheetRig rig;
-    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
-    QVERIFY(rig.canvas.newIllustration(1600, 1200));
+    QVERIFY2(openShell(rig), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 48));
+    pump(320);
     rig.canvas.ensureAnimationForPage();
-    pump(200);
+    pump(160);
     drawSomething(rig);
-    QVERIFY(rig.showSheet());
-    pump(260);
+    QVERIFY(show(rig.root(), 2));
+    QObject* editor = editorOf(rig.root());
+    QVERIFY(editor);
+    editor->setProperty("sheetOpen", true);
+    pump(320);
     save(rig, shotsDirectory() + QStringLiteral("/03-xsheet.png"));
 }
 
 void UiShotTest::pages() {
     SheetRig rig;
-    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
-    QVERIFY(rig.canvas.newIllustration(1600, 1200));
-    pump(150);
+    QVERIFY2(openShell(rig), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 1, 1600, 1200, 150, 4));
+    pump(320);
     drawSomething(rig);
     rig.canvas.addPage();
     rig.canvas.addPage();
-    rig.root()->setProperty("workspace", 1);
-    rig.root()->setProperty("pageManagerOpen", true);
-    pump(320);
+    QVERIFY(show(rig.root(), 1));
+    QObject* editor = editorOf(rig.root());
+    QVERIFY(editor);
+    editor->setProperty("pageManagerOpen", true);
+    pump(360);
     save(rig, shotsDirectory() + QStringLiteral("/04-pages.png"));
 }
 

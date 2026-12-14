@@ -312,9 +312,12 @@ Rectangle {
                 controller: root.controller
                 leftHanded: root.leftHanded
                 Layout.fillHeight: true
-                Layout.preferredWidth: 120
-                Layout.minimumWidth: 120
-                Layout.maximumWidth: 120
+                // The rail's own width: 60 for the tools and 72 for the scales
+                // beside them, with the hairline and the padding. Squeezing it to
+                // 120 clipped the numbers the artist is setting.
+                Layout.preferredWidth: 140
+                Layout.minimumWidth: 140
+                Layout.maximumWidth: 140
             }
 
             // --- canvas --------------------------------------------------
