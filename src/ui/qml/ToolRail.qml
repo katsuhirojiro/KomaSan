@@ -230,6 +230,7 @@ Item {
                 // The Repeater owns the index, so the Repeater names the button:
                 // `onItemAdded` runs in this scope, where index is real.
                 onItemAdded: function (index, item) { rail.dressBrush(item, index); }
+                onCountChanged: rail.dressLog += "[n=" + count + "]" 
                 delegate: RailButton {
                     Component.onCompleted: rail.brushButtons++
                     Component.onDestruction: rail.brushButtons--

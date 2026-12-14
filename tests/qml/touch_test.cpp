@@ -196,7 +196,11 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
             };
             if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
                 count(rail, onRail, &firstThree);
-                railNames = QStringLiteral(" railBrush%1 on rail [%2]").arg(onRail).arg(firstThree.trimmed());
+                railNames = QStringLiteral(" rail: catalog=%1 buttons=%2 named=%3 log=%4")
+                                .arg(rail->property("brushCount").toInt())
+                                .arg(rail->property("brushButtons").toInt())
+                                .arg(onRail)
+                                .arg(rail->property("dressLog").toString().right(140));
             }
             count(root, inTree, nullptr);
             railNames += QStringLiteral(" %1 in tree").arg(inTree);
