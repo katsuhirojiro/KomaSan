@@ -419,50 +419,50 @@ Rectangle {
                 anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                 spacing: 6
 
-            Button {
+            UiButton {
                 objectName: "sheetUndoButton"
                 text: qsTr("Undo")
                 enabled: root.sheet && root.sheet.canUndo
                 onClicked: root.sheet.undo()
             }
-            Button {
+            UiButton {
                 objectName: "sheetRedoButton"
                 text: qsTr("Redo")
                 enabled: root.sheet && root.sheet.canRedo
                 onClicked: root.sheet.redo()
             }
-            Button {
+            UiButton {
                 objectName: "insertFramesButton"
                 text: qsTr("Insert")
                 onClicked: root.sheet.insertFrames(root.selectionInfo.level,
                                                    root.selectionInfo.row, 1)
             }
-            Button {
+            UiButton {
                 objectName: "removeFramesButton"
                 text: qsTr("Remove")
                 onClicked: root.sheet.removeFrames(root.selectionInfo.level,
                                                    root.selectionInfo.row, 1)
             }
-            Button {
+            UiButton {
                 objectName: "copyCellsButton"
                 text: qsTr("Copy")
                 onClicked: root.sheet.copySelection()
             }
-            Button {
+            UiButton {
                 objectName: "eraseCellsButton"
                 text: qsTr("Erase")
                 onClicked: root.sheet.eraseSelection()
             }
             // Column management: the sheet has always had one column per level in
             // the model and no way to add one from the interface (docs 23 Part B).
-            Button {
+            UiButton {
                 objectName: "addColumnButton"
                 text: qsTr("+ Column")
                 height: 44
                 width: Math.max(96, implicitWidth)
                 onClicked: root.sheet.addLevel("")
             }
-            Button {
+            UiButton {
                 objectName: "removeColumnButton"
                 text: qsTr("\u2212 Column")
                 height: 44
@@ -482,19 +482,19 @@ Rectangle {
                 text: root.sheet ? qsTr("Frame %1 / %2").arg(root.sheet.frame + 1)
                                                     .arg(root.sheet.rowCount) : ""
             }
-            Button {
+            UiButton {
                 objectName: "sheetPrevFrameButton"
                 text: "\u25C0"
                 onClicked: root.sheet.stepFrame(-1)
             }
-            Button {
+            UiButton {
                 objectName: "sheetNextFrameButton"
                 text: "\u25B6"
                 onClicked: root.sheet.stepFrame(1)
             }
             // Three densities, named for what they show: the timing alone, the
             // paper previews, or the previews large enough to check a drawing in.
-            Button {
+            UiButton {
                 objectName: "densityButton"
                 text: root.density === 0 ? qsTr("Compact")
                     : root.density === 1 ? qsTr("Preview") : qsTr("Large")
@@ -526,17 +526,17 @@ Rectangle {
                 font.pixelSize: 11
                 text: qsTr("DRAWING")
             }
-            Button {
+            UiButton {
                 objectName: "previousDrawingButton"
                 text: "\u25C0 Drawing"
                 onClicked: root.sheet.selectPreviousDrawing()
             }
-            Button {
+            UiButton {
                 objectName: "nextDrawingButton"
                 text: qsTr("Drawing \u25B6")
                 onClicked: root.sheet.selectNextDrawing()
             }
-            Button {
+            UiButton {
                 objectName: "copyDrawingButton"
                 text: qsTr("Copy drawing")
                 onClicked: {
@@ -544,7 +544,7 @@ Rectangle {
                     if (number > 0) root.showNotice(qsTr("Drawing copied as %1").arg(number));
                 }
             }
-            TextField {
+            UiField {
                 id: renumberField
                 objectName: "renumberField"
                 width: 64
@@ -553,12 +553,12 @@ Rectangle {
                 placeholderText: qsTr("No.")
                 inputMethodHints: Qt.ImhDigitsOnly
             }
-            Button {
+            UiButton {
                 objectName: "renumberDrawingButton"
                 text: qsTr("Renumber")
                 onClicked: root.sheet.renumberSelectedDrawing(parseInt(renumberField.text))
             }
-            Button {
+            UiButton {
                 objectName: "extendExposureButton"
                 text: qsTr("Hold +1")
                 onClicked: {
@@ -586,7 +586,7 @@ Rectangle {
         Row {
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
             spacing: 6
-            ComboBox {
+            UiCombo {
                 objectName: "assignDrawingCombo"
                 id: assignDrawingCombo
                 width: 120
@@ -597,7 +597,7 @@ Rectangle {
                 valueRole: "number"
                 enabled: root.sheet !== null && count > 0
             }
-            Button {
+            UiButton {
                 objectName: "assignDrawingButton"
                 text: qsTr("Assign")
                 enabled: root.sheet !== null && assignDrawingCombo.count > 0
@@ -608,7 +608,7 @@ Rectangle {
                         root.showNotice(qsTr("Drawing %1 assigned").arg(number));
                 }
             }
-            Button {
+            UiButton {
                 objectName: "openArtworkButton"
                 text: qsTr("Open artwork")
                 enabled: root.bridge !== null && root.bridge.canOpenArtwork

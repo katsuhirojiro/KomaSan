@@ -80,7 +80,7 @@ Rectangle {
                         Layout.fillWidth: true
                         spacing: 4
 
-                        TextField {
+                        UiField {
                             id: nameField
                             objectName: "layerNameField"
                             Layout.fillWidth: true
@@ -90,14 +90,14 @@ Rectangle {
                             onEditingFinished: controller.renameLayerRow(row.index, text)
                         }
 
-                        ToolButton {
+                        UiButton {
                             objectName: "visibleToggle"
                             width: 26
                             height: 26
                             text: row.layerVisible ? "V" : "-"
                             onClicked: controller.setLayerVisible(row.index, !row.layerVisible)
                         }
-                        ToolButton {
+                        UiButton {
                             objectName: "lockToggle"
                             width: 26
                             height: 26
@@ -116,7 +116,7 @@ Rectangle {
                             color: "#8b929c"
                             font.pixelSize: 11
                         }
-                        Slider {
+                        UiSlider {
                             objectName: "opacitySlider"
                             Layout.fillWidth: true
                             from: 0
@@ -135,37 +135,37 @@ Rectangle {
             columnSpacing: 4
             rowSpacing: 4
 
-            Button {
+            UiButton {
                 objectName: "addRasterButton"
                 text: qsTr("+ Raster")
                 Layout.fillWidth: true
                 onClicked: controller.addRasterLayer()
             }
-            Button {
+            UiButton {
                 objectName: "addVectorButton"
                 text: qsTr("+ Vector")
                 Layout.fillWidth: true
                 onClicked: controller.addVectorLayer()
             }
-            Button {
+            UiButton {
                 objectName: "duplicateLayerButton"
                 text: qsTr("Dup")
                 Layout.fillWidth: true
                 onClicked: controller.duplicateActiveLayer()
             }
-            Button {
+            UiButton {
                 objectName: "deleteLayerButton"
                 text: qsTr("Delete")
                 Layout.fillWidth: true
                 onClicked: controller.deleteActiveLayer()
             }
-            Button {
+            UiButton {
                 objectName: "layerUpButton"
                 text: qsTr("Up")
                 Layout.fillWidth: true
                 onClicked: controller.moveLayerRowUp(controller.layerIndex)
             }
-            Button {
+            UiButton {
                 objectName: "layerDownButton"
                 text: qsTr("Down")
                 Layout.fillWidth: true

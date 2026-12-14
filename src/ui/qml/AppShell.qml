@@ -365,8 +365,9 @@ Rectangle {
                     Layout.leftMargin: 14
                     color: "#8B8882"
                     font.pixelSize: 12
+                    // The zoom is a factor: 0.71 is 71 %, not 1 %.
                     text: shell.editorItem() && shell.controller
-                          ? Math.round(shell.controller.zoom) + " %" : ""
+                          ? Math.round(shell.controller.zoom * 100) + " %" : ""
                 }
             }
         }

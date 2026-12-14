@@ -63,7 +63,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-            Slider {
+            UiSlider {
                 id: sizeSlider
                 objectName: "sizeSlider"
                 Layout.fillWidth: true
@@ -86,7 +86,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-            Slider {
+            UiSlider {
                 objectName: "opacitySlider"
                 Layout.fillWidth: true
                 from: 0.01
@@ -105,7 +105,7 @@ Rectangle {
         }
 
         // --- dynamics -----------------------------------------------------
-        Button {
+        UiButton {
             objectName: "dynamicsHeader"
             Layout.fillWidth: true
             flat: true
@@ -118,7 +118,7 @@ Rectangle {
             spacing: 4
 
             Label { text: qsTr("Pressure → width"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "pressureWidthSlider"
                 Layout.fillWidth: true
                 from: 0.0
@@ -127,7 +127,7 @@ Rectangle {
                 onMoved: if (studio.controller) studio.controller.toolPressureWidth = value
             }
             Label { text: qsTr("Pressure → density"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "pressureAlphaSlider"
                 Layout.fillWidth: true
                 from: 0.0
@@ -136,7 +136,7 @@ Rectangle {
                 onMoved: if (studio.controller) studio.controller.toolPressureAlpha = value
             }
             Label { text: qsTr("End taper"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "taperSlider"
                 Layout.fillWidth: true
                 from: 0.0
@@ -147,7 +147,7 @@ Rectangle {
         }
 
         // --- advanced -----------------------------------------------------
-        Button {
+        UiButton {
             objectName: "advancedHeader"
             Layout.fillWidth: true
             flat: true
@@ -160,7 +160,7 @@ Rectangle {
             spacing: 4
 
             Label { text: qsTr("Spacing"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "spacingSlider"
                 Layout.fillWidth: true
                 from: 0.02
@@ -169,7 +169,7 @@ Rectangle {
                 onMoved: if (studio.controller) studio.controller.toolSpacing = value
             }
             Label { text: qsTr("Edge hardness"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "hardnessSlider"
                 Layout.fillWidth: true
                 from: 0.0
@@ -178,7 +178,7 @@ Rectangle {
                 onMoved: if (studio.controller) studio.controller.toolHardness = value
             }
             Label { text: qsTr("Stabiliser"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "stabiliseSlider"
                 Layout.fillWidth: true
                 from: 0.0
@@ -187,7 +187,7 @@ Rectangle {
                 onMoved: if (studio.controller) studio.controller.toolStabilise = value
             }
             Label { text: qsTr("Prediction (ms)"); color: "#c9ced6"; font.pixelSize: 11 }
-            Slider {
+            UiSlider {
                 objectName: "predictSlider"
                 Layout.fillWidth: true
                 from: 0.0
@@ -195,7 +195,7 @@ Rectangle {
                 value: studio.controller ? studio.controller.toolPredictMs : 0.0
                 onMoved: if (studio.controller) studio.controller.toolPredictMs = value
             }
-            Button {
+            UiButton {
                 objectName: "resetToolButton"
                 Layout.fillWidth: true
                 text: qsTr("Reset this tool")

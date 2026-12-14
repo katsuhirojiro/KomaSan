@@ -48,6 +48,7 @@ set(KOMA_CANVAS_QML
     ../../src/ui/qml/UiButton.qml
     ../../src/ui/qml/UiField.qml
     ../../src/ui/qml/UiCombo.qml
+    ../../src/ui/qml/UiSlider.qml
     ../../src/ui/qml/AppShell.qml
     ../../src/ui/qml/ProjectBrowser.qml
     ../../src/ui/qml/NewProjectView.qml

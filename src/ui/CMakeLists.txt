@@ -53,6 +53,7 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/UiButton.qml
         qml/UiField.qml
         qml/UiCombo.qml
+        qml/UiSlider.qml
         qml/Theme.js
         qml/Koma/Controls/KomaButton.qml
         qml/Koma/Controls/KomaIconButton.qml

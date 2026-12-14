@@ -1036,6 +1036,55 @@ Rectangle {
                                     value: pageManager.pages.length > 0
                                            ? pageManager.pages.length : 6
                                     editable: true
+                                    implicitHeight: 40
+                                    font.pixelSize: 13
+                                    // The stock spin box is a pale pill; this is the
+                                    // dark inset the sheet's other fields are.
+                                    background: Rectangle {
+                                        color: "#1C1C1C"
+                                        radius: 2
+                                        border.width: 1
+                                        border.color: templatePageCount.activeFocus ? "#B0533A" : "#3E3E3E"
+                                    }
+                                    contentItem: TextInput {
+                                        text: templatePageCount.displayText
+                                        color: "#EFEDE7"
+                                        font: templatePageCount.font
+                                        horizontalAlignment: Qt.AlignHCenter
+                                        verticalAlignment: Qt.AlignVCenter
+                                        readOnly: !templatePageCount.editable
+                                        validator: templatePageCount.validator
+                                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                        onTextEdited: templatePageCount.contentItem.text = text
+                                    }
+                                    up.indicator: Rectangle {
+                                        x: parent.width - width - 4
+                                        y: 4
+                                        width: 20
+                                        height: parent.height / 2 - 5
+                                        radius: 2
+                                        color: templatePageCount.up.pressed ? "#2E2E2E" : "#262626"
+                                        Label {
+                                            anchors.centerIn: parent
+                                            text: "\u25B2"
+                                            color: "#C4C1BA"
+                                            font.pixelSize: 8
+                                        }
+                                    }
+                                    down.indicator: Rectangle {
+                                        x: parent.width - width - 4
+                                        y: parent.height / 2 + 1
+                                        width: 20
+                                        height: parent.height / 2 - 5
+                                        radius: 2
+                                        color: templatePageCount.down.pressed ? "#2E2E2E" : "#262626"
+                                        Label {
+                                            anchors.centerIn: parent
+                                            text: "\u25BC"
+                                            color: "#C4C1BA"
+                                            font.pixelSize: 8
+                                        }
+                                    }
                                 }
                                 UiButton {
                                     objectName: "pageManagerTemplateApply"
