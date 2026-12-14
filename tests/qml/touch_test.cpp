@@ -194,6 +194,17 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
                         *sample += QLatin1Char(' ') + child->objectName();
                 }
             };
+            if (auto* scroll = itemNamed(root, QStringLiteral("toolRailScroll"))) {
+                QString visual;
+                const auto children = scroll->childItems();
+                for (QQuickItem* child : children) {
+                    visual += QLatin1Char('[') + child->objectName() + QLatin1Char(':')
+                              + QString::number(child->childItems().size()) + QLatin1Char(']');
+                }
+                qInfo("[touch] scroll children=%lld visual=%s qobject=%lld",
+                      static_cast<long long>(children.size()), qPrintable(visual),
+                      static_cast<long long>(scroll->findChildren<QQuickItem*>().size()));
+            }
             if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
                 count(rail, onRail, &firstThree);
                 railNames = QStringLiteral(" rail: catalog=%1 buttons=%2 named=%3 log=%4")
