@@ -182,14 +182,13 @@ Item {
                 // catalogue entry, indexed into the catalogue.
                 model: 0
                 delegate: RailButton {
-                    // The button names itself when it arrives, from the rail's own
-                    // counter: delegates complete in model order, so the names are
-                    // the catalogue's order, and nothing depends on the repeater's
-                    // index being visible inside an inline component.
-                    Component.onCompleted: {
-                        objectName = "railBrush" + rail.brushButtons;
-                        rail.brushButtons++;
-                    }
+                    required property int index
+                    // The name is the catalogue index, not a completion counter: a
+                    // delegate that arrives out of order must still be the brush it
+                    // draws, and a test that looks for railBrush2 must find the third
+                    // brush or nothing.
+                    objectName: "railBrush" + index
+                    Component.onCompleted: rail.brushButtons++
                     Component.onDestruction: rail.brushButtons--
                     iconKind: rail.iconFor(rail.catalog[index].name)
                     active: rail.controller && rail.controller.brushIndex === index
@@ -217,10 +216,9 @@ Item {
                 id: modeRepeater
                 model: 0
                 delegate: RailButton {
-                    Component.onCompleted: {
-                        objectName = "railMode" + rail.modeButtons;
-                        rail.modeButtons++;
-                    }
+                    required property int index
+                    objectName: "railMode" + index
+                    Component.onCompleted: rail.modeButtons++
                     Component.onDestruction: rail.modeButtons--
                     iconKind: 8 + index      // freehand, line, curve, select
                     active: rail.controller && rail.controller.toolMode === index
