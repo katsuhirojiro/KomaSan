@@ -28,10 +28,6 @@
 //    makes a 1 px line placeable); a tap without a drag seeks to the point that
 //    was touched. Both end up calling the controller, never a local copy.
 
-// The delegates below are compiled as bound components: they name themselves and
-// count themselves through the rail they belong to, which an unbound delegate
-// cannot see.
-pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -187,11 +183,10 @@ Item {
                 // catalogue entry, indexed into the catalogue.
                 model: 0
                 delegate: RailButton {
-                    required property int index
                     // The name is the catalogue index, not a completion counter: a
                     // delegate that arrives out of order must still be the brush it
                     // draws, and a test that looks for railBrush2 must find the third
-                    // brush or nothing.
+                    // brush or nothing. `index` is the Repeater's own context.
                     objectName: "railBrush" + index
                     Component.onCompleted: rail.brushButtons++
                     Component.onDestruction: rail.brushButtons--
@@ -221,7 +216,6 @@ Item {
                 id: modeRepeater
                 model: 0
                 delegate: RailButton {
-                    required property int index
                     objectName: "railMode" + index
                     Component.onCompleted: rail.modeButtons++
                     Component.onDestruction: rail.modeButtons--

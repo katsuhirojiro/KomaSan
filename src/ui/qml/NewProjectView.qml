@@ -72,7 +72,7 @@ Rectangle {
                 Label {
                     text: card.subtitle
                     color: "#8B8882"
-                    font.pixelSize: 11.5
+                    font.pixelSize: 12
                     wrapMode: Text.WordWrap
                     width: parent.width
                 }
@@ -262,7 +262,7 @@ Rectangle {
                     Label {
                         text: qsTr("A project is a document. The type decides what the shell opens with.")
                         color: "#8B8882"
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                     }
                 }
                 UiButton {
@@ -510,7 +510,7 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         color: "#6B6862"
-                        font.pixelSize: 11.5
+                        font.pixelSize: 12
                         wrapMode: Text.WordWrap
                         text: assistant.physicalWidthMm() + " \u00D7 " + assistant.physicalHeightMm()
                               + qsTr(" mm at ") + (parseInt(dpiField.text) || 72) + qsTr(" dpi")
