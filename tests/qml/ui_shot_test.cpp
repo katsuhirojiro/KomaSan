@@ -95,20 +95,20 @@ bool openShell(SheetRig& rig) {
 
 //! The editor inside the shell: the window that hosts the three workspaces.
 QObject* editorOf(QObject* shell) {
-    QObject* editor = nullptr;
     if (!shell) return nullptr;
-    if (!QMetaObject::invokeMethod(shell, "editorItem", Q_RETURN_ARG(QObject*, editor)))
-        return nullptr;
-    return editor;
+    QObject* loader = shell->findChild<QObject*>(QStringLiteral("editorLoader"));
+    if (!loader) return nullptr;
+    return loader->property("item").value<QObject*>();
 }
 
-//! Put the application in front of one workspace, the way the View menu does.
+//! Put the application in front of one workspace, through the shell's own function —
+//! the same door the View menu opens.
 bool show(QObject* shell, int workspace) {
+    if (!shell) return false;
+    QMetaObject::invokeMethod(shell, "setWorkspace", Q_ARG(QVariant, workspace));
+    pump(240);
     QObject* editor = editorOf(shell);
-    if (!editor) return false;
-    editor->setProperty("workspace", workspace);
-    pump(200);
-    return editor->property("workspace").toInt() == workspace;
+    return editor && editor->property("workspace").toInt() == workspace;
 }
 
 static void drawSomething(SheetRig& rig) {
