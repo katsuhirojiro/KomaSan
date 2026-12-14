@@ -179,14 +179,27 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
         // The list of names the rail actually holds, so a missing control reports
         // what is there instead of only what is not.
         QString railNames;
-        if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
-            railNames = QStringLiteral(" rail: buttons=%1 brushButtons=%2 log=[%3]")
-                            .arg(rail->property("brushCount").toInt())
-                            .arg(rail->property("brushButtons").toInt())
-                            .arg(rail->property("dressLog").toString());
-            for (QQuickItem* child : rail->findChildren<QQuickItem*>()) {
-                if (!child->objectName().isEmpty()) railNames += QLatin1Char(' ') + child->objectName();
+        {
+            // Count the named tools, on the rail and in the whole tree: a name that
+            // exists on an item and not in the tree is a different fault from a name
+            // that was never written.
+            int onRail = 0;
+            int inTree = 0;
+            QString firstThree;
+            auto count = [](QObject* from, int& named, QString* sample) {
+                for (QQuickItem* child : from->findChildren<QQuickItem*>()) {
+                    if (!child->objectName().startsWith(QStringLiteral("railBrush"))) continue;
+                    ++named;
+                    if (sample && sample->count(QLatin1Char(' ')) < 3)
+                        *sample += QLatin1Char(' ') + child->objectName();
+                }
+            };
+            if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
+                count(rail, onRail, &firstThree);
+                railNames = QStringLiteral(" railBrush%1 on rail [%2]").arg(onRail).arg(firstThree.trimmed());
             }
+            count(root, inTree, nullptr);
+            railNames += QStringLiteral(" %1 in tree").arg(inTree);
         }
         QVERIFY2(item, qPrintable(QStringLiteral("no control named %1 (%2)")
                                       .arg(QString::fromLatin1(target.name), railNames)));
