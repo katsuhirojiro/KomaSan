@@ -46,6 +46,16 @@ Item {
     // pixels, at the same distance from the canvas as the design sheet.
     implicitWidth: 140
 
+    Rectangle {
+        anchors.fill: parent
+        color: "#1E1E1E"
+    }
+    Rectangle {
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        width: 1
+        color: "#3E3E3E"
+    }
+
     // --- the tools ---------------------------------------------------------
     readonly property var catalog: controller ? controller.brushCatalog() : []
     readonly property int brushCount: catalog.length
@@ -108,12 +118,12 @@ Item {
         property string caption: ""
         signal activated()
 
-        width: 52
-        height: 52
+        width: 44
+        height: 44
 
         Rectangle {
             anchors.fill: parent
-            radius: 9
+            radius: 4
             color: button.active ? "#3A302B" : "transparent"
             border.width: button.active ? 1 : 0
             border.color: "#B0533A"
@@ -132,8 +142,8 @@ Item {
         }
         ToolIcon {
             anchors.centerIn: parent
-            width: 26
-            height: 26
+            width: 22
+            height: 22
             kind: button.iconKind
             ink: button.active ? "#EFEDE7" : "#C4C1BA"
         }
@@ -433,6 +443,45 @@ Item {
         id: readoutTimer
         interval: 1400
         onTriggered: rail.readoutVisible = false
+    }
+
+    // The brush in hand, in words, at the foot of the rail: the one place a name is
+    // needed while drawing, and one tap from the brush list. (The approved sheet
+    // prints it as the family over the brush's name.)
+    Item {
+        id: brushIdentity
+        objectName: "brushIdentity"
+        anchors { left: tools.right; right: parent.right; bottom: parent.bottom }
+        anchors.bottomMargin: 10
+        anchors.leftMargin: 2
+        height: 42
+
+        UiButton {
+            objectName: "activeBrushLabel"
+            anchors.fill: parent
+            quiet: true
+            compact: true
+            text: rail.controller ? rail.controller.toolName : ""
+            onClicked: rail.openBrushMenu()
+            contentItem: Column {
+                spacing: 1
+                leftPadding: 8
+                Label {
+                    text: rail.controller ? rail.controller.toolModeNames[rail.controller.toolMode] : ""
+                    color: "#6B6862"
+                    font.pixelSize: 10
+                    width: parent.width
+                    elide: Text.ElideRight
+                }
+                Label {
+                    text: rail.controller ? rail.controller.toolName : ""
+                    color: "#C4C1BA"
+                    font.pixelSize: 12
+                    width: parent.width
+                    elide: Text.ElideRight
+                }
+            }
+        }
     }
 
     BrushMenu {

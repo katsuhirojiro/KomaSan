@@ -1,0 +1,127 @@
+// Koma-San — interface shots.
+//
+// SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// What this does: it opens the *real* window at the tablet's size, puts the real
+// controllers behind it, makes a couple of marks so the canvas is not empty, and
+// writes a PNG of each screen.
+//
+// Why it exists: a design that is only described is not a design that was built.
+// These images are the evidence the interface can be compared with the approved
+// mockups, and they are produced by the same code the APK runs — not by a drawing
+// script that imitates it.
+#include "canvas_controller.h"
+#include "controller.h"
+#include "sheet_rig.h"
+#include "thumbnail_provider.h"
+
+#include <QDir>
+#include <QImage>
+#include <QtTest>
+
+using koma::tests::SheetRig;
+using koma::tests::itemNamed;
+using koma::tests::pump;
+
+namespace {
+
+QString shotsDirectory() {
+    QDir dir(QDir::currentPath() + QStringLiteral("/shots"));
+    dir.mkpath(QStringLiteral("."));
+    return dir.absolutePath();
+}
+
+void save(SheetRig& rig, const QString& path) {
+    // Two frames: one to lay out, one to draw. A QML window that has never
+    // rendered has never polished its delegates.
+    (void)rig.view.grabWindow();
+    pump(120);
+    const QImage image = rig.view.grabWindow();
+    QVERIFY(!image.isNull());
+    QVERIFY(image.save(path));
+    qInfo().noquote() << "shot:" << path << image.width() << image.height();
+}
+
+}  // namespace
+
+class UiShotTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void illustration();
+    void animate();
+    void xsheet();
+    void pages();
+};
+
+static void drawSomething(SheetRig& rig) {
+    auto* root = rig.root();
+    auto* canvasItem = itemNamed(root, QStringLiteral("canvasItem"));
+    if (!canvasItem) return;
+    const QPointF origin = canvasItem->mapToScene(QPointF(0, 0));
+    const QPointF from = origin + QPointF(canvasItem->width() * 0.32, canvasItem->height() * 0.30);
+    const QPointF to = origin + QPointF(canvasItem->width() * 0.66, canvasItem->height() * 0.62);
+    QTest::mousePress(&rig.view, Qt::LeftButton, Qt::NoModifier, from.toPoint());
+    pump(16);
+    for (int i = 1; i <= 24; ++i) {
+        const QPointF p = from + (to - from) * (i / 24.0)
+                        + QPointF(0, qSin(i * 0.6) * 26);
+        QTest::mouseMove(&rig.view, p.toPoint());
+        pump(8);
+    }
+    QTest::mouseRelease(&rig.view, Qt::LeftButton, Qt::NoModifier, to.toPoint());
+    pump(120);
+}
+
+void UiShotTest::illustration() {
+    SheetRig rig;
+    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
+    QVERIFY(rig.canvas.newIllustration(1600, 1200));
+    pump(200);
+    drawSomething(rig);
+    rig.root()->setProperty("workspace", 0);
+    pump(160);
+    save(rig, shotsDirectory() + QStringLiteral("/01-illustration.png"));
+}
+
+void UiShotTest::animate() {
+    SheetRig rig;
+    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
+    QVERIFY(rig.canvas.newIllustration(1600, 1200));
+    rig.canvas.ensureAnimationForPage();
+    pump(200);
+    drawSomething(rig);
+    rig.root()->setProperty("workspace", 2);
+    rig.root()->setProperty("sheetOpen", false);
+    pump(200);
+    save(rig, shotsDirectory() + QStringLiteral("/02-animate.png"));
+}
+
+void UiShotTest::xsheet() {
+    SheetRig rig;
+    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
+    QVERIFY(rig.canvas.newIllustration(1600, 1200));
+    rig.canvas.ensureAnimationForPage();
+    pump(200);
+    drawSomething(rig);
+    QVERIFY(rig.showSheet());
+    pump(260);
+    save(rig, shotsDirectory() + QStringLiteral("/03-xsheet.png"));
+}
+
+void UiShotTest::pages() {
+    SheetRig rig;
+    QVERIFY2(rig.open(1920, 1200), qPrintable(rig.lastError));
+    QVERIFY(rig.canvas.newIllustration(1600, 1200));
+    pump(150);
+    drawSomething(rig);
+    rig.canvas.addPage();
+    rig.canvas.addPage();
+    rig.root()->setProperty("workspace", 1);
+    rig.root()->setProperty("pageManagerOpen", true);
+    pump(320);
+    save(rig, shotsDirectory() + QStringLiteral("/04-pages.png"));
+}
+
+QTEST_MAIN(UiShotTest)
+#include "ui_shot_test.moc"

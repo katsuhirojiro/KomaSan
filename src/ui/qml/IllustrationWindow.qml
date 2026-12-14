@@ -139,18 +139,24 @@ Rectangle {
             return
         }
         if (action === "open") {
-            if (filePathField.text.length === 0) {
-                root.errorText(qsTr("Type a file name to open"))
+            const path = root.pendingOpenPath.length > 0
+                    ? root.pendingOpenPath
+                    : (root.controller ? root.controller.currentPath : "")
+            if (path.length === 0) {
+                root.errorText(qsTr("Choose a project in File \u203A Open"))
                 return
             }
-            if (root.controller.load(filePathField.text)) {
+            if (root.controller.load(path)) {
                 root.workspace = 0
-                root.errorText(qsTr("Opened %1").arg(filePathField.text))
+                root.errorText(qsTr("Opened %1").arg(path))
+                root.pendingOpenPath = ""
             }
         }
     }
 
     property string pendingAction: ""
+    //! A path waiting for the unsaved-work question to be answered.
+    property string pendingOpenPath: ""
     //! The X-sheet is a session, not a workspace (design D.8): it opens over the
     //! canvas and closes back to the exact frame the artist was drawing.
     property bool sheetOpen: false
@@ -245,232 +251,42 @@ Rectangle {
     }
 
 
-    // A compact control. The default Button on a tablet is a 44-48 px pill, which
-    // multiplied by two rows of them ate a fifth of a 1080 px screen before the
-    // canvas got anything. Same control, less of it: the touch target stays at the
-    // 30 px minimum a finger can be expected to hit, and the whole header is 80 px.
-    component Chip: Button {
-        implicitHeight: 30
-        implicitWidth: Math.max(46, contentItem.implicitWidth + 18)
-        font.pixelSize: 12
-        leftPadding: 8
-        rightPadding: 8
-        topPadding: 2
-        bottomPadding: 2
-        focusPolicy: Qt.NoFocus
+    // The approved control, short form: used inside panels and bars, where a
+    // 36 px dialog button would be too tall for the row it sits in.
+    component Chip: UiUiButton {
+        compact: true
+    }
+
+    // A sentence about what just happened ("Opened …", "Hold extended to frame 9"),
+    // at the bottom edge, over the canvas, gone in four seconds. Not a bar: a bar
+    // would move the artwork every time something was said.
+    Rectangle {
+        objectName: "statusToast"
+        visible: statusLabel.text.length > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 16
+        height: 30
+        width: statusLabel.implicitWidth + 26
+        radius: 2
+        color: "#1C1C1C"
+        border.width: 1
+        border.color: "#3E3E3E"
+        z: 50
+
+        Label {
+            id: statusLabel
+            objectName: "statusLabel"
+            anchors.centerIn: parent
+            color: "#C4C1BA"
+            font.pixelSize: 12
+            text: ""
+        }
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-
-        // --- one header row: workspaces, the document, the brush in hand -----
-        // One row, 40 px. The menus live in the shell's menu bar; the file verbs
-        // live in the second row's right-hand end; the six tool modes live in the
-        // rail, where the tools are. Nothing here repeats anything else.
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            color: "#101216"
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 6
-
-                Chip {
-                    objectName: "workspaceIllustration"
-                    text: qsTr("Illustration")
-                    checkable: true
-                    checked: root.workspace === 0
-                    onClicked: root.workspace = 0
-                }
-                Chip {
-                    objectName: "workspaceStoryboard"
-                    text: qsTr("Multi page")
-                    checkable: true
-                    checked: root.workspace === 1
-                    onClicked: root.workspace = 1
-                }
-                Chip {
-                    objectName: "workspaceAnimate"
-                    text: qsTr("Animate")
-                    checkable: true
-                    checked: root.workspace === 2
-                    onClicked: {
-                        root.workspace = 2
-                        if (root.controller && !root.controller.pageHasAnimation())
-                            root.controller.ensureAnimationForPage()
-                    }
-                }
-
-                Label {
-                    objectName: "dirtyLabel"
-                    id: dirtyLabel
-                    text: root.controller && root.controller.dirty ? "\u25CF" : ""
-                    color: "#e0a24a"
-                    font.pixelSize: 13
-                }
-                Label {
-                    objectName: "workspaceLabel"
-                    color: "#8B8882"
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: 220
-                    text: root.workspaceName() + qsTr(" \u2014 ") +
-                          (root.controller ? root.controller.pageName : "")
-                }
-
-                // The brush in hand, by name, one tap from the brush menu.
-                Chip {
-                    objectName: "activeBrushLabel"
-                    id: activeBrushLabel
-                    flat: true
-                    text: root.controller ? root.controller.toolName : ""
-                    onClicked: toolRail.openBrushMenu()
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Chip {
-                    objectName: "layersButton"
-                    text: qsTr("Layers")
-                    checkable: true
-                    checked: root.sidePanelOpen
-                    onClicked: root.sidePanelOpen = checked
-                    visible: root.workspace === 0
-                }
-                Chip {
-                    objectName: "handedButton"
-                    text: root.leftHanded ? qsTr("Left-handed") : qsTr("right-handed")
-                    checkable: true
-                    checked: root.leftHanded
-                    onClicked: root.leftHanded = checked
-                }
-                Label {
-                    id: statusLabel
-                    objectName: "statusLabel"
-                    color: "#e0a04a"
-                    font.pixelSize: 12
-                    Layout.preferredWidth: 180
-                    elide: Text.ElideRight
-                    text: ""
-                }
-            }
-        }
-
-        // --- second header row: history, view, and the file verbs ------------
-        // The brush ComboBox and the six mode pills that used to live here were a
-        // second copy of the rail: the rail already names every brush and every
-        // mode, one thumb away. What is left is what the rail cannot say - undo,
-        // redo, the camera, and where the document is saved.
-        Rectangle {
-            objectName: "toolbar"
-            visible: root.workspace === 0
-            Layout.fillWidth: true
-            Layout.preferredHeight: visible ? 38 : 0
-            color: "#161920"
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 6
-
-                Chip {
-                    objectName: "undoButton"
-                    text: qsTr("\u21B6")
-                    implicitWidth: 36
-                    enabled: root.controller ? root.controller.canUndo : false
-                    onClicked: root.controller.undo()
-                }
-                Chip {
-                    objectName: "redoButton"
-                    text: qsTr("\u21B7")
-                    implicitWidth: 36
-                    enabled: root.controller ? root.controller.canRedo : false
-                    onClicked: root.controller.redo()
-                }
-
-                Chip {
-                    objectName: "zoomOutButton"
-                    text: "\u2212"
-                    implicitWidth: 32
-                    onClicked: root.controller.zoomAt(canvasArea.width / 2,
-                                                     canvasArea.height / 2,
-                                                     root.controller.zoom / 1.25)
-                }
-                Label {
-                    objectName: "zoomLabel"
-                    text: root.controller ? Math.round(root.controller.zoom * 100) + "%" : ""
-                    color: "#9aa0a6"
-                    font.pixelSize: 12
-                    Layout.preferredWidth: 44
-                    horizontalAlignment: Text.AlignHCenter
-                }
-                Chip {
-                    objectName: "zoomInButton"
-                    text: "+"
-                    implicitWidth: 32
-                    onClicked: root.controller.zoomAt(canvasArea.width / 2,
-                                                     canvasArea.height / 2,
-                                                     root.controller.zoom * 1.25)
-                }
-                Chip {
-                    objectName: "fitButton"
-                    text: qsTr("Fit")
-                    onClicked: root.controller.zoomToFit()
-                }
-                Chip {
-                    objectName: "rotateButton"
-                    text: qsTr("Rotate")
-                    onClicked: root.controller.rotateBy(90)
-                }
-
-                Item { Layout.fillWidth: true }
-
-                // The path is typed rather than chosen: a real file chooser is still
-                // the outstanding item of docs 22, and pretending otherwise would
-                // hide it.
-                TextField {
-                    objectName: "filePathField"
-                    id: filePathField
-                    Layout.preferredWidth: 220
-                    implicitHeight: 28
-                    font.pixelSize: 12
-                    placeholderText: qsTr("/path/to/project.koma")
-                    text: root.controller ? root.controller.currentPath : ""
-                    selectByMouse: true
-                }
-                Chip {
-                    objectName: "saveButton"
-                    id: saveButton
-                    text: qsTr("Save")
-                    enabled: root.controller !== null &&
-                             (root.controller.dirty || root.controller.currentPath.length > 0)
-                    onClicked: {
-                        if (!root.controller) return
-                        if (filePathField.text.length > 0)
-                            root.controller.setCurrentPath(filePathField.text)
-                        root.saveNow()
-                    }
-                }
-                Chip {
-                    objectName: "openButton"
-                    id: openButton
-                    text: qsTr("Open")
-                    onClicked: root.requestReplaceDocument("open")
-                }
-                Chip {
-                    objectName: "newDocumentButton"
-                    id: newDocumentButton
-                    text: qsTr("New")
-                    onClicked: root.requestReplaceDocument("new")
-                }
-            }
-        }
-
         RowLayout {
             objectName: "canvasRow"
             // Left-handed layout mirrors the *row*, not the things in it: the
@@ -553,42 +369,42 @@ Rectangle {
                             color: "#c9ced6"
                             font.pixelSize: 11
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorLeftButton"
                             text: "←"
                             onClicked: root.controller.nudgeSelectedVector(-10, 0)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorRightButton"
                             text: "→"
                             onClicked: root.controller.nudgeSelectedVector(10, 0)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorUpButton"
                             text: "↑"
                             onClicked: root.controller.nudgeSelectedVector(0, -10)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorDownButton"
                             text: "↓"
                             onClicked: root.controller.nudgeSelectedVector(0, 10)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorScaleUpButton"
                             text: qsTr("Bigger")
                             onClicked: root.controller.scaleSelectedVectorBy(1.1)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorScaleDownButton"
                             text: qsTr("Smaller")
                             onClicked: root.controller.scaleSelectedVectorBy(1 / 1.1)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorRotateButton"
                             text: qsTr("Turn 15°")
                             onClicked: root.controller.rotateSelectedVectorBy(15)
                         }
-                        Button {
+                        UiButton {
                             objectName: "vectorDeleteButton"
                             text: qsTr("Delete")
                             onClicked: root.controller.deleteSelectedVector()
@@ -698,7 +514,7 @@ Rectangle {
                                     font.bold: true
                                     text: qsTr("Layers on this page")
                                 }
-                                Button {
+                                UiButton {
                                     objectName: "closeLayerSheetButton"
                                     text: qsTr("Done")
                                     onClicked: root.layersOpen = false
@@ -747,7 +563,7 @@ Rectangle {
                         id: sheetLoader
                         objectName: "sheetLoader"
                         anchors { fill: parent; topMargin: 44 }
-                        source: root.sheet ? "qrc:/XSheetView.qml" : ""
+                        source: root.sheet ? "XSheetView.qml" : ""
                         onLoaded: {
                             if (!item) return;
                             item.sheet = root.sheet;
@@ -767,7 +583,7 @@ Rectangle {
                             text: root.controller
                                   ? qsTr("X-sheet of %1").arg(root.controller.pageName) : ""
                         }
-                        Button {
+                        UiButton {
                             objectName: "closeSheetButton"
                             anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                             text: qsTr("Back to drawing")
@@ -935,7 +751,7 @@ Rectangle {
                                 horizontalAlignment: Text.AlignRight
                                 text: root.controller ? root.controller.currentPath : ""
                             }
-                            Button {
+                            UiButton {
                                 objectName: "closePageManagerButton"
                                 width: 32; height: 32
                                 text: "\u00d7"
@@ -1067,7 +883,7 @@ Rectangle {
 
                             // The one clay button on the screen: opening the page you
                             // selected is what this screen is for.
-                            Button {
+                            UiButton {
                                 id: openPageButton
                                 objectName: "pageManagerOpenButton"
                                 height: 44
@@ -1088,29 +904,29 @@ Rectangle {
                                     verticalAlignment: Text.AlignVCenter
                                 }
                             }
-                            Button {
+                            UiButton {
                                 objectName: "pageManagerAddButton"
                                 height: 44; text: qsTr("Add page")
                                 onClicked: pageManager.act(() => root.controller.addPage())
                             }
-                            Button {
+                            UiButton {
                                 objectName: "pageManagerDuplicateButton"
                                 height: 44; text: qsTr("Duplicate")
                                 onClicked: pageManager.act(() => root.controller.duplicatePage())
                             }
-                            Button {
+                            UiButton {
                                 objectName: "pageManagerDeleteButton"
                                 height: 44; text: qsTr("Delete")
                                 enabled: pageManager.pages.length > 1
                                 onClicked: pageManager.act(() => root.controller.deletePage())
                             }
-                            Button {
+                            UiButton {
                                 objectName: "pageManagerUpButton"
                                 height: 44; text: "\u2190"
                                 enabled: pageManager.selectedPage > 0
                                 onClicked: pageManager.act(() => root.controller.movePageUp())
                             }
-                            Button {
+                            UiButton {
                                 objectName: "pageManagerDownButton"
                                 height: 44; text: "\u2192"
                                 enabled: pageManager.selectedPage < pageManager.pages.length - 1
@@ -1119,7 +935,7 @@ Rectangle {
 
                             // Renaming the page you are looking at is the one page
                             // operation that needs a word rather than a tap.
-                            TextField {
+                            UiField {
                                 id: renameField
                                 objectName: "pageRenameField"
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1142,7 +958,7 @@ Rectangle {
                             }
 
                             // The template: one image, stored once, on every page.
-                            Button {
+                            UiButton {
                                 objectName: "importTemplateButton"
                                 height: 44
                                 text: pageManager.templateInfo ? qsTr("Replace template…")
@@ -1200,7 +1016,7 @@ Rectangle {
                                 text: qsTr("A PNG, JPG or TIFF from this device. It is stored "
                                          + "once and linked from a locked layer on every page.")
                             }
-                            TextField {
+                            UiField {
                                 id: templatePathField
                                 objectName: "templatePathField"
                                 width: parent.width
@@ -1218,7 +1034,7 @@ Rectangle {
                                            ? pageManager.pages.length : 6
                                     editable: true
                                 }
-                                Button {
+                                UiButton {
                                     objectName: "pageManagerTemplateApply"
                                     height: 40
                                     text: qsTr("Make pages")
@@ -1303,12 +1119,12 @@ Rectangle {
                     elide: Text.ElideRight
                     text: root.controller ? root.controller.recoverableSummary : ""
                 }
-                Button {
+                UiButton {
                     objectName: "recoveryAcceptButton"
                     text: qsTr("Recover")
                     onClicked: if (root.controller) root.controller.recoverLastSnapshot()
                 }
-                Button {
+                UiButton {
                     objectName: "recoveryDiscardButton"
                     text: qsTr("Discard")
                     onClicked: if (root.controller) root.controller.discardRecoverableWork()
@@ -1336,7 +1152,7 @@ Rectangle {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
-                Button {
+                UiButton {
                     objectName: "returnToSheetButton"
                     id: returnToSheetButton
                     text: qsTr("◂ Back to X-sheet")
@@ -1356,7 +1172,7 @@ Rectangle {
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
                 spacing: 6
-                Button {
+                UiButton {
                     objectName: "pagePrevButton"
                     text: "◀"
                     enabled: root.controller && root.controller.pageIndex > 0
@@ -1371,7 +1187,7 @@ Rectangle {
                                 .arg(root.controller.pageIndex + 1).arg(root.controller.pageCount)
                           : ""
                 }
-                Button {
+                UiButton {
                     objectName: "pageNextButton"
                     text: "▶"
                     enabled: root.controller
@@ -1379,12 +1195,12 @@ Rectangle {
                     onClicked: root.controller.selectPage(root.controller.pageIndex + 1)
                 }
                 Item { Layout.fillWidth: true }
-                Button {
+                UiButton {
                     objectName: "storyboardLayersButton"
                     text: qsTr("Layers")
                     onClicked: root.layersOpen = true
                 }
-                Button {
+                UiButton {
                     objectName: "storyboardPagesButton"
                     text: qsTr("Pages\u2026")
                     onClicked: root.pageManagerOpen = true
@@ -1416,12 +1232,12 @@ Rectangle {
                 LayoutMirroring.enabled: root.leftHanded
                 LayoutMirroring.childrenInherit: false
 
-                Button {
+                UiButton {
                     objectName: "animatePrevButton"
                     text: "◀"
                     onClicked: if (root.sheet) root.sheet.stepFrame(-1)
                 }
-                Button {
+                UiButton {
                     objectName: "animatePlayButton"
                     text: root.sheet && root.sheet.playing ? qsTr("Pause") : qsTr("Play")
                     highlighted: root.sheet && root.sheet.playing
@@ -1434,7 +1250,7 @@ Rectangle {
                         root.sheet.togglePlayback();
                     }
                 }
-                Button {
+                UiButton {
                     objectName: "animateNextButton"
                     text: "▶"
                     onClicked: if (root.sheet) root.sheet.stepFrame(1)
@@ -1462,12 +1278,12 @@ Rectangle {
 
                 Item { Layout.fillWidth: true }
 
-                Button {
+                UiButton {
                     objectName: "drawingPrevButton"
                     text: qsTr("\u25C0 drawing")
                     onClicked: if (root.sheet) root.sheet.selectPreviousDrawing()
                 }
-                Button {
+                UiButton {
                     objectName: "drawingNextButton"
                     text: qsTr("drawing \u25B6")
                     onClicked: if (root.sheet) root.sheet.selectNextDrawing()
@@ -1477,25 +1293,25 @@ Rectangle {
                 // second — the way a hand flips paper. Release, and you are back on
                 // the drawing you were on. It moves the frame, because that is what
                 // checking a drawing against the previous one *is*.
-                Button {
+                UiButton {
                     objectName: "flipButton"
                     text: qsTr("Flip")
                     enabled: root.controller !== null && root.controller.pageHasAnimation()
                     onDownChanged: down ? root.startFlip() : root.stopFlip()
                 }
-                Button {
+                UiButton {
                     objectName: "onionButton"
                     text: qsTr("Onion")
                     checkable: true
                     checked: root.onionEnabled
                     onClicked: root.onionEnabled = checked
                 }
-                Button {
+                UiButton {
                     objectName: "animateLayersButton"
                     text: qsTr("Layers")
                     onClicked: root.layersOpen = true
                 }
-                Button {
+                UiButton {
                     objectName: "animateSheetButton"
                     text: qsTr("X-sheet")
                     onClicked: root.sheetOpen = true
@@ -1504,7 +1320,7 @@ Rectangle {
                 // this is which column the pen is on, and it does not move time.
                 RowLayout {
                     spacing: 2
-                    Button {
+                    UiButton {
                         objectName: "animateLevelPrevButton"
                         text: "\u25C0"
                         enabled: root.controller && root.controller.animateLevelCount > 1
@@ -1522,14 +1338,14 @@ Rectangle {
                                             : qsTr("Column %1")
                                                   .arg(root.controller.animateLevel + 1)))
                     }
-                    Button {
+                    UiButton {
                         objectName: "animateLevelNextButton"
                         text: "\u25B6"
                         enabled: root.controller && root.controller.animateLevelCount > 1
                         onClicked: if (root.controller) root.controller.stepAnimateLevel(1)
                     }
                 }
-                Button {
+                UiButton {
                     objectName: "animateMoreButton"
                     text: qsTr("\u22EF")
                     onClicked: moreMenu.popup()
@@ -1601,7 +1417,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 8
                 Item { Layout.fillWidth: true }
-                Button {
+                UiButton {
                     objectName: "unsavedSaveButton"
                     id: unsavedSaveButton
                     text: qsTr("Save")
@@ -1614,7 +1430,7 @@ Rectangle {
                         // unsaved as it was: nothing is quietly marked clean.
                     }
                 }
-                Button {
+                UiButton {
                     objectName: "unsavedDiscardButton"
                     id: unsavedDiscardButton
                     text: qsTr("Discard")
@@ -1624,7 +1440,7 @@ Rectangle {
                         root.runPending(root.pendingAction)
                     }
                 }
-                Button {
+                UiButton {
                     objectName: "unsavedCancelButton"
                     id: unsavedCancelButton
                     text: qsTr("Cancel")

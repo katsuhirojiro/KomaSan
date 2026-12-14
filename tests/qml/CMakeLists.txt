@@ -241,6 +241,25 @@ set_tests_properties(design_ui_test PROPERTIES
 # the selection's relationship to the artwork), the Pages grid with real previews
 # and a working action bar, one template asset linked from every page, and the New
 # project settings reaching the document and surviving a save/reopen.
+# The interface itself, rendered at the tablet's size, one PNG per screen. These
+# images are how the shipped window is compared with the approved mockups — by
+# looking at it, not by describing it.
+qt_add_executable(ui_shot_test ui_shot_test.cpp
+    ${KOMA_CANVAS_SOURCES}
+    ../../src/ui/qml/controller.cpp
+    ../../src/ui/qml/thumbnail_provider.cpp
+    ../../src/ui/qml/workspace_bridge.cpp)
+target_include_directories(ui_shot_test PRIVATE ../../src/ui/qml)
+target_link_libraries(ui_shot_test PRIVATE
+    koma_core koma_anim_xsheet Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+qt_add_resources(ui_shot_test "ui_shot_test_qml"
+    PREFIX "/"
+    BASE ../../src/ui/qml
+    FILES ${KOMA_CANVAS_QML} ../../src/ui/qml/XSheetView.qml)
+add_test(NAME ui_shot_test COMMAND ui_shot_test)
+set_tests_properties(ui_shot_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 qt_add_executable(approved_ui_test approved_ui_test.cpp
     ${KOMA_CANVAS_SOURCES}
     ../../src/ui/qml/controller.cpp

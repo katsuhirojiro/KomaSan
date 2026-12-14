@@ -16,8 +16,14 @@ jobs:
   build-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # The shots step commits the rendered interface back to the branch it built.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
 
       - name: Python for aqt
         uses: actions/setup-python@v5
@@ -137,6 +143,37 @@ jobs:
                 | sed 's/^/::error::  /' | head -30
             fi
           done
+          exit 0
+
+      # The interface, rendered by the shipped code at the tablet's size. The
+      # images are committed back so the window can be *looked at* — by the
+      # reviewer and by the next change — instead of being described in prose.
+      - name: Interface shots
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          rm -rf build/shots
+          ./build/tests/qml/ui_shot_test -v1 > /tmp/shots.log 2>&1
+          rc=$?
+          echo "::notice::ui_shot_test exit ${rc}"
+          ls -l build/shots 2>/dev/null | head -12
+          grep -E "^FAIL!|shot:" /tmp/shots.log | cut -c1-190 | sed 's/^/::notice::  /' | head -12
+          mkdir -p docs/design/shots
+          if ls build/shots/*.png >/dev/null 2>&1; then
+            cp build/shots/*.png docs/design/shots/
+            git config user.name "Koma-San CI"
+            git config user.email "ci@komasan.invalid"
+            git add -A docs/design/shots
+            if ! git diff --cached --quiet; then
+              git commit -q -m "shots: the interface as built (rendered by ui_shot_test)"
+              git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+              git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::could not publish the shots"
+            fi
+          fi
           exit 0
 
       - name: Qt-free core, bridge and QML runtime tests
