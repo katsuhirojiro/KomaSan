@@ -156,7 +156,9 @@ Item {
 
     component RailButton: Item {
         id: button
-        objectName: ""
+        // No objectName default here: a binding written inside the component wins
+        // over the name the rail gives the button, so the whole column would be
+        // nameless to anything looking from outside. The rail names its tools.
         property int iconKind: 0
         property bool active: false
         property string caption: ""
