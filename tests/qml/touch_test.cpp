@@ -180,9 +180,10 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
         // what is there instead of only what is not.
         QString railNames;
         if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
-            railNames = QStringLiteral(" rail: buttons=%1 brushButtons=%2")
+            railNames = QStringLiteral(" rail: buttons=%1 brushButtons=%2 log=[%3]")
                             .arg(rail->property("brushCount").toInt())
-                            .arg(rail->property("brushButtons").toInt());
+                            .arg(rail->property("brushButtons").toInt())
+                            .arg(rail->property("dressLog").toString());
             for (QQuickItem* child : rail->findChildren<QQuickItem*>()) {
                 if (!child->objectName().isEmpty()) railNames += QLatin1Char(' ') + child->objectName();
             }

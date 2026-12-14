@@ -66,6 +66,9 @@ Item {
     //! only statement that stays true if a delegate never arrives.
     property int brushButtons: 0
     property int modeButtons: 0
+    //! What the naming pass actually did, so a rail whose tools have no names can
+    //! say whether the pass ran, saw nothing, or named what it saw.
+    property string dressLog: 
 
     //! Hand the repeaters their sizes. The rail is built while its window is still
     //! wiring the controller in, so the catalogue is empty at construction and
@@ -105,8 +108,12 @@ Item {
     //! scope that knows an index. `railBrush2` is the third brush in the catalogue
     //! or nothing at all — never a button named after the wrong brush.
     function dressBrush(item, index) {
-        if (!item) return;
+        if (!item) {
+            dressLog += "null" + index + " ";
+            return;
+        }
         item.objectName = "railBrush" + index;
+        dressLog += "b" + index + "(" + item.objectName + ") ";
         item.slot = index;
         if (index >= 0 && index < catalog.length) {
             item.iconKind = iconFor(catalog[index].name);
