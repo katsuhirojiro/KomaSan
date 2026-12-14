@@ -15,9 +15,14 @@
 #include "sheet_rig.h"
 #include "thumbnail_provider.h"
 
+#include "brush_preview.h"
+#include "canvas_input_area.h"
+#include "canvas_item.h"
+
 #include <QDir>
 #include <QImage>
 #include <QtTest>
+#include <qqml.h>
 
 using koma::tests::SheetRig;
 using koma::tests::itemNamed;
@@ -123,5 +128,14 @@ void UiShotTest::pages() {
     save(rig, shotsDirectory() + QStringLiteral("/04-pages.png"));
 }
 
-QTEST_MAIN(UiShotTest)
+// The window is made of three C++ items; a suite that loaded it without them would
+// report "module Koma is not installed" and photograph a blank rectangle.
+int main(int argc, char** argv) {
+    qmlRegisterType<koma::ui::CanvasItem>("Koma", 1, 0, "CanvasItem");
+    qmlRegisterType<koma::ui::CanvasInputArea>("Koma", 1, 0, "CanvasInputArea");
+    qmlRegisterType<koma::ui::BrushPreviewItem>("Koma", 1, 0, "BrushPreviewItem");
+    QGuiApplication app(argc, argv);
+    UiShotTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "ui_shot_test.moc"

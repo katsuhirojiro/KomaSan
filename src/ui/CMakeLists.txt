@@ -50,6 +50,9 @@ qt_add_resources(koma_xsheet "xsheet_qml"
         qml/ToolRail.qml
         qml/BrushMenu.qml
         qml/ToolIcon.qml
+        qml/UiButton.qml
+        qml/UiField.qml
+        qml/UiCombo.qml
         qml/Theme.js
         qml/Koma/Controls/KomaButton.qml
         qml/Koma/Controls/KomaIconButton.qml
