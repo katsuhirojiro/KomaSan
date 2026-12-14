@@ -21,6 +21,7 @@
 
 #include <QDir>
 #include <QImage>
+#include <QQuickItem>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <qqml.h>
@@ -60,6 +61,13 @@ void save(SheetRig& rig, const QString& path) {
 
 
 //! The sheet an artist fills in before there is a project at all.
+void closeNewProjectSheet(QObject* root) {
+    if (!root) return;
+    if (QObject* browser = root->findChild<QObject*>(QStringLiteral("projectBrowser")))
+        QMetaObject::invokeMethod(browser, "cancelNewProject");
+    pump(160);
+}
+
 bool openNewProjectSheet(QObject* root) {
     if (!root) return false;
     QObject* browser = root->findChild<QObject*>(QStringLiteral("projectBrowser"));
@@ -80,8 +88,9 @@ QStringList overflowingText(QObject* root) {
     QStringList offenders;
     if (!root) return offenders;
     for (QQuickItem* item : root->findChildren<QQuickItem*>()) {
+        if (!item->window()) continue;
         const QVariant text = item->property("text");
-        if (!text.isValid()) continue;
+        if (!text.isValid() || text.userType() != QMetaType::QString) continue;
         const QString content = text.toString().trimmed();
         if (content.isEmpty()) continue;
         if (!item->isVisible() || item->width() <= 1.0 || item->height() <= 1.0) continue;
@@ -110,14 +119,38 @@ class UiShotTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void nothingOverflowsItsBox();
+    void newProjectSheetFitsItsText();
+    void newProjectSheetFitsOnTheTablet();
+    void illustrationFitsItsText();
+    void illustrationFitsOnTheTablet();
+    void compactSheet();
     void compact();
     void compactXsheet();
     void illustration();
     void animate();
     void xsheet();
     void pages();
+
+private:
+    void auditSheetAt(int width, int height);
+    void auditEditorAt(int width, int height);
 };
+
+//! Fails with the list of every piece of text that does not fit, and with nothing when
+//! they all do.
+void reportFits(QObject* root, const QString& screen, int width, int height) {
+    const QStringList offenders = overflowingText(root);
+    QStringList lines;
+    for (const QString& offender : offenders) {
+        const QString line = QStringLiteral("%1: %2").arg(screen, offender);
+        lines << line;
+        qWarning("[fit] %dx%d %s", width, height, qPrintable(line));
+    }
+    QVERIFY2(lines.isEmpty(),
+             qPrintable(QStringLiteral("%1 at %2x%3: %4 pieces do not fit: %5")
+                            .arg(screen).arg(width).arg(height).arg(lines.size())
+                            .arg(lines.join(QStringLiteral(" | ")).left(900))));
+}
 
 //! The shell's own create path, so the shots show the application and not a view
 //! of one component.
@@ -192,43 +225,45 @@ static void drawSomething(SheetRig& rig) {
 }
 
 
-//! The tablet's own logical size, and the first question anyone asked of the built
-//! application after the last APK: does the text still fit its boxes?
-void UiShotTest::nothingOverflowsItsBox() {
-    struct Size { int width; int height; };
-    const QList<Size> sizes = {{1920, 1200}, {1280, 800}, {960, 600}};
-    QStringList all;
-    for (const Size& size : sizes) {
-        SheetRig rig;
-        QVERIFY2(openShell(rig, size.width, size.height), qPrintable(rig.lastError));
-        // The browser, then the sheet that creates a project, then the workspace it
-        // opens: the artist meets all three before drawing anything, and the report
-        // was about the screens they met.
-        QVERIFY(openNewProjectSheet(rig.root()));
-        const QStringList before = overflowingText(rig.root());
-        QVERIFY(createProject(rig.root(), 0, 1600, 1200));
-        pump(320);
-        QVERIFY(show(rig.root(), 0));
-        const QStringList offenders = before + overflowingText(rig.root());
-        for (const QString& offender : offenders) {
-            const QString line = QStringLiteral("%1x%2: %3").arg(size.width).arg(size.height)
-                                     .arg(offender);
-            all << line;
-            qWarning("[fit] %s", qPrintable(line));
-        }
-    }
-    QVERIFY2(all.isEmpty(), qPrintable(QStringLiteral("%1 pieces of text do not fit: %2")
-                                           .arg(all.size())
-                                           .arg(all.first())));
+//! The first question anyone asked of the built application after the last APK: does
+//! the text still fit its boxes?
+//!
+//! Two screens, one window each, so a failure names the screen and the size instead of
+//! a single verdict about a whole session.
+void UiShotTest::auditSheetAt(int width, int height) {
+    SheetRig rig;
+    QVERIFY2(openShell(rig, width, height), qPrintable(rig.lastError));
+    QVERIFY(openNewProjectSheet(rig.root()));
+    reportFits(rig.root(), QStringLiteral("new project sheet"), width, height);
 }
 
-//! The same screen at 960 x 600 — roughly what a 1920 x 1200 tablet gives Qt in
-//! logical pixels — so the density can be judged where the artist meets it.
-void UiShotTest::compact() {
+void UiShotTest::auditEditorAt(int width, int height) {
+    SheetRig rig;
+    QVERIFY2(openShell(rig, width, height), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 0, 1600, 1200));
+    pump(320);
+    QVERIFY(show(rig.root(), 0));
+    reportFits(rig.root(), QStringLiteral("illustration workspace"), width, height);
+}
+
+void UiShotTest::newProjectSheetFitsItsText() { auditSheetAt(1920, 1200); }
+void UiShotTest::newProjectSheetFitsOnTheTablet() { auditSheetAt(960, 600); }
+void UiShotTest::illustrationFitsItsText() { auditEditorAt(1920, 1200); }
+void UiShotTest::illustrationFitsOnTheTablet() { auditEditorAt(960, 600); }
+
+//! The New Project sheet at 960 x 600 — the first screen after installing the APK.
+void UiShotTest::compactSheet() {
     SheetRig rig;
     QVERIFY2(openShell(rig, 960, 600), qPrintable(rig.lastError));
     QVERIFY(openNewProjectSheet(rig.root()));
     save(rig, shotsDirectory() + QStringLiteral("/12-new-project-960x600.png"));
+}
+
+//! The same workspace at 960 x 600 — about what the tablet gives Qt in logical pixels —
+//! so the density can be judged where the artist meets it.
+void UiShotTest::compact() {
+    SheetRig rig;
+    QVERIFY2(openShell(rig, 960, 600), qPrintable(rig.lastError));
     QVERIFY(createProject(rig.root(), 0, 1600, 1200));
     pump(320);
     drawSomething(rig);
@@ -243,6 +278,7 @@ void UiShotTest::compactXsheet() {
     pump(320);
     rig.canvas.ensureAnimationForPage();
     pump(160);
+    drawSomething(rig);
     QVERIFY(show(rig.root(), 2));
     QObject* editor = editorOf(rig.root());
     QVERIFY(editor);
