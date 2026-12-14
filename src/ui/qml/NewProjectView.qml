@@ -130,7 +130,10 @@ Rectangle {
 
 
     function reset() {
-        projectType = -1;
+        // Illustration, chosen before the sheet is read. Opening the sheet with nothing
+        // chosen leaves a dim Create button and no reason given: the artist has to
+        // guess that a card is a control. One type is always in force.
+        projectType = 0;
         error = "";
         widthField.text = "1600";
         heightField.text = "1200";
