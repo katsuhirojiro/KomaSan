@@ -300,32 +300,32 @@ Rectangle {
                 anchors.rightMargin: 16
                 spacing: 0
 
-                MenuUiButton {
+                MenuButton {
                     objectName: "menuFileButton"
                     text: qsTr("File")
                     onClicked: fileMenu.popup(this)
                 }
-                MenuUiButton {
+                MenuButton {
                     objectName: "menuEditButton"
                     text: qsTr("Edit")
                     onClicked: editMenu.popup(this)
                 }
-                MenuUiButton {
+                MenuButton {
                     objectName: "menuViewButton"
                     text: qsTr("View")
                     onClicked: viewMenu.popup(this)
                 }
-                MenuUiButton {
+                MenuButton {
                     objectName: "menuBrushButton"
                     text: qsTr("Brush")
                     onClicked: brushMenu.popup(this)
                 }
-                MenuUiButton {
+                MenuButton {
                     objectName: "menuLayerButton"
                     text: qsTr("Layer")
                     onClicked: layerMenu.popup(this)
                 }
-                MenuUiButton {
+                MenuButton {
                     objectName: "menuFrameButton"
                     text: qsTr("Frame")
                     onClicked: frameMenu.popup(this)

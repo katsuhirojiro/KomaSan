@@ -465,7 +465,8 @@ Item {
             onClicked: rail.openBrushMenu()
             contentItem: Column {
                 spacing: 1
-                leftPadding: 8
+                x: 8
+                width: parent ? parent.width - 12 : 60
                 Label {
                     text: rail.controller ? rail.controller.toolModeNames[rail.controller.toolMode] : ""
                     color: "#6B6862"
