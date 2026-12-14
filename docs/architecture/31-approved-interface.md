@@ -326,8 +326,17 @@ These are the things this build does **not** do. None of them is disguised as do
 
 ## 9. Android build status
 
-Latest green build: `build-test` **success** (21 test entries, `approved_ui_test` among
-them) and `android-build` **success** on commit `42bc000`.
+Latest green build: `build-test` **success** (22 test entries — `ui_shot_test` joined the
+twenty-one — and every one of them passed) and `android-build` **success** on commit
+`a60288b`. One of the two `build-test` legs of a run can fail without building anything
+at all (a runner that starts and finds no workspace); the leg that builds and runs the
+suites is the one this line reports, and its 22/22 is on the check run itself.
+
+> **The shots are the evidence, and they were the missing evidence.** `docs/design/shots/`
+> is written by `ui_shot_test` inside CI and committed by the workflow, so the four images
+> of the built application can be compared with `docs/design/mockups/v7/` directly. Before
+> this round the test photographed the editor component alone — a window with no menu bar —
+> and wrote it where nothing read it.
 
 The APK is built by CI (`.github/workflows/xsheet-ci.yml`, job `android-build`): Qt 6.7.3
 for Android, arm64-v8a, NDK 26.1.10909125, Gradle through Qt's own deployment, then
@@ -337,7 +346,8 @@ release asset on tag `qualification-latest` and as a workflow artifact, with a s
 alongside it.
 
 - Package: `org.komasan.app`, `versionCode` 1, `minSdk` 28, `targetSdk` 34, ABI `arm64-v8a`
-- Artifact: `koma-san-qualification.apk`, 20 522 601 bytes. The digest differs by a few
+- Artifact: `koma-san-qualification.apk`, 20 526 697 bytes on the build published from
+  `a60288b` (2026-12-14T14:25:52Z). The digest differs by a few
   bytes between builds (the archive carries build timestamps), so the authoritative
   checksum for whatever is published is the `koma-san-qualification.apk.sha256` asset
   beside it, not a number copied into this document.
