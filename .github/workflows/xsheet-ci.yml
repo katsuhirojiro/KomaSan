@@ -226,8 +226,12 @@ jobs:
               # A component that will not compile reports the *outermost* type and
               # puts the reason (the qrc:/ line and column) in the lines before it.
               # Those lines are the whole diagnosis, so they are printed too.
-              causes = [l.strip() for l in body.splitlines()
-                        if '.qml:' in l][:8]
+              seen = []
+              for l in body.splitlines():
+                  s = l.strip()
+                  if '.qml:' in s and s not in seen:
+                      seen.append(s)
+              causes = seen[:30]
               for line in causes:
                   print(f"::error::  cause: {line[:240]}")
               # A crashed test (segfault, abort, timeout) ends the section before any
