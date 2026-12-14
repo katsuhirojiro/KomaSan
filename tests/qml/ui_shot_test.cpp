@@ -21,6 +21,7 @@
 
 #include <QDir>
 #include <QImage>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <qqml.h>
 
@@ -72,7 +73,7 @@ private slots:
 //! The shell's own create path, so the shots show the application and not a view
 //! of one component.
 bool createProject(QObject* shell, int type, int width, int height, int dpi = 150,
-                   int pages = 1, int fps = 24, int frames = 24) {
+                   int pages = 1, int fps = 24, int frames = 24, int levels = 1) {
     QVariantMap params;
     params.insert(QStringLiteral("type"), type);
     params.insert(QStringLiteral("width"), width);
@@ -81,12 +82,17 @@ bool createProject(QObject* shell, int type, int width, int height, int dpi = 15
     params.insert(QStringLiteral("pages"), pages);
     params.insert(QStringLiteral("fps"), fps);
     params.insert(QStringLiteral("frames"), frames);
+    params.insert(QStringLiteral("levels"), levels);
     params.insert(QStringLiteral("template"), QString());
     return QMetaObject::invokeMethod(shell, "createProject", Q_ARG(QVariant, params));
 }
 
 //! Open the real application at the tablet's size, with a project in it.
 bool openShell(SheetRig& rig) {
+    // A private recovery journal per run: the shot shows the application, not the
+    // unsaved work a previous run happened to leave behind.
+    static QTemporaryDir recovery;
+    rig.canvas.setRecoveryDirectory(recovery.filePath(QStringLiteral("recovery")));
     if (!rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml")))) return false;
     rig.view.resize(1920, 1200);
     pump(240);
@@ -106,7 +112,10 @@ QObject* editorOf(QObject* shell) {
 bool show(QObject* shell, int workspace) {
     if (!shell) return false;
     QMetaObject::invokeMethod(shell, "setWorkspace", Q_ARG(QVariant, workspace));
-    pump(240);
+    pump(200);
+    if (auto* controller = shell->property("controller").value<QObject*>())
+        QMetaObject::invokeMethod(controller, "zoomToFit");
+    pump(200);
     QObject* editor = editorOf(shell);
     return editor && editor->property("workspace").toInt() == workspace;
 }
@@ -143,7 +152,7 @@ void UiShotTest::illustration() {
 void UiShotTest::animate() {
     SheetRig rig;
     QVERIFY2(openShell(rig), qPrintable(rig.lastError));
-    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 48));
+    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 36, 3));
     pump(320);
     rig.canvas.ensureAnimationForPage();
     pump(160);
@@ -159,7 +168,7 @@ void UiShotTest::animate() {
 void UiShotTest::xsheet() {
     SheetRig rig;
     QVERIFY2(openShell(rig), qPrintable(rig.lastError));
-    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 48));
+    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 36, 3));
     pump(320);
     rig.canvas.ensureAnimationForPage();
     pump(160);
