@@ -280,242 +280,273 @@ Rectangle {
                 }
             }
 
-            // --- type -------------------------------------------------------
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.margins: 30
-                Layout.bottomMargin: 18
-                spacing: 10
-
-                Label {
-                    text: qsTr("Type")
-                    color: "#8B8882"
-                    font.pixelSize: 11
-                    font.letterSpacing: 0.6
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 14
-                    TypeCard {
-                        objectName: "newTypeIllustration"
-                        kind: 0
-                        glyph: "\u25C7"
-                        title: qsTr("Illustration")
-                        subtitle: qsTr("One page and one surface: layers, brushes, vector and raster.")
-                        onPicked: assistant.chooseType(0)
-                    }
-                    TypeCard {
-                        objectName: "newTypeStoryboard"
-                        kind: 1
-                        glyph: "\u25A6"
-                        title: qsTr("Multi-page project")
-                        subtitle: qsTr("A stack of pages on one layout — a board, a comic, a picture book.")
-                        onPicked: assistant.chooseType(1)
-                    }
-                    TypeCard {
-                        objectName: "newTypeAnimation"
-                        kind: 2
-                        glyph: "\u25B6"
-                        title: qsTr("Animation")
-                        subtitle: qsTr("Drawings on an exposure sheet, played back at a frame rate.")
-                        onPicked: assistant.chooseType(2)
-                    }
-                }
-            }
-
-            // --- settings and the paper -------------------------------------
-            RowLayout {
+            // The body scrolls; the verbs at the foot do not. On a tablet in landscape
+            // the sheet is 510 px tall and the settings are taller than that: before
+            // this, the layout squeezed the fields and drew "Create" below the window
+            // edge, so a project could not be started at all.
+            Flickable {
+                id: bodyScroll
+                objectName: "newProjectScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.leftMargin: 30
-                Layout.rightMargin: 30
-                Layout.bottomMargin: 8
-                spacing: 40
+                contentWidth: width
+                contentHeight: bodyColumn.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                }
 
-                // the form
                 ColumnLayout {
-                    Layout.preferredWidth: 620
-                    Layout.fillHeight: true
-                    spacing: 12
+                    id: bodyColumn
+                    width: bodyScroll.width
+                    // As tall as the sheet allows when it fits — so the paper preview
+                    // still fills its column at 1920 x 1200 — and as tall as its own
+                    // contents when it does not, so a short window scrolls rather than
+                    // squeezing fields until their text leaves them.
+                    height: Math.max(bodyScroll.height, implicitHeight)
+                    spacing: 0
 
-                    Field {
-                        label: qsTr("Project name")
-                        fieldObjectName: "projectNameField"
-                        id: titleField
-                        Layout.fillWidth: true
-                        placeholder: qsTr("Untitled")
-                    }
-                    Field {
-                        label: qsTr("Save in")
-                        fieldObjectName: "projectFolderField"
-                        Layout.fillWidth: true
-                        placeholder: qsTr("KomaSan / <project name>")
-                    }
-
-                    // canvas presets: the sizes a tablet and a sheet of paper actually are
+                    // --- type -------------------------------------------------------
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 6
+                        Layout.margins: 30
+                        Layout.bottomMargin: 18
+                        spacing: 10
+
                         Label {
-                            text: qsTr("Canvas")
+                            text: qsTr("Type")
                             color: "#8B8882"
                             font.pixelSize: 11
+                            font.letterSpacing: 0.6
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 0
-                            Repeater {
-                                model: [qsTr("Screen"), qsTr("Print"), qsTr("Square"), qsTr("Landscape")]
-                                UiButton {
-                                    Layout.fillWidth: true
-                                    compact: true
-                                    implicitHeight: 32
-                                    selected: assistant.presetIndex === index
-                                    text: modelData
-                                    onClicked: assistant.applyPreset(index)
-                                }
+                            spacing: 14
+                            TypeCard {
+                                objectName: "newTypeIllustration"
+                                kind: 0
+                                glyph: "\u25C7"
+                                title: qsTr("Illustration")
+                                subtitle: qsTr("One page and one surface: layers, brushes, vector and raster.")
+                                onPicked: assistant.chooseType(0)
+                            }
+                            TypeCard {
+                                objectName: "newTypeStoryboard"
+                                kind: 1
+                                glyph: "\u25A6"
+                                title: qsTr("Multi-page project")
+                                subtitle: qsTr("A stack of pages on one layout — a board, a comic, a picture book.")
+                                onPicked: assistant.chooseType(1)
+                            }
+                            TypeCard {
+                                objectName: "newTypeAnimation"
+                                kind: 2
+                                glyph: "\u25B6"
+                                title: qsTr("Animation")
+                                subtitle: qsTr("Drawings on an exposure sheet, played back at a frame rate.")
+                                onPicked: assistant.chooseType(2)
                             }
                         }
                     }
 
+                    // --- settings and the paper -------------------------------------
                     RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 18
-                        Field {
-                            label: qsTr("Width")
-                            suffix: qsTr("px")
-                            fieldObjectName: "projectWidthField"
-                            id: widthField
-                            Layout.fillWidth: true
-                        }
-                        Field {
-                            label: qsTr("Height")
-                            suffix: qsTr("px")
-                            fieldObjectName: "projectHeightField"
-                            id: heightField
-                            Layout.fillWidth: true
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 18
-                        Field {
-                            label: qsTr("Resolution")
-                            suffix: qsTr("dpi")
-                            fieldObjectName: "projectDpiField"
-                            id: dpiField
-                            Layout.fillWidth: true
-                        }
-                        UiCombo {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 32
-                            visible: assistant.projectType === 1
-                            model: [qsTr("Pages"), qsTr("Pages, one side"), qsTr("Pages, double-sided")]
-                            currentIndex: 0
-                        }
-                        Field {
-                            label: qsTr("Pages")
-                            fieldObjectName: "projectPagesField"
-                            id: pagesField
-                            Layout.fillWidth: true
-                            visible: assistant.projectType === 1
-                        }
-                        Field {
-                            label: qsTr("Frame rate")
-                            suffix: qsTr("fps")
-                            fieldObjectName: "projectFpsField"
-                            id: fpsField
-                            Layout.fillWidth: true
-                            visible: assistant.projectType === 2
-                        }
-                        Field {
-                            label: qsTr("Frames")
-                            fieldObjectName: "projectFramesField"
-                            id: framesField
-                            Layout.fillWidth: true
-                            visible: assistant.projectType === 2
-                        }
-                        Field {
-                            label: qsTr("Columns")
-                            fieldObjectName: "projectLevelsField"
-                            id: levelsField
-                            Layout.fillWidth: true
-                            visible: assistant.projectType === 2
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 18
-                        Field {
-                            label: qsTr("Layers")
-                            fieldObjectName: "projectLayersField"
-                            id: layersField
-                            Layout.fillWidth: true
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 4
-                            Label {
-                                text: qsTr("Layer template")
-                                color: "#8B8882"
-                                font.pixelSize: 11
-                            }
-                            UiCombo {
-                                objectName: "projectLayerTemplate"
-                                Layout.fillWidth: true
-                                implicitHeight: 32
-                                model: assistant.layerTemplates
-                                currentIndex: assistant.layerTemplateIndex
-                                onActivated: assistant.layerTemplateIndex = index
-                            }
-                        }
-                    }
-                    Field {
-                        label: qsTr("Template image")
-                        fieldObjectName: "projectTemplateField"
-                        id: templateField
-                        Layout.fillWidth: true
-                        placeholder: qsTr("/path/to/template.png  (linked from every page)")
-                        visible: assistant.projectType === 1
-                    }
-                }
-
-                // the paper, at the size the settings say
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 10
-
-                    Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Rectangle {
-                            id: paperPreview
-                            anchors.centerIn: parent
-                            property real ratio: Math.min(1, Math.min((parent.width - 10) / Math.max(1, parseInt(widthField.text)),
-                                                                      (parent.height - 10) / Math.max(1, parseInt(heightField.text))))
-                            width: Math.max(40, (parseInt(widthField.text) || 1600) * ratio)
-                            height: Math.max(30, (parseInt(heightField.text) || 1200) * ratio)
-                            color: "#F5F3EC"
-                            border.width: 1
-                            border.color: "#00000030"
+                        Layout.leftMargin: 30
+                        Layout.rightMargin: 30
+                        Layout.bottomMargin: 8
+                        spacing: 40
+
+                        // the form
+                        ColumnLayout {
+                            Layout.preferredWidth: 620
+                            Layout.fillHeight: true
+                            spacing: 12
+
+                            Field {
+                                label: qsTr("Project name")
+                                fieldObjectName: "projectNameField"
+                                id: titleField
+                                Layout.fillWidth: true
+                                placeholder: qsTr("Untitled")
+                            }
+                            Field {
+                                label: qsTr("Save in")
+                                fieldObjectName: "projectFolderField"
+                                Layout.fillWidth: true
+                                placeholder: qsTr("KomaSan / <project name>")
+                            }
+
+                            // canvas presets: the sizes a tablet and a sheet of paper actually are
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Label {
+                                    text: qsTr("Canvas")
+                                    color: "#8B8882"
+                                    font.pixelSize: 11
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Repeater {
+                                        model: [qsTr("Screen"), qsTr("Print"), qsTr("Square"), qsTr("Landscape")]
+                                        UiButton {
+                                            Layout.fillWidth: true
+                                            compact: true
+                                            implicitHeight: 32
+                                            selected: assistant.presetIndex === index
+                                            text: modelData
+                                            onClicked: assistant.applyPreset(index)
+                                        }
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 18
+                                Field {
+                                    label: qsTr("Width")
+                                    suffix: qsTr("px")
+                                    fieldObjectName: "projectWidthField"
+                                    id: widthField
+                                    Layout.fillWidth: true
+                                }
+                                Field {
+                                    label: qsTr("Height")
+                                    suffix: qsTr("px")
+                                    fieldObjectName: "projectHeightField"
+                                    id: heightField
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 18
+                                Field {
+                                    label: qsTr("Resolution")
+                                    suffix: qsTr("dpi")
+                                    fieldObjectName: "projectDpiField"
+                                    id: dpiField
+                                    Layout.fillWidth: true
+                                }
+                                UiCombo {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 32
+                                    visible: assistant.projectType === 1
+                                    model: [qsTr("Pages"), qsTr("Pages, one side"), qsTr("Pages, double-sided")]
+                                    currentIndex: 0
+                                }
+                                Field {
+                                    label: qsTr("Pages")
+                                    fieldObjectName: "projectPagesField"
+                                    id: pagesField
+                                    Layout.fillWidth: true
+                                    visible: assistant.projectType === 1
+                                }
+                                Field {
+                                    label: qsTr("Frame rate")
+                                    suffix: qsTr("fps")
+                                    fieldObjectName: "projectFpsField"
+                                    id: fpsField
+                                    Layout.fillWidth: true
+                                    visible: assistant.projectType === 2
+                                }
+                                Field {
+                                    label: qsTr("Frames")
+                                    fieldObjectName: "projectFramesField"
+                                    id: framesField
+                                    Layout.fillWidth: true
+                                    visible: assistant.projectType === 2
+                                }
+                                Field {
+                                    label: qsTr("Columns")
+                                    fieldObjectName: "projectLevelsField"
+                                    id: levelsField
+                                    Layout.fillWidth: true
+                                    visible: assistant.projectType === 2
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 18
+                                Field {
+                                    label: qsTr("Layers")
+                                    fieldObjectName: "projectLayersField"
+                                    id: layersField
+                                    Layout.fillWidth: true
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Label {
+                                        text: qsTr("Layer template")
+                                        color: "#8B8882"
+                                        font.pixelSize: 11
+                                    }
+                                    UiCombo {
+                                        objectName: "projectLayerTemplate"
+                                        Layout.fillWidth: true
+                                        implicitHeight: 32
+                                        model: assistant.layerTemplates
+                                        currentIndex: assistant.layerTemplateIndex
+                                        onActivated: assistant.layerTemplateIndex = index
+                                    }
+                                }
+                            }
+                            Field {
+                                label: qsTr("Template image")
+                                fieldObjectName: "projectTemplateField"
+                                id: templateField
+                                Layout.fillWidth: true
+                                placeholder: qsTr("/path/to/template.png  (linked from every page)")
+                                visible: assistant.projectType === 1
+                            }
+                        }
+
+                        // the paper, at the size the settings say
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 10
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Rectangle {
+                                    id: paperPreview
+                                    anchors.centerIn: parent
+                                    property real ratio: Math.min(1, Math.min((parent.width - 10) / Math.max(1, parseInt(widthField.text)),
+                                                                              (parent.height - 10) / Math.max(1, parseInt(heightField.text))))
+                                    width: Math.max(40, (parseInt(widthField.text) || 1600) * ratio)
+                                    height: Math.max(30, (parseInt(heightField.text) || 1200) * ratio)
+                                    color: "#F5F3EC"
+                                    border.width: 1
+                                    border.color: "#00000030"
+                                    Label {
+                                        anchors.centerIn: parent
+                                        text: (parseInt(widthField.text) || 0) + " \u00D7 " + (parseInt(heightField.text) || 0) + qsTr(" px")
+                                        color: "#8B8882"
+                                        font.pixelSize: 12
+                                    }
+                                }
+                            }
                             Label {
-                                anchors.centerIn: parent
-                                text: (parseInt(widthField.text) || 0) + " \u00D7 " + (parseInt(heightField.text) || 0) + qsTr(" px")
-                                color: "#8B8882"
+                                Layout.fillWidth: true
+                                color: "#6B6862"
                                 font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                                text: assistant.physicalWidthMm() + " \u00D7 " + assistant.physicalHeightMm()
+                                      + qsTr(" mm at ") + (parseInt(dpiField.text) || 72) + qsTr(" dpi")
+                                      + "  \u00B7  RGB \u00B7 8 bit \u00B7 sRGB"
                             }
                         }
                     }
-                    Label {
-                        Layout.fillWidth: true
-                        color: "#6B6862"
-                        font.pixelSize: 12
-                        wrapMode: Text.WordWrap
-                        text: assistant.physicalWidthMm() + " \u00D7 " + assistant.physicalHeightMm()
-                              + qsTr(" mm at ") + (parseInt(dpiField.text) || 72) + qsTr(" dpi")
-                              + "  \u00B7  RGB \u00B7 8 bit \u00B7 sRGB"
-                    }
+
                 }
             }
 
