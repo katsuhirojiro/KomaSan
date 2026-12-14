@@ -33,6 +33,102 @@ Rectangle {
     signal cancelled()
     signal created(var params)
 
+    // An outlined card: the approved type chooser. A hairline, a glyph, the name and
+    // one sentence; clay when chosen, with the check that says so.
+    component TypeCard: Rectangle {
+        id: card
+        property string title: ""
+        property string subtitle: ""
+        property string glyph: ""
+        property int kind: 0
+        Layout.fillWidth: true
+        Layout.preferredHeight: 96
+        radius: 2
+        color: assistant.projectType === kind ? "#2A211D" : (hover.hovered ? "#232323" : "transparent")
+        border.width: 1
+        border.color: assistant.projectType === kind ? "#B0533A" : (hover.hovered ? "#4C4C4C" : "#3E3E3E")
+
+        signal picked()
+        HoverHandler { id: hover }
+
+        Row {
+            anchors { left: parent.left; leftMargin: 16; top: parent.top; topMargin: 16 }
+            spacing: 12
+            Label {
+                text: card.glyph
+                color: assistant.projectType === card.kind ? "#E0B7A8" : "#8B8882"
+                font.pixelSize: 16
+                width: 18
+            }
+            Column {
+                spacing: 4
+                width: card.width - 96
+                Label {
+                    text: card.title
+                    color: "#EFEDE7"
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    text: card.subtitle
+                    color: "#8B8882"
+                    font.pixelSize: 11.5
+                    wrapMode: Text.WordWrap
+                    width: parent.width
+                }
+            }
+        }
+        Label {
+            visible: assistant.projectType === card.kind
+            anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 16 }
+            text: "\u2713"
+            color: "#B0533A"
+            font.pixelSize: 14
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: card.picked()
+        }
+    }
+
+    // A labelled field: the label above, the value in a dark inset, an optional unit
+    // at the right edge of the inset — the approved form.
+    component Field: ColumnLayout {
+        id: wrapper
+        property string label: ""
+        property string suffix: ""
+        property string placeholder: ""
+        property string fieldObjectName: ""
+        property alias text: input.text
+        Layout.fillWidth: true
+        spacing: 4
+
+        Label {
+            text: wrapper.label
+            color: "#8B8882"
+            font.pixelSize: 11
+        }
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
+            UiField {
+                id: input
+                objectName: wrapper.fieldObjectName
+                anchors.fill: parent
+                placeholderText: wrapper.placeholder
+                rightPadding: wrapper.suffix.length > 0 ? 34 : 10
+            }
+            Label {
+                visible: wrapper.suffix.length > 0
+                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: wrapper.suffix
+                color: "#6B6862"
+                font.pixelSize: 11
+            }
+        }
+    }
+
+
     function reset() {
         projectType = -1;
         error = "";
@@ -458,101 +554,6 @@ Rectangle {
                         onClicked: assistant.createProject()
                     }
                 }
-            }
-        }
-    }
-
-    // An outlined card: the approved type chooser. A hairline, a glyph, the name and
-    // one sentence; clay when chosen, with the check that says so.
-    component TypeCard: Rectangle {
-        id: card
-        property string title: ""
-        property string subtitle: ""
-        property string glyph: ""
-        property int kind: 0
-        Layout.fillWidth: true
-        Layout.preferredHeight: 96
-        radius: 2
-        color: assistant.projectType === kind ? "#2A211D" : (hover.hovered ? "#232323" : "transparent")
-        border.width: 1
-        border.color: assistant.projectType === kind ? "#B0533A" : (hover.hovered ? "#4C4C4C" : "#3E3E3E")
-
-        signal picked()
-        HoverHandler { id: hover }
-
-        Row {
-            anchors { left: parent.left; leftMargin: 16; top: parent.top; topMargin: 16 }
-            spacing: 12
-            Label {
-                text: card.glyph
-                color: assistant.projectType === card.kind ? "#E0B7A8" : "#8B8882"
-                font.pixelSize: 16
-                width: 18
-            }
-            Column {
-                spacing: 4
-                width: card.width - 96
-                Label {
-                    text: card.title
-                    color: "#EFEDE7"
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                Label {
-                    text: card.subtitle
-                    color: "#8B8882"
-                    font.pixelSize: 11.5
-                    wrapMode: Text.WordWrap
-                    width: parent.width
-                }
-            }
-        }
-        Label {
-            visible: assistant.projectType === card.kind
-            anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 16 }
-            text: "\u2713"
-            color: "#B0533A"
-            font.pixelSize: 14
-        }
-        MouseArea {
-            anchors.fill: parent
-            onClicked: card.picked()
-        }
-    }
-
-    // A labelled field: the label above, the value in a dark inset, an optional unit
-    // at the right edge of the inset — the approved form.
-    component Field: ColumnLayout {
-        id: wrapper
-        property string label: ""
-        property string suffix: ""
-        property string placeholder: ""
-        property string fieldObjectName: ""
-        property alias text: input.text
-        Layout.fillWidth: true
-        spacing: 4
-
-        Label {
-            text: wrapper.label
-            color: "#8B8882"
-            font.pixelSize: 11
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 32
-            UiField {
-                id: input
-                objectName: wrapper.fieldObjectName
-                anchors.fill: parent
-                placeholderText: wrapper.placeholder
-                rightPadding: wrapper.suffix.length > 0 ? 34 : 10
-            }
-            Label {
-                visible: wrapper.suffix.length > 0
-                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                text: wrapper.suffix
-                color: "#6B6862"
-                font.pixelSize: 11
             }
         }
     }
