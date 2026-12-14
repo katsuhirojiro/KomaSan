@@ -90,6 +90,38 @@ Item {
         }
     }
 
+    //! Name and draw one brush button. Called by the Repeater, which is the only
+    //! scope that knows an index. `railBrush2` is the third brush in the catalogue
+    //! or nothing at all — never a button named after the wrong brush.
+    function dressBrush(item, index) {
+        if (!item) return;
+        item.slot = index;
+        item.objectName = "railBrush" + index;
+        if (index >= 0 && index < catalog.length) {
+            item.iconKind = iconFor(catalog[index].name);
+            item.caption = catalog[index].name;
+        }
+    }
+
+    //! The same for the four drawing modes below the compass.
+    function dressMode(item, index) {
+        if (!item) return;
+        item.slot = index;
+        item.objectName = "railMode" + index;
+        item.iconKind = 8 + index;          // freehand, line, curve, select
+    }
+
+    //! A press on a tool: the brush already in hand opens its menu (that is how a
+    //! brush is chosen), any other press selects it.
+    function pressBrush(index) {
+        if (!controller || index < 0) return;
+        if (controller.brushIndex === index) {
+            openBrushMenu();
+        } else {
+            selectBrush(index);
+        }
+    }
+
     function openBrushMenu() {
         brushMenu.reload();
         brushMenu.open();
@@ -117,6 +149,11 @@ Item {
         property int iconKind: 0
         property bool active: false
         property string caption: ""
+        //! Which entry of the rail's own list this button is. The delegate cannot
+        //! read the Repeater's `index` — an inline component is compiled as its own
+        //! component and never sees a delegate's context properties — so the rail
+        //! hands the number over when the button arrives.
+        property int slot: -1
         signal activated()
 
         width: 44
@@ -182,25 +219,14 @@ Item {
                 // An integer model, handed over by syncModels(): one delegate per
                 // catalogue entry, indexed into the catalogue.
                 model: 0
+                // The Repeater owns the index, so the Repeater names the button:
+                // `onItemAdded` runs in this scope, where index is real.
+                onItemAdded: (index, item) => rail.dressBrush(item, index)
                 delegate: RailButton {
-                    // The name is the catalogue index, not a completion counter: a
-                    // delegate that arrives out of order must still be the brush it
-                    // draws, and a test that looks for railBrush2 must find the third
-                    // brush or nothing. `index` is the Repeater's own context.
-                    objectName: "railBrush" + index
                     Component.onCompleted: rail.brushButtons++
                     Component.onDestruction: rail.brushButtons--
-                    iconKind: rail.iconFor(rail.catalog[index].name)
-                    active: rail.controller && rail.controller.brushIndex === index
-                    onActivated: {
-                        // Pressing the tool already in hand opens its menu (that is
-                        // how a brush is chosen); pressing another one selects it.
-                        if (rail.controller && rail.controller.brushIndex === index) {
-                            rail.openBrushMenu();
-                        } else {
-                            rail.selectBrush(index);
-                        }
-                    }
+                    active: rail.controller && rail.controller.brushIndex === slot
+                    onActivated: rail.pressBrush(slot)
                 }
             }
 
@@ -215,13 +241,12 @@ Item {
             Repeater {
                 id: modeRepeater
                 model: 0
+                onItemAdded: (index, item) => rail.dressMode(item, index)
                 delegate: RailButton {
-                    objectName: "railMode" + index
                     Component.onCompleted: rail.modeButtons++
                     Component.onDestruction: rail.modeButtons--
-                    iconKind: 8 + index      // freehand, line, curve, select
-                    active: rail.controller && rail.controller.toolMode === index
-                    onActivated: if (rail.controller) rail.controller.toolMode = index
+                    active: rail.controller && rail.controller.toolMode === slot
+                    onActivated: if (rail.controller) rail.controller.toolMode = slot
                 }
             }
         }
