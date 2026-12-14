@@ -201,7 +201,7 @@ Rectangle {
 
     // A menu row, in the approved language: 30 px, 13 px text, a clay wash when
     // chosen. Declared once and used by every menu, so no menu can drift.
-    component MenuRow: MenuRow {
+    component MenuRow: MenuItem {
         id: row
         implicitHeight: 30
         implicitWidth: Math.max(228, contentItem.implicitWidth + 40)
