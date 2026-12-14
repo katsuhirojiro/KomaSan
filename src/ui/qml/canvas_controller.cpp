@@ -654,7 +654,12 @@ void CanvasController::refreshRecoverable() {
                            && !m_recoveryDeclined && fromEarlierSession;
     if (available == m_recoveryAvailable) return;
     m_recoveryAvailable = available;
-    emit recoverableChanged();
+    // Queued, not synchronous. The first read of this happens inside the very QML
+    // binding that draws the recovery bar, and `hasRecoverableWork` scans the journal
+    // lazily on that read: an immediate emit re-enters the binding that is evaluating,
+    // which Qt reports as a binding loop on `visible` (and which can spin a device).
+    // Deferring the notification breaks the cycle and costs one event-loop turn.
+    QMetaObject::invokeMethod(this, "recoverableChanged", Qt::QueuedConnection);
 }
 
 bool CanvasController::hasRecoverableWork() {

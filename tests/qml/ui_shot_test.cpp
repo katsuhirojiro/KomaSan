@@ -58,6 +58,17 @@ void save(SheetRig& rig, const QString& path) {
 }
 
 
+
+//! The sheet an artist fills in before there is a project at all.
+bool openNewProjectSheet(QObject* root) {
+    if (!root) return false;
+    QObject* browser = root->findChild<QObject*>(QStringLiteral("projectBrowser"));
+    if (!browser) return false;
+    if (!QMetaObject::invokeMethod(browser, "startNewProject")) return false;
+    pump(240);
+    return true;
+}
+
 //! Every piece of text must fit inside the box that holds it.
 //!
 //! The first build on the tablet was reported with labels spilling out of their
@@ -190,10 +201,15 @@ void UiShotTest::nothingOverflowsItsBox() {
     for (const Size& size : sizes) {
         SheetRig rig;
         QVERIFY2(openShell(rig, size.width, size.height), qPrintable(rig.lastError));
+        // The browser, then the sheet that creates a project, then the workspace it
+        // opens: the artist meets all three before drawing anything, and the report
+        // was about the screens they met.
+        QVERIFY(openNewProjectSheet(rig.root()));
+        const QStringList before = overflowingText(rig.root());
         QVERIFY(createProject(rig.root(), 0, 1600, 1200));
         pump(320);
         QVERIFY(show(rig.root(), 0));
-        const QStringList offenders = overflowingText(rig.root());
+        const QStringList offenders = before + overflowingText(rig.root());
         for (const QString& offender : offenders) {
             const QString line = QStringLiteral("%1x%2: %3").arg(size.width).arg(size.height)
                                      .arg(offender);
@@ -211,6 +227,8 @@ void UiShotTest::nothingOverflowsItsBox() {
 void UiShotTest::compact() {
     SheetRig rig;
     QVERIFY2(openShell(rig, 960, 600), qPrintable(rig.lastError));
+    QVERIFY(openNewProjectSheet(rig.root()));
+    save(rig, shotsDirectory() + QStringLiteral("/12-new-project-960x600.png"));
     QVERIFY(createProject(rig.root(), 0, 1600, 1200));
     pump(320);
     drawSomething(rig);
