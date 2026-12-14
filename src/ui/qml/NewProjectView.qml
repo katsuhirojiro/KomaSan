@@ -242,7 +242,7 @@ Rectangle {
         // The approved frame: 172 px of margin each side at 1920, and 104 above and
         // below at 1200. At smaller windows the sheet shrinks and the body scrolls.
         width: Math.min(parent.width - 120, 1580)
-        height: Math.min(parent.height - 200, 990)
+        height: Math.min(parent.height - 60, 990)
         color: "#1E1E1E"
         border.width: 1
         border.color: "#3E3E3E"
@@ -299,9 +299,6 @@ Rectangle {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.VerticalFlick
-                ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
-                }
 
                 ColumnLayout {
                     id: bodyColumn
