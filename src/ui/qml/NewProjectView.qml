@@ -27,6 +27,8 @@ Rectangle {
     readonly property var layerTemplates: ["Single", "Line art", "Rough and ink",
                                            "Colour and line"]
     property string error: ""
+    //! Which canvas preset is in force (0 Screen, 1 Print, 2 Square, 3 Landscape).
+    property int presetIndex: -1
 
     signal cancelled()
     signal created(var params)
@@ -75,6 +77,7 @@ Rectangle {
     }
 
     function applyPreset(kind) {
+        presetIndex = kind
         if (kind === 0) { widthField.text = "1920"; heightField.text = "1080"; dpiField.text = "72"; }
         else if (kind === 1) { widthField.text = "2480"; heightField.text = "3508"; dpiField.text = "300"; }
         else if (kind === 2) { widthField.text = "2000"; heightField.text = "2000"; dpiField.text = "150"; }
@@ -127,48 +130,389 @@ Rectangle {
         assistant.created(params);
     }
 
+    // ============================================================== the sheet
+    //
+    // The approved screen (docs/design/15-new-project.md, 05-new-project-illustration):
+    // one sheet with a hairline, three type cards, the settings in two columns of
+    // labelled fields, a live paper preview on the right, and the verbs at the foot.
+    // Everything on it is a real setting and every one of them reaches the document.
+    Rectangle {
+        id: sheet
+        objectName: "newProjectSheet"
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 120, 1360)
+        height: Math.min(parent.height - 90, 860)
+        color: "#1E1E1E"
+        border.width: 1
+        border.color: "#3E3E3E"
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            // --- title ------------------------------------------------------
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 92
+                Column {
+                    anchors { left: parent.left; leftMargin: 30; top: parent.top; topMargin: 26 }
+                    spacing: 6
+                    Label {
+                        text: qsTr("New project")
+                        color: "#EFEDE7"
+                        font.pixelSize: 26
+                        font.weight: Font.DemiBold
+                    }
+                    Label {
+                        text: qsTr("A project is a document. The type decides what the shell opens with.")
+                        color: "#8B8882"
+                        font.pixelSize: 12.5
+                    }
+                }
+                UiButton {
+                    objectName: "newProjectCloseButton"
+                    anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                    quiet: true
+                    text: "\u2715"
+                    implicitWidth: 34
+                    onClicked: assistant.cancelled()
+                }
+                Rectangle {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                    height: 1
+                    color: "#3E3E3E"
+                }
+            }
+
+            // --- type -------------------------------------------------------
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 30
+                Layout.bottomMargin: 18
+                spacing: 10
+
+                Label {
+                    text: qsTr("Type")
+                    color: "#8B8882"
+                    font.pixelSize: 11
+                    font.letterSpacing: 0.6
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+                    TypeCard {
+                        objectName: "newTypeIllustration"
+                        kind: 0
+                        glyph: "\u25C7"
+                        title: qsTr("Illustration")
+                        subtitle: qsTr("One page and one surface: layers, brushes, vector and raster.")
+                        onPicked: assistant.chooseType(0)
+                    }
+                    TypeCard {
+                        objectName: "newTypeStoryboard"
+                        kind: 1
+                        glyph: "\u25A6"
+                        title: qsTr("Multi-page project")
+                        subtitle: qsTr("A stack of pages on one layout — a board, a comic, a picture book.")
+                        onPicked: assistant.chooseType(1)
+                    }
+                    TypeCard {
+                        objectName: "newTypeAnimation"
+                        kind: 2
+                        glyph: "\u25B6"
+                        title: qsTr("Animation")
+                        subtitle: qsTr("Drawings on an exposure sheet, played back at a frame rate.")
+                        onPicked: assistant.chooseType(2)
+                    }
+                }
+            }
+
+            // --- settings and the paper -------------------------------------
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.leftMargin: 30
+                Layout.rightMargin: 30
+                Layout.bottomMargin: 8
+                spacing: 40
+
+                // the form
+                ColumnLayout {
+                    Layout.preferredWidth: 620
+                    Layout.fillHeight: true
+                    spacing: 12
+
+                    Field {
+                        label: qsTr("Project name")
+                        fieldObjectName: "projectNameField"
+                        id: titleField
+                        Layout.fillWidth: true
+                        placeholder: qsTr("Untitled")
+                    }
+                    Field {
+                        label: qsTr("Save in")
+                        fieldObjectName: "projectFolderField"
+                        Layout.fillWidth: true
+                        placeholder: qsTr("KomaSan / <project name>")
+                    }
+
+                    // canvas presets: the sizes a tablet and a sheet of paper actually are
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Label {
+                            text: qsTr("Canvas")
+                            color: "#8B8882"
+                            font.pixelSize: 11
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Repeater {
+                                model: [qsTr("Screen"), qsTr("Print"), qsTr("Square"), qsTr("Landscape")]
+                                UiButton {
+                                    Layout.fillWidth: true
+                                    compact: true
+                                    implicitHeight: 32
+                                    selected: assistant.presetIndex === index
+                                    text: modelData
+                                    onClicked: assistant.applyPreset(index)
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 18
+                        Field {
+                            label: qsTr("Width")
+                            suffix: qsTr("px")
+                            fieldObjectName: "projectWidthField"
+                            id: widthField
+                            Layout.fillWidth: true
+                        }
+                        Field {
+                            label: qsTr("Height")
+                            suffix: qsTr("px")
+                            fieldObjectName: "projectHeightField"
+                            id: heightField
+                            Layout.fillWidth: true
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 18
+                        Field {
+                            label: qsTr("Resolution")
+                            suffix: qsTr("dpi")
+                            fieldObjectName: "projectDpiField"
+                            id: dpiField
+                            Layout.fillWidth: true
+                        }
+                        UiCombo {
+                            Layout.fillWidth: true
+                            height: 58
+                            visible: assistant.projectType === 1
+                            model: [qsTr("Pages"), qsTr("Pages, one side"), qsTr("Pages, double-sided")]
+                            currentIndex: 0
+                        }
+                        Field {
+                            label: qsTr("Pages")
+                            fieldObjectName: "projectPagesField"
+                            id: pagesField
+                            Layout.fillWidth: true
+                            visible: assistant.projectType === 1
+                        }
+                        Field {
+                            label: qsTr("Frame rate")
+                            suffix: qsTr("fps")
+                            fieldObjectName: "projectFpsField"
+                            id: fpsField
+                            Layout.fillWidth: true
+                            visible: assistant.projectType === 2
+                        }
+                        Field {
+                            label: qsTr("Frames")
+                            fieldObjectName: "projectFramesField"
+                            id: framesField
+                            Layout.fillWidth: true
+                            visible: assistant.projectType === 2
+                        }
+                        Field {
+                            label: qsTr("Columns")
+                            fieldObjectName: "projectLevelsField"
+                            id: levelsField
+                            Layout.fillWidth: true
+                            visible: assistant.projectType === 2
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 18
+                        Field {
+                            label: qsTr("Layers")
+                            fieldObjectName: "projectLayersField"
+                            id: layersField
+                            Layout.fillWidth: true
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Label {
+                                text: qsTr("Layer template")
+                                color: "#8B8882"
+                                font.pixelSize: 11
+                            }
+                            UiCombo {
+                                objectName: "projectLayerTemplate"
+                                Layout.fillWidth: true
+                                implicitHeight: 32
+                                model: assistant.layerTemplates
+                                currentIndex: assistant.layerTemplateIndex
+                                onActivated: assistant.layerTemplateIndex = index
+                            }
+                        }
+                    }
+                    Field {
+                        label: qsTr("Template image")
+                        fieldObjectName: "projectTemplateField"
+                        id: templateField
+                        Layout.fillWidth: true
+                        placeholder: qsTr("/path/to/template.png  (linked from every page)")
+                        visible: assistant.projectType === 1
+                    }
+                }
+
+                // the paper, at the size the settings say
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 10
+
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Rectangle {
+                            id: paperPreview
+                            anchors.centerIn: parent
+                            property real ratio: Math.min(1, Math.min((parent.width - 10) / Math.max(1, parseInt(widthField.text)),
+                                                                      (parent.height - 10) / Math.max(1, parseInt(heightField.text))))
+                            width: Math.max(40, (parseInt(widthField.text) || 1600) * ratio)
+                            height: Math.max(30, (parseInt(heightField.text) || 1200) * ratio)
+                            color: "#F5F3EC"
+                            border.width: 1
+                            border.color: "#00000030"
+                            Label {
+                                anchors.centerIn: parent
+                                text: (parseInt(widthField.text) || 0) + " \u00D7 " + (parseInt(heightField.text) || 0) + qsTr(" px")
+                                color: "#8B8882"
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        color: "#6B6862"
+                        font.pixelSize: 11.5
+                        wrapMode: Text.WordWrap
+                        text: assistant.physicalWidthMm() + " \u00D7 " + assistant.physicalHeightMm()
+                              + qsTr(" mm at ") + (parseInt(dpiField.text) || 72) + qsTr(" dpi")
+                              + "  \u00B7  RGB \u00B7 8 bit \u00B7 sRGB"
+                    }
+                }
+            }
+
+            // --- foot -------------------------------------------------------
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 74
+                Rectangle {
+                    anchors { left: parent.left; right: parent.right; top: parent.top }
+                    height: 1
+                    color: "#3E3E3E"
+                }
+                Label {
+                    objectName: "newProjectStatus"
+                    anchors { left: parent.left; leftMargin: 30; verticalCenter: parent.verticalCenter }
+                    text: assistant.error.length > 0 ? assistant.error
+                          : qsTr("Nothing is created until Create is pressed.")
+                    color: assistant.error.length > 0 ? "#D9806A" : "#6B6862"
+                    font.pixelSize: 12
+                }
+                Row {
+                    anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter }
+                    spacing: 10
+                    UiButton {
+                        objectName: "newProjectCancelButton"
+                        text: qsTr("Cancel")
+                        onClicked: assistant.cancelled()
+                    }
+                    UiButton {
+                        objectName: "createProjectButton"
+                        primary: true
+                        text: assistant.projectType === 1 ? qsTr("Create multi-page")
+                              : assistant.projectType === 2 ? qsTr("Create animation")
+                              : qsTr("Create illustration")
+                        enabled: assistant.projectType >= 0
+                        onClicked: assistant.createProject()
+                    }
+                }
+            }
+        }
+    }
+
+    // An outlined card: the approved type chooser. A hairline, a glyph, the name and
+    // one sentence; clay when chosen, with the check that says so.
     component TypeCard: Rectangle {
         id: card
         property string title: ""
         property string subtitle: ""
-        property string detail: ""
+        property string glyph: ""
         property int kind: 0
         Layout.fillWidth: true
-        Layout.fillHeight: true
-        radius: 14
-        color: hover.hovered ? "#20262f" : "#262626"
-        border.color: hover.hovered ? "#4d7bd0" : "#2b323d"
-        border.width: 1.5
+        Layout.preferredHeight: 96
+        radius: 2
+        color: assistant.projectType === kind ? "#2A211D" : (hover.hovered ? "#232323" : "transparent")
+        border.width: 1
+        border.color: assistant.projectType === kind ? "#B0533A" : (hover.hovered ? "#4C4C4C" : "#3E3E3E")
 
         signal picked()
-
         HoverHandler { id: hover }
 
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 8
+        Row {
+            anchors { left: parent.left; leftMargin: 16; top: parent.top; topMargin: 16 }
+            spacing: 12
             Label {
-                text: card.title
-                color: "#EFEDE7"
-                font.pixelSize: 20
-                font.bold: true
+                text: card.glyph
+                color: assistant.projectType === card.kind ? "#E0B7A8" : "#8B8882"
+                font.pixelSize: 16
+                width: 18
             }
-            Label {
-                text: card.subtitle
-                color: "#B5B2AA"
-                font.pixelSize: 13
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
+            Column {
+                spacing: 4
+                width: card.width - 96
+                Label {
+                    text: card.title
+                    color: "#EFEDE7"
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    text: card.subtitle
+                    color: "#8B8882"
+                    font.pixelSize: 11.5
+                    wrapMode: Text.WordWrap
+                    width: parent.width
+                }
             }
-            Item { Layout.fillHeight: true }
-            Label {
-                text: card.detail
-                color: "#7f8b9d"
-                font.pixelSize: 11
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
+        }
+        Label {
+            visible: assistant.projectType === card.kind
+            anchors { right: parent.right; rightMargin: 14; top: parent.top; topMargin: 16 }
+            text: "\u2713"
+            color: "#B0533A"
+            font.pixelSize: 14
         }
         MouseArea {
             anchors.fill: parent
@@ -176,279 +520,39 @@ Rectangle {
         }
     }
 
-    // --- step one: the type ------------------------------------------------
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 24
-        spacing: 14
-        visible: assistant.projectType < 0
+    // A labelled field: the label above, the value in a dark inset, an optional unit
+    // at the right edge of the inset — the approved form.
+    component Field: ColumnLayout {
+        id: wrapper
+        property string label: ""
+        property string suffix: ""
+        property string placeholder: ""
+        property string fieldObjectName: ""
+        property alias text: input.text
+        Layout.fillWidth: true
+        spacing: 4
 
         Label {
-            text: qsTr("New project")
-            color: "#EFEDE7"
-            font.pixelSize: 26
-            font.bold: true
+            text: wrapper.label
+            color: "#8B8882"
+            font.pixelSize: 11
         }
-        Label {
-            text: qsTr("Three kinds of project, one application. Choose what you are making; "
-                     + "the next screen asks only for what that project needs.")
-            color: "#96a0b0"
-            font.pixelSize: 13
-            wrapMode: Text.WordWrap
+        Item {
             Layout.fillWidth: true
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 16
-
-            TypeCard {
-                objectName: "newTypeIllustration"
-                title: qsTr("Illustration")
-                subtitle: qsTr("One drawing, one canvas. Layers, brushes and vector strokes.")
-                detail: qsTr("opens the Illustration workspace")
-                onPicked: assistant.chooseType(0)
-            }
-            TypeCard {
-                objectName: "newTypeStoryboard"
-                title: qsTr("Multi page")
-                subtitle: qsTr("A multi-page board. Optional image template repeated on every page.")
-                detail: qsTr("opens the Storyboard workspace")
-                onPicked: assistant.chooseType(1)
-            }
-            TypeCard {
-                objectName: "newTypeAnimation"
-                title: qsTr("Animation")
-                subtitle: qsTr("Traditional 2D: a canvas, an X-sheet, frame rate and length.")
-                detail: qsTr("opens the Animate workspace")
-                onPicked: assistant.chooseType(2)
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Item { Layout.fillWidth: true }
-            Button {
-                objectName: "newProjectCancelButton"
-                text: qsTr("Cancel")
-                onClicked: assistant.cancelled()
-            }
-        }
-    }
-
-    // --- step two: the settings for that type ------------------------------
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 24
-        spacing: 12
-        visible: assistant.projectType >= 0
-
-        RowLayout {
-            Layout.fillWidth: true
-            Button {
-                objectName: "newProjectBackButton"
-                text: qsTr("‹ Types")
-                onClicked: assistant.projectType = -1
+            Layout.preferredHeight: 32
+            UiField {
+                id: input
+                objectName: wrapper.fieldObjectName
+                anchors.fill: parent
+                placeholderText: wrapper.placeholder
+                rightPadding: wrapper.suffix.length > 0 ? 34 : 10
             }
             Label {
-                objectName: "newProjectTitle"
-                text: assistant.projectType === 0 ? qsTr("New illustration")
-                    : assistant.projectType === 1 ? qsTr("New multi page")
-                    : qsTr("New animation")
-                color: "#EFEDE7"
-                font.pixelSize: 22
-                font.bold: true
-                Layout.fillWidth: true
-            }
-        }
-
-        // Presets: the sizes an artist actually starts from.
-        RowLayout {
-            spacing: 8
-            Label { text: qsTr("Preset"); color: "#8B8882"; font.pixelSize: 12 }
-            Button { objectName: "presetHd"; text: qsTr("Screen 1920×1200"); onClicked: assistant.applyPreset(4) }
-            Button { objectName: "presetLandscape"; text: qsTr("Landscape 1920×1080"); onClicked: assistant.applyPreset(0) }
-            Button { objectName: "presetA4"; text: qsTr("A4 300 dpi"); onClicked: assistant.applyPreset(1) }
-            Button { objectName: "presetSquare"; text: qsTr("Square 2000"); onClicked: assistant.applyPreset(2) }
-            Button { objectName: "presetTablet"; text: qsTr("1600×1200"); onClicked: assistant.applyPreset(3) }
-            Item { Layout.fillWidth: true }
-        }
-
-        GridLayout {
-            columns: 4
-            columnSpacing: 10
-            rowSpacing: 10
-
-            Label { text: qsTr("Width (px)"); color: "#B5B2AA" }
-            TextField {
-                objectName: "projectWidthField"
-                id: widthField
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 16384 }
-            }
-            Label { text: qsTr("Height (px)"); color: "#B5B2AA" }
-            TextField {
-                objectName: "projectHeightField"
-                id: heightField
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 16384 }
-            }
-
-            Label { text: qsTr("Resolution (dpi)"); color: "#B5B2AA" }
-            TextField {
-                objectName: "projectDpiField"
-                id: dpiField
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 24; top: 2400 }
-            }
-            Label {
-                objectName: "projectPhysicalSize"
-                color: "#7f8b9d"
-                text: qsTr("%1 × %2 mm when printed").arg(assistant.physicalWidthMm())
-                                                     .arg(assistant.physicalHeightMm())
-                Layout.columnSpan: 2
-            }
-
-            // Every type: the name it is saved under, and the stack it starts on.
-            Label { text: qsTr("Name"); color: "#B5B2AA" }
-            TextField {
-                objectName: "projectTitleField"
-                id: titleField
-                Layout.preferredWidth: 160
-                placeholderText: qsTr("Untitled")
-            }
-            Label { text: qsTr("Layers"); color: "#B5B2AA" }
-            TextField {
-                objectName: "projectLayersField"
-                id: layersField
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 16 }
-            }
-
-            Label { text: qsTr("Layer template"); color: "#B5B2AA" }
-            ComboBox {
-                objectName: "projectLayerTemplate"
-                Layout.preferredWidth: 180
-                model: assistant.layerTemplates
-                currentIndex: assistant.layerTemplateIndex
-                onActivated: (index) => assistant.layerTemplateIndex = index
-            }
-            Label { text: qsTr("Resolution"); color: "#B5B2AA" }
-            Label {
-                objectName: "projectColourMode"
-                color: "#8B8882"
-                text: qsTr("RGB · 8 bit · sRGB")
-            }
-
-            // Multi page only
-            Label {
-                visible: assistant.projectType === 1
-                text: qsTr("Pages"); color: "#B5B2AA"
-            }
-            TextField {
-                objectName: "projectPagesField"
-                id: pagesField
-                visible: assistant.projectType === 1
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 64 }
-            }
-            Label {
-                visible: assistant.projectType === 1
-                text: qsTr("Template image (optional)"); color: "#B5B2AA"
-            }
-            TextField {
-                objectName: "projectTemplateField"
-                id: templateField
-                visible: assistant.projectType === 1
-                Layout.preferredWidth: 260
-                placeholderText: qsTr("/path/to/reference.png")
-            }
-
-            // Animation only
-            Label {
-                visible: assistant.projectType === 2
-                text: qsTr("Frame rate"); color: "#B5B2AA"
-            }
-            TextField {
-                objectName: "projectFpsField"
-                id: fpsField
-                visible: assistant.projectType === 2
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 60 }
-            }
-            Label {
-                visible: assistant.projectType === 2
-                text: qsTr("Frames"); color: "#B5B2AA"
-            }
-            TextField {
-                objectName: "projectFramesField"
-                id: framesField
-                visible: assistant.projectType === 2
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 2; top: 2000 }
-            }
-            Label {
-                visible: assistant.projectType === 2
-                text: qsTr("Levels"); color: "#B5B2AA"
-            }
-            TextField {
-                objectName: "projectLevelsField"
-                id: levelsField
-                visible: assistant.projectType === 2
-                Layout.preferredWidth: 120
-                inputMethodHints: Qt.ImhDigitsOnly
-                validator: IntValidator { bottom: 1; top: 8 }
-            }
-        }
-
-        Label {
-            objectName: "newProjectError"
-            Layout.fillWidth: true
-            color: "#e08a6a"
-            font.pixelSize: 12
-            wrapMode: Text.WordWrap
-            text: assistant.error
-            visible: assistant.error.length > 0
-        }
-
-        Item { Layout.fillHeight: true }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Label {
-                objectName: "newProjectSummary"
-                Layout.fillWidth: true
-                color: "#8B8882"
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
-                text: assistant.projectType === 0
-                      ? qsTr("One page, %1 × %2 px at %3 dpi.").arg(widthField.text)
-                            .arg(heightField.text).arg(dpiField.text)
-                      : assistant.projectType === 1
-                        ? qsTr("%1 pages, %2 × %3 px at %4 dpi.").arg(pagesField.text)
-                              .arg(widthField.text).arg(heightField.text).arg(dpiField.text)
-                        : qsTr("%1 frames at %2 fps, %3 × %4 px at %5 dpi.")
-                              .arg(framesField.text).arg(fpsField.text)
-                              .arg(widthField.text).arg(heightField.text).arg(dpiField.text)
-            }
-            Button {
-                objectName: "newProjectCancelButton2"
-                text: qsTr("Cancel")
-                onClicked: assistant.cancelled()
-            }
-            Button {
-                objectName: "createProjectButton"
-                text: qsTr("Create")
-                highlighted: true
-                onClicked: assistant.createProject()
+                visible: wrapper.suffix.length > 0
+                anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: wrapper.suffix
+                color: "#6B6862"
+                font.pixelSize: 11
             }
         }
     }

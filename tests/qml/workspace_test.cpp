@@ -41,8 +41,6 @@ using koma::doc::Page;
 using koma::ui::CanvasController;
 using koma::ui::CanvasItem;
 using koma::ui::SheetController;
-using koma::tests::showSidePanel;
-using koma::tests::showWorkspace;
 
 namespace {
 
@@ -103,6 +101,27 @@ void dragStroke(QQuickView& view, QPoint from, QPoint to, int steps = 8) {
     }
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
     pump(80);
+}
+
+//! Switch workspace the way the approved interface does: the three views are chosen
+//! in the View menu, so the state is the contract and there is no strip of tabs.
+bool showWorkspace(QObject* root, int index) {
+    if (!root) return false;
+    root->setProperty("workspace", index);
+    if (index == 2 && root->property("controller").isValid()) {
+        QObject* controller = root->property("controller").value<QObject*>();
+        if (controller && !controller->property("pageHasAnimation").toBool())
+            QMetaObject::invokeMethod(controller, "ensureAnimationForPage");
+    }
+    pump(120);
+    return root->property("workspace").toInt() == index;
+}
+
+bool showSidePanel(QObject* root, bool open) {
+    if (!root) return false;
+    root->setProperty("sidePanelOpen", open);
+    pump(120);
+    return root->property("sidePanelOpen").toBool() == open;
 }
 
 QString buttonText(QObject* root, const QString& objectName) {
