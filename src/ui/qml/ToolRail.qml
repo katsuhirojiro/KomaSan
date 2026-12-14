@@ -27,6 +27,11 @@
 //  * Press-and-drag is *relative* (a 60 px drag doubles the size, which is what
 //    makes a 1 px line placeable); a tap without a drag seeks to the point that
 //    was touched. Both end up calling the controller, never a local copy.
+
+// The delegates below are compiled as bound components: they name themselves and
+// count themselves through the rail they belong to, which an unbound delegate
+// cannot see.
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 

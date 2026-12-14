@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScopedPointer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -172,6 +173,10 @@ private slots:
     void closingAProjectAsksAboutUnsavedWork();
     void handednessMovesTheRail();
     void theRailCanBePutAwayAndBroughtBack();
+    // A guard test: the New Project sheet on its own, so that a component it
+    // needs and the shell does not is reported by name and line instead of as
+    // "Type ProjectBrowser unavailable" on the whole shell.
+    void newProjectSheetLoadsOnItsOwn();
 
 private:
     void openShell(SheetRig& rig);
@@ -928,4 +933,28 @@ void ShellTest::handednessMovesTheRail() {
 }
 
 QTEST_MAIN(ShellTest)
+void ShellTest::newProjectSheetLoadsOnItsOwn() {
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/NewProjectView.qml")));
+    QStringList reasons;
+    for (const QQmlError& error : component.errors()) {
+        // One line per error, with the file and the line: an annotation shows the
+        // log line, and the line number is what fixes it.
+        const QString text = QStringLiteral("%1:%2:%3: %4")
+                                 .arg(error.url().toString())
+                                 .arg(error.line())
+                                 .arg(error.column())
+                                 .arg(error.description());
+        reasons << text;
+        qWarning("[qml] %s", qPrintable(text));
+    }
+    QVERIFY2(reasons.isEmpty(), qPrintable(reasons.join(QStringLiteral(" | "))));
+    QScopedPointer<QObject> sheet(component.create());
+    QVERIFY2(sheet, qPrintable(component.errorString()));
+    QVERIFY2(itemNamed(sheet.data(), QStringLiteral("newProjectSheet")) != nullptr,
+             "the sheet is the approved bordered card");
+    QVERIFY2(itemNamed(sheet.data(), QStringLiteral("projectNameField")) != nullptr,
+             "every setting on the sheet is a real field");
+}
+
 #include "shell_test.moc"
