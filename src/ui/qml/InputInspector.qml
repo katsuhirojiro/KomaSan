@@ -18,7 +18,7 @@ Rectangle {
     property real latencyP50: 0
     property real latencyP95: 0
     property real processingP50: 0
-    color: "#1b1e24"
+    color: "#1C1C1C"
 
     // The timing numbers are recorded on the render thread and polled here: no
     // signal per frame, no QML work inside paint().

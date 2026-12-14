@@ -219,7 +219,7 @@ Rectangle {
         indicator: Item {}
         background: Rectangle {
             radius: 2
-            color: row.down ? "#3A2A24" : (row.hovered ? "#262626" : "transparent")
+            color: row.down ? "#3A2A24" : (row.hovered ? "#2A2A2A" : "transparent")
         }
     }
 

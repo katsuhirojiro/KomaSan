@@ -253,7 +253,7 @@ Rectangle {
 
     // The approved control, short form: used inside panels and bars, where a
     // 36 px dialog button would be too tall for the row it sits in.
-    component Chip: UiUiButton {
+    component Chip: UiButton {
         compact: true
     }
 
@@ -351,8 +351,8 @@ Rectangle {
                     anchors.bottomMargin: 12
                     height: 38
                     width: vectorRow.implicitWidth + 16
-                    radius: 6
-                    color: "#1b1e24"
+                    radius: 2
+                    color: "#1C1C1C"
                     // eats taps so nothing draws underneath the panel
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
@@ -431,7 +431,7 @@ Rectangle {
                     // does not take layout space.
                     x: root.leftHanded ? 0 : parent.width - width
                     width: Math.min(340, Math.max(260, parent.width * 0.38))
-                    color: "#161920"
+                    color: "#1E1E1E"
                     border.color: "#2a2f38"
                     z: 8
 
@@ -446,7 +446,7 @@ Rectangle {
                             Layout.fillWidth: true
                             Label {
                                 Layout.fillWidth: true
-                                color: "#dfe3ea"
+                                color: "#EFEDE7"
                                 font.pixelSize: 12
                                 font.bold: true
                                 text: qsTr("Brush and layers")
@@ -510,7 +510,7 @@ Rectangle {
                                 Layout.margins: 8
                                 Label {
                                     Layout.fillWidth: true
-                                    color: "#dfe3ea"
+                                    color: "#EFEDE7"
                                     font.bold: true
                                     text: qsTr("Layers on this page")
                                 }
@@ -575,11 +575,11 @@ Rectangle {
                     Rectangle {
                         anchors { left: parent.left; right: parent.right; top: parent.top }
                         height: 44
-                        color: "#262626"
+                        color: "#2A2A2A"
 
                         Label {
                             anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-                            color: "#dfe3ea"
+                            color: "#EFEDE7"
                             text: root.controller
                                   ? qsTr("X-sheet of %1").arg(root.controller.pageName) : ""
                         }
@@ -1104,8 +1104,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 40
             visible: root.controller && root.controller.hasRecoverableWork
-            color: "#3a2f16"
-            border.color: "#7a6220"
+            color: "#2A211D"
+            border.color: "#8F4330"
 
             RowLayout {
                 anchors.fill: parent
@@ -1167,7 +1167,7 @@ Rectangle {
             visible: root.workspace === 1
             Layout.fillWidth: true
             height: 56
-            color: "#1b1e24"
+            color: "#1C1C1C"
 
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
@@ -1207,7 +1207,7 @@ Rectangle {
                 }
                 Label {
                     id: storyboardStatus
-                    color: "#e0a04a"
+                    color: "#B0533A"
                     Layout.preferredWidth: 240
                     elide: Text.ElideRight
                     text: ""
@@ -1224,7 +1224,7 @@ Rectangle {
             visible: root.workspace === 2
             Layout.fillWidth: true
             height: 72
-            color: "#1b1e24"
+            color: "#1C1C1C"
 
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
@@ -1260,7 +1260,7 @@ Rectangle {
                     spacing: 2
                     Label {
                         objectName: "animateIdentityLabel"
-                        color: "#dfe3ea"
+                        color: "#EFEDE7"
                         font.pixelSize: 14
                         text: root.controller ? root.controller.drawingIdentity : ""
                     }

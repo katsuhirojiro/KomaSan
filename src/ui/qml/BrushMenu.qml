@@ -94,9 +94,9 @@ Popup {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: 4
-                    radius: 8
+                    radius: 2
                     color: row.current ? "#243044" : (hover.hovered ? "#1d222a" : "transparent")
-                    border.color: row.current ? "#4d7bd0" : "transparent"
+                    border.color: row.current ? "#B0533A" : "transparent"
                 }
 
                 HoverHandler { id: hover }

@@ -400,7 +400,7 @@ Rectangle {
         id: toolbar
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 44
-        color: "#1c1c1e"
+        color: "#1C1C1C"
 
         // The left-hand tools live in a horizontally flickable strip: on a phone in
         // portrait the row is wider than the window, and a clipped button is a button
@@ -622,7 +622,7 @@ Rectangle {
         id: levelHeaderStrip
         anchors { left: parent.left; right: parent.right; top: drawingBar.bottom }
         height: 28
-        color: "#1c1c1e"
+        color: "#1C1C1C"
         clip: true
 
         Item {
@@ -639,10 +639,10 @@ Rectangle {
                         required property int index
                         width: root.levelWidth
                         height: 28
-                        color: index === root.selectionInfo.level ? "#2b3a4d" : "#1c1c1e"
+                        color: index === root.selectionInfo.level ? "#2b3a4d" : "#1C1C1C"
                         Label {
                             anchors.centerIn: parent
-                            color: "#cfcfd4"
+                            color: "#C4C1BA"
                             font.pixelSize: 12
                             text: modelData
                         }
@@ -986,10 +986,10 @@ Rectangle {
                     width: root.headerWidth
                     height: root.rowHeight
                     visible: row >= 0 && row < (root.sheet ? root.sheet.rowCount : 0)
-                    color: row === root.playheadRow ? "#3a3216" : "#1c1c1e"
+                    color: row === root.playheadRow ? "#3a3216" : "#1C1C1C"
                     Label {
                         anchors.centerIn: parent
-                        color: row !== root.playheadRow ? "#cfcfd4" : "#e8d9a8"
+                        color: row !== root.playheadRow ? "#C4C1BA" : "#E0B7A8"
                         font.pixelSize: 12
                         text: row + 1
                     }
@@ -1012,7 +1012,7 @@ Rectangle {
         visible: false
         anchors { horizontalCenter: parent.horizontalCenter; top: levelHeaderStrip.bottom }
         topPadding: 6
-        color: "#e8d9a8"
+        color: "#E0B7A8"
         font.pixelSize: 12
         text: ""
     }
