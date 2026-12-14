@@ -201,7 +201,7 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
                     visual += QLatin1Char('[') + child->objectName() + QLatin1Char(':')
                               + QString::number(child->childItems().size()) + QLatin1Char(']');
                 }
-                qInfo("[touch] scroll children=%lld visual=%s qobject=%lld",
+                qWarning("[touch] scroll children=%lld visual=%s qobject=%lld",
                       static_cast<long long>(children.size()), qPrintable(visual),
                       static_cast<long long>(scroll->findChildren<QQuickItem*>().size()));
             }
