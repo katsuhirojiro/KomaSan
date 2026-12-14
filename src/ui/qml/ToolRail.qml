@@ -74,6 +74,17 @@ Item {
     function syncModels() {
         brushRepeater.model = catalog.length;
         modeRepeater.model = controller ? controller.toolModeNames.length : 0;
+        // Both doors: `onItemAdded` names the button as it arrives, and this names
+        // whatever is in the column once the model has settled. A button that is
+        // unreachable by name is unreachable by the tests that stand in for a
+        // finger, and a rail whose tools have no names cannot be audited at all.
+        Qt.callLater(dressAll);
+    }
+
+    //! Name and draw every tool button the repeaters hold, by its list position.
+    function dressAll() {
+        for (let i = 0; i < brushRepeater.count; ++i) dressBrush(brushRepeater.itemAt(i), i);
+        for (let i = 0; i < modeRepeater.count; ++i) dressMode(modeRepeater.itemAt(i), i);
     }
     onCatalogChanged: syncModels()
     onControllerChanged: syncModels()
@@ -95,8 +106,8 @@ Item {
     //! or nothing at all — never a button named after the wrong brush.
     function dressBrush(item, index) {
         if (!item) return;
-        item.slot = index;
         item.objectName = "railBrush" + index;
+        item.slot = index;
         if (index >= 0 && index < catalog.length) {
             item.iconKind = iconFor(catalog[index].name);
             item.caption = catalog[index].name;
@@ -106,8 +117,8 @@ Item {
     //! The same for the four drawing modes below the compass.
     function dressMode(item, index) {
         if (!item) return;
-        item.slot = index;
         item.objectName = "railMode" + index;
+        item.slot = index;
         item.iconKind = 8 + index;          // freehand, line, curve, select
     }
 
@@ -221,7 +232,7 @@ Item {
                 model: 0
                 // The Repeater owns the index, so the Repeater names the button:
                 // `onItemAdded` runs in this scope, where index is real.
-                onItemAdded: (index, item) => rail.dressBrush(item, index)
+                onItemAdded: function (index, item) { rail.dressBrush(item, index); }
                 delegate: RailButton {
                     Component.onCompleted: rail.brushButtons++
                     Component.onDestruction: rail.brushButtons--
@@ -241,7 +252,7 @@ Item {
             Repeater {
                 id: modeRepeater
                 model: 0
-                onItemAdded: (index, item) => rail.dressMode(item, index)
+                onItemAdded: function (index, item) { rail.dressMode(item, index); }
                 delegate: RailButton {
                     Component.onCompleted: rail.modeButtons++
                     Component.onDestruction: rail.modeButtons--
