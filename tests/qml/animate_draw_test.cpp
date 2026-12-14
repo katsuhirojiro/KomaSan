@@ -33,6 +33,8 @@
 using koma::ui::CanvasController;
 using koma::ui::SheetController;
 using koma::tests::pump;
+using koma::tests::showSidePanel;
+using koma::tests::showWorkspace;
 
 namespace {
 
@@ -113,7 +115,7 @@ private:
     struct Rig : koma::tests::SheetRig {
         //! Animate on a page with an X-sheet, drawing mode on, no sheet overlay.
         bool enterAnimate() {
-            if (!clickButton(view, QStringLiteral("workspaceAnimate"))) return false;
+            if (!showWorkspace(root, 2)) return false;
             if (!canvas.pageHasAnimation() && !canvas.ensureAnimationForPage()) return false;
             canvas.setAnimateDrawing(true);
             pump(40);
@@ -391,7 +393,7 @@ void AnimateDrawTest::playbackAdvancesAndStops() {
     // behind another screen.
     QVERIFY(clickButton(rig.view, QStringLiteral("animatePlayButton")));
     QVERIFY(rig.sheet.playing());
-    QVERIFY(clickButton(rig.view, QStringLiteral("workspaceIllustration")));
+    QVERIFY(showWorkspace(rig.root(), 0));
     pump(80);
     QVERIFY2(!rig.sheet.playing(), "changing workspace must stop playback");
 }
@@ -566,7 +568,7 @@ void AnimateDrawTest::columnNavigationStaysInBounds() {
 void AnimateDrawTest::handednessSwapsTheInspectorSide() {
     Rig rig;
     QVERIFY(rig.open());
-    QVERIFY(clickButton(rig.view, QStringLiteral("workspaceIllustration")));
+    QVERIFY(showWorkspace(rig.root(), 0));
     pump(60);
 
     auto* panel = koma::tests::itemNamed(rig.root(), "sidePanel");
@@ -575,7 +577,7 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
     // The panel is closed by default: the canvas is the workspace, and the panel
     // covers it. The Layers button opens it - one tap, same button closes it.
     QVERIFY2(!panel->isVisible(), "the drawing surface starts with no panel on it");
-    QVERIFY(clickButton(rig.view, QStringLiteral("layersButton")));
+    QVERIFY(showSidePanel(rig.root(), true));
     pump(120);
     QVERIFY2(panel->isVisible(), "Layers opens the panel");
 
@@ -590,7 +592,7 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
     QCOMPARE(panelSide(), 1);
     const qreal widthWithPanel = area->width();
 
-    QVERIFY(clickButton(rig.view, QStringLiteral("handedButton")));
+    rig.root()->setProperty("leftHanded", true);
     pump(140);
     QCOMPARE(panelSide(), -1);
     // The canvas keeps its size: a panel covers the page, it never takes its width.
@@ -603,7 +605,7 @@ void AnimateDrawTest::handednessSwapsTheInspectorSide() {
 
     // The transport moves with it too. It is only laid out in the Animate workspace,
     // so measure it there, still left-handed.
-    QVERIFY(clickButton(rig.view, QStringLiteral("workspaceAnimate")));
+    QVERIFY(showWorkspace(rig.root(), 2));
     pump(140);
     auto* transport = koma::tests::itemNamed(rig.root(), "animatePrevButton");
     auto* play = koma::tests::itemNamed(rig.root(), "animatePlayButton");

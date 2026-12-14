@@ -225,7 +225,7 @@ void ShellTest::shellStartsWithAMenuBarAndABrowser() {
     std::fflush(stderr);
     QVERIFY2(itemNamed(shell, "menuBar") != nullptr, "the shell needs a top menu bar");
     for (const char* name : {"menuFileButton", "menuEditButton", "menuViewButton",
-                             "menuProjectButton", "menuHelpButton"}) {
+                             "menuBrushButton", "menuLayerButton", "menuFrameButton"}) {
         QVERIFY2(itemNamed(shell, QString::fromLatin1(name)) != nullptr, name);
     }
     QVERIFY2(shell->property("projectOpen").toBool() == false,

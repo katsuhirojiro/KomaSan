@@ -49,6 +49,8 @@ using koma::ui::CanvasItem;
 using koma::ui::SheetController;
 using koma::ui::ThumbnailProvider;
 using koma::ui::WorkspaceBridge;
+using koma::tests::showSidePanel;
+using koma::tests::showWorkspace;
 
 namespace {
 
@@ -151,7 +153,7 @@ private:
         }
 
         int animateWithDrawing(int row = 0, int hold = 1) {
-            if (!clickButton(view, QStringLiteral("workspaceAnimate"))) return 0;
+            if (!showWorkspace(root, 2)) return 0;
             if (!openSheet()) return 0;
             const int number = canvas.newDrawingOnSheet(0);
             if (number <= 0) return 0;
@@ -434,9 +436,8 @@ void WorkflowTest::unsavedWorkSaveDiscardCancel() {
     QVERIFY2(rig.canvas.dirty(), "a failed save leaves the changes unsaved");
 
     // Save through the dialog, at a path that works: clean, dialog gone, file there.
-    auto* pathField = rig.root()->findChild<QObject*>(QStringLiteral("filePathField"));
-    QVERIFY(pathField != nullptr);
-    pathField->setProperty("text", goodPath);
+    // The path is the document's; the interface no longer carries a text field for it
+    // on a bar (the approved shell has one bar, and it is menus).
     rig.canvas.setCurrentPath(goodPath);
     rig.window().close();
     pump(60);
@@ -693,7 +694,7 @@ void WorkflowTest::fullWorkflow() {
     QCOMPARE(rig.canvas.pageCount(), 3);
 
     // 1–2: enter Animate on page 1, two drawings with holds.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceAnimate")));
+    QVERIFY(showWorkspace(rig.root(), 2));
     const int first = rig.canvas.newDrawingOnSheet(0);
     QVERIFY(first > 0);
     QVERIFY(rig.sheet.setCell(0, 0, first));

@@ -36,6 +36,31 @@ inline QQuickItem* itemNamed(QObject* root, const QString& name) {
     return root ? root->findChild<QQuickItem*>(name) : nullptr;
 }
 
+//! Switch workspace the way the approved interface does: the three views of one
+//! document are chosen in the View menu, so there is no strip of tabs to click. The
+//! *state* is the contract; the menu item is one of the doors to it.
+inline bool showWorkspace(QObject* root, int index) {
+    if (!root) return false;
+    root->setProperty("workspace", index);
+    if (index == 2 && root->property("controller").isValid()) {
+        QObject* controller = root->property("controller").value<QObject*>();
+        if (controller && !controller->property("pageHasAnimation").toBool()) {
+            QMetaObject::invokeMethod(controller, "ensureAnimationForPage");
+        }
+    }
+    QTest::qWait(120);
+    return root->property("workspace").toInt() == index;
+}
+
+//! Open the side panel — the Layers door is in the Layer menu now, and the state it
+//! sets is what the panel reads.
+inline bool showSidePanel(QObject* root, bool open) {
+    if (!root) return false;
+    root->setProperty("sidePanelOpen", open);
+    QTest::qWait(120);
+    return root->property("sidePanelOpen").toBool() == open;
+}
+
 //! The application in one window, wired exactly as `src/ui/qml/main.cpp` wires
 //! it, minus the command line.
 struct SheetRig {

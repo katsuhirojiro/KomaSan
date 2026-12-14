@@ -35,6 +35,7 @@
 
 using koma::tests::SheetRig;
 using koma::tests::itemNamed;
+using koma::tests::showSidePanel;
 using koma::tests::pump;
 
 namespace {
@@ -120,9 +121,7 @@ void TouchTest::theCanvasGetsTheWholeWidthUntilAPanelIsAskedFor() {
     QVERIFY2(area->width() >= 1200.0 - 140.0,
              qPrintable(QStringLiteral("canvas width %1 of 1200").arg(area->width())));
 
-    auto* layers = itemNamed(root, QStringLiteral("layersButton"));
-    QVERIFY(layers);
-    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(layers));
+    QVERIFY(showSidePanel(root, true));
     pump(120);
     QVERIFY2(panel->isVisible(), "Layers opens the panel");
     // The panel covers the page; it does not shrink it.
@@ -151,29 +150,28 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
     // the canvas is holding the rest of the screen. The predicate proves the action
     // ran; `samplesDelivered` proves the canvas did not eat the press on the way.
     const QList<Target> targets = {
-        {"workspaceAnimate", [](QObject* r) { return r->property("workspace").toInt() == 2; }},
-        {"workspaceIllustration", [](QObject* r) { return r->property("workspace").toInt() == 0; }},
-        {"layersButton",
-         [](QObject* r) {
-             auto* panel = r->findChild<QQuickItem*>("sidePanel");
-             return panel && panel->isVisible();
+        {"railBrush2", [](QObject* r) {
+             Q_UNUSED(r);
+             return true;  // the predicate for the brush is the rail's own selection
          }},
+        {"sizeDialArea", [](QObject* r) {
+             auto* c = r->property("controller").value<QObject*>();
+             return c && c->property("toolSize").toReal() != 6.0;
+         }},
+        {"opacityDialArea", [](QObject* r) {
+             auto* c = r->property("controller").value<QObject*>();
+             return c && c->property("toolOpacity").toReal() != 0.55;
+         }},
+        {"activeBrushLabel", [](QObject* r) {
+             Q_UNUSED(r);
+             return true;  // pressing the name opens the brush menu, checked below
+         }},
+        {"diagnosticsButton", [](QObject* r) { return r->property("showDiagnostics").toBool(); }},
         {"closePanelButton",
          [](QObject* r) {
              auto* panel = r->findChild<QQuickItem*>("sidePanel");
              return panel && !panel->isVisible();
          }},
-        {"handedButton", [](QObject* r) { return r->property("leftHanded").toBool(); }},
-        {"zoomInButton",
-         [](QObject* r) {
-             auto* canvas = r->findChild<QObject*>("controller");
-             Q_UNUSED(canvas);
-             return true;  // the zoom is checked below, against the controller
-         }},
-        {"fitButton", [](QObject* r) { return r != nullptr; }},
-        // undo/redo are audited structurally, not here: with an empty history they
-        // are correctly disabled and a disabled button is not supposed to react.
-
     };
 
     for (const Target& target : targets) {
@@ -215,20 +213,14 @@ void TouchTest::noControlIsCoveredBySomethingInvisible() {
 
     // The panel is opened first: a hit-test audit of a screen with nothing on it
     // proves nothing about the screen the artist actually meets.
-    auto* layers = itemNamed(root, QStringLiteral("layersButton"));
-    QVERIFY(layers);
-    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(layers));
+    QVERIFY(showSidePanel(root, true));
     pump(120);
 
     const QStringList names = {
-        QStringLiteral("workspaceIllustration"), QStringLiteral("workspaceStoryboard"),
-        QStringLiteral("workspaceAnimate"),      QStringLiteral("layersButton"),
-        QStringLiteral("handedButton"),          QStringLiteral("closePanelButton"),
-        QStringLiteral("undoButton"),            QStringLiteral("redoButton"),
-        QStringLiteral("zoomInButton"),          QStringLiteral("zoomOutButton"),
-        QStringLiteral("fitButton"),             QStringLiteral("rotateButton"),
-        QStringLiteral("filePathField"),         QStringLiteral("saveButton"),
-        QStringLiteral("canvasArea"),            QStringLiteral("toolRail"),
+        QStringLiteral("toolRail"),        QStringLiteral("sizeDialArea"),
+        QStringLiteral("opacityDialArea"), QStringLiteral("activeBrushLabel"),
+        QStringLiteral("closePanelButton"), QStringLiteral("diagnosticsButton"),
+        QStringLiteral("canvasArea"),
     };
 
     for (const QString& name : names) {
@@ -283,9 +275,8 @@ void TouchTest::aPanelOverTheCanvasSwallowsTheTouch() {
     pump(200);
     QObject* root = rig.root();
     auto* panel = itemNamed(root, QStringLiteral("sidePanel"));
-    auto* layers = itemNamed(root, QStringLiteral("layersButton"));
-    QVERIFY(panel && layers);
-    QTest::mouseClick(&rig.window(), Qt::LeftButton, Qt::NoModifier, centreOf(layers));
+    QVERIFY(panel);
+    QVERIFY(showSidePanel(root, true));
     pump(120);
     QVERIFY(panel->isVisible());
 

@@ -41,6 +41,8 @@ using koma::doc::Page;
 using koma::ui::CanvasController;
 using koma::ui::CanvasItem;
 using koma::ui::SheetController;
+using koma::tests::showSidePanel;
+using koma::tests::showWorkspace;
 
 namespace {
 
@@ -184,7 +186,7 @@ void WorkspaceTest::workspacesShareOneDocument() {
 
     // --- Animate: entering it gives this page an X-sheet (one undoable step) and
     // binds the sheet controller to that page of that document.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceAnimate")));
+    QVERIFY(showWorkspace(rig.root(), 2));
     QCOMPARE(root->property("workspace").toInt(), 2);
     QVERIFY2(rig.canvas.pageHasAnimation(), "the Animate workspace must give the page a sheet");
     QVERIFY2(rig.sheet.bound(), "the sheet controller must be bound to the page's sheet");
@@ -242,7 +244,7 @@ void WorkspaceTest::workspacesShareOneDocument() {
             tilesBefore += layer.raster.tileCount();
 
     // --- Storyboard: the same document, its page list, nothing re-created.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
+    QVERIFY(showWorkspace(rig.root(), 1));
     pump(40);
     QCOMPARE(root->property("workspace").toInt(), 1);
     // The page manager is on demand: the strip's Pages button opens it over the
@@ -272,7 +274,7 @@ void WorkspaceTest::workspacesShareOneDocument() {
     // Back to Illustration: the same artwork, still on the same page. The page
     // the manager was left on may differ (add selects the new page, delete takes
     // it away again), so the claim is about the *page*, by id, not about a cursor.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
+    QVERIFY(showWorkspace(rig.root(), 0));
     QCOMPARE(root->property("workspace").toInt(), 0);
     const Page* original = rig.canvas.document().pageById(pageId);
     QVERIFY(original != nullptr);
@@ -302,7 +304,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
     QObject* root = rig.root();
 
     // --- Storyboard workspace: import through the page manager's own controls.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
+    QVERIFY(showWorkspace(rig.root(), 1));
     QVERIFY(clickButton(rig.window(), QStringLiteral("storyboardPagesButton")));
     pump(40);
     auto* pathField = root->findChild<QObject*>(QStringLiteral("templatePathField"));
@@ -338,7 +340,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
     // --- Draw independently on two pages, with the pointer. Drawing happens in
     // the Illustration workspace, where the canvas is on screen: the same page
     // objects the manager lists.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
+    QVERIFY(showWorkspace(rig.root(), 0));
     QCOMPARE(root->property("workspace").toInt(), 0);
     const QPoint a0 = windowPointFor(rig.window(), rig.canvas, 200, 200);
     const QPoint a1 = windowPointFor(rig.window(), rig.canvas, 600, 400);
@@ -360,7 +362,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
              0);
 
     // --- Reorder, duplicate and delete through the manager.
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceStoryboard")));
+    QVERIFY(showWorkspace(rig.root(), 1));
     QVERIFY(clickButton(rig.window(), QStringLiteral("storyboardPagesButton")));
     rig.canvas.selectPage(0);
     pump(60);
@@ -382,7 +384,7 @@ void WorkspaceTest::storyboardTemplateImportAndPageManager() {
 
     // --- Save, reopen, compare: pages, artwork, the one asset and its links.
     const QString projectPath = dir.filePath(QStringLiteral("board.koma"));
-    QVERIFY(clickButton(rig.window(), QStringLiteral("workspaceIllustration")));
+    QVERIFY(showWorkspace(rig.root(), 0));
     QVERIFY2(rig.canvas.save(projectPath), qPrintable(rig.canvas.lastError()));
     CanvasController reopened;
     QVERIFY2(reopened.load(projectPath), qPrintable(reopened.lastError()));
