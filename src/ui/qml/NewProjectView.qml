@@ -312,7 +312,7 @@ Rectangle {
                         }
                         UiCombo {
                             Layout.fillWidth: true
-                            height: 58
+                            Layout.preferredHeight: 32
                             visible: assistant.projectType === 1
                             model: [qsTr("Pages"), qsTr("Pages, one side"), qsTr("Pages, double-sided")]
                             currentIndex: 0

@@ -227,8 +227,7 @@ jobs:
               # puts the reason (the qrc:/ line and column) in the lines before it.
               # Those lines are the whole diagnosis, so they are printed too.
               causes = [l.strip() for l in body.splitlines()
-                        if '.qml:' in l and ('is not a type' in l or 'unavailable' in l
-                                             or 'Cannot assign' in l or 'is not defined' in l)][:6]
+                        if '.qml:' in l][:8]
               for line in causes:
                   print(f"::error::  cause: {line[:240]}")
               # A crashed test (segfault, abort, timeout) ends the section before any
