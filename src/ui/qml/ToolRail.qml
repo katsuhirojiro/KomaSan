@@ -70,28 +70,15 @@ Item {
     //! say whether the pass ran, saw nothing, or named what it saw.
     property string dressLog: 
 
-    //! Hand the repeaters their sizes. The rail is built while its window is still
-    //! wiring the controller in, so the catalogue is empty at construction and
-    //! arrives a moment later; the sizes are pushed on every change rather than
-    //! left to a binding that would have to be re-evaluated in the right order.
-    function syncModels() {
-        brushRepeater.model = catalog.length;
-        modeRepeater.model = controller ? controller.toolModeNames.length : 0;
-        // Both doors: `onItemAdded` names the button as it arrives, and this names
-        // whatever is in the column once the model has settled. A button that is
-        // unreachable by name is unreachable by the tests that stand in for a
-        // finger, and a rail whose tools have no names cannot be audited at all.
-        Qt.callLater(dressAll);
-    }
-
-    //! Name and draw every tool button the repeaters hold, by its list position.
+    //! Name and draw every tool button the column holds. `onItemAdded` dresses each
+    //! button as it arrives — the model is a binding on the catalogue, so the
+    //! buttons arrive whenever the engine's catalogue does — and this pass covers
+    //! the buttons that were already there when the rail completed.
     function dressAll() {
         for (let i = 0; i < brushRepeater.count; ++i) dressBrush(brushRepeater.itemAt(i), i);
         for (let i = 0; i < modeRepeater.count; ++i) dressMode(modeRepeater.itemAt(i), i);
     }
-    onCatalogChanged: syncModels()
-    onControllerChanged: syncModels()
-    Component.onCompleted: syncModels()
+    Component.onCompleted: dressAll()
 
     function selectBrush(index) {
         if (!controller || index < 0 || index >= catalog.length) return;
@@ -236,9 +223,10 @@ Item {
 
             Repeater {
                 id: brushRepeater
-                // An integer model, handed over by syncModels(): one delegate per
-                // catalogue entry, indexed into the catalogue.
-                model: 0
+                // The catalogue *is* the model: a binding, not a push, so a rail
+                // built before its controller was wired still grows when the
+                // catalogue arrives.
+                model: rail.catalog.length
                 // The Repeater owns the index, so the Repeater names the button:
                 // `onItemAdded` runs in this scope, where index is real.
                 onItemAdded: function (index, item) { rail.dressBrush(item, index); }
@@ -260,7 +248,7 @@ Item {
 
             Repeater {
                 id: modeRepeater
-                model: 0
+                model: rail.controller ? rail.controller.toolModeNames.length : 0
                 onItemAdded: function (index, item) { rail.dressMode(item, index); }
                 delegate: RailButton {
                     Component.onCompleted: rail.modeButtons++
