@@ -157,6 +157,9 @@ class ShellTest : public QObject {
 
 private slots:
     void initTestCase();
+    // First, and on its own: if the sheet will not load, the reason is printed by
+    // this case before any other case has spent the log.
+    void newProjectSheetLoadsOnItsOwn();
     void shellStartsWithAMenuBarAndABrowser();
     void newIllustrationProjectOpensTheIllustrationWorkspace();
     void newStoryboardProjectHasItsPages();
@@ -173,10 +176,6 @@ private slots:
     void closingAProjectAsksAboutUnsavedWork();
     void handednessMovesTheRail();
     void theRailCanBePutAwayAndBroughtBack();
-    // A guard test: the New Project sheet on its own, so that a component it
-    // needs and the shell does not is reported by name and line instead of as
-    // "Type ProjectBrowser unavailable" on the whole shell.
-    void newProjectSheetLoadsOnItsOwn();
 
 private:
     void openShell(SheetRig& rig);
@@ -937,6 +936,8 @@ void ShellTest::newProjectSheetLoadsOnItsOwn() {
     QQmlEngine engine;
     QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/NewProjectView.qml")));
     QStringList reasons;
+    qInfo("[sheet] status %d, %lld errors", int(component.status()),
+          static_cast<long long>(component.errors().size()));
     for (const QQmlError& error : component.errors()) {
         // One line per error, with the file and the line: an annotation shows the
         // log line, and the line number is what fixes it.
@@ -948,7 +949,9 @@ void ShellTest::newProjectSheetLoadsOnItsOwn() {
         reasons << text;
         qWarning("[qml] %s", qPrintable(text));
     }
-    QVERIFY2(reasons.isEmpty(), qPrintable(reasons.join(QStringLiteral(" | "))));
+    QVERIFY2(reasons.isEmpty(),
+             qPrintable(reasons.isEmpty() ? QStringLiteral("none reported")
+                                         : reasons.first()));
     QScopedPointer<QObject> sheet(component.create());
     QVERIFY2(sheet, qPrintable(component.errorString()));
     QVERIFY2(itemNamed(sheet.data(), QStringLiteral("newProjectSheet")) != nullptr,
