@@ -255,6 +255,49 @@ evidence that behaviour exists; they are not device measurements.
 
 ---
 
+## 7b. The interface as built, this round
+
+The criterion added after the first APK was rejected is that the running application
+must be *recognisable* as the approved mockups: the same layout, the same density, the
+same chrome. Two things were true and are now fixed.
+
+**The evidence did not exist.** `ui_shot_test` rendered the editor component on its own,
+so the shots showed a window with no menu bar, and it wrote them to a directory the
+workflow never read. It now opens `AppShell` — the application — creates the project
+through the shell's own Create path, sets the workspace through the shell's own door,
+renders at 1920 × 1200 and writes into `docs/design/shots/`, which CI commits:
+
+* `docs/design/shots/01-illustration.png` — the rail, the canvas, the bar.
+* `docs/design/shots/02-animate.png` — the large canvas with the frame bar.
+* `docs/design/shots/03-xsheet.png` — the X-sheet in the Animate workspace.
+* `docs/design/shots/04-pages.png` — the Pages screen with the page grid.
+
+**The chrome was not the design system.** The X-sheet, the layer panel and Brush Studio
+were still stock Qt Controls — pale pills and white fields on a graphite shell. They now
+use `UiButton`, `UiField`, `UiCombo` and the new `UiSlider`; the page-template spin box is
+a dark inset. The rail was squeezed to 120 px and clipped the two scales; it is 140 px,
+its own width. The top bar printed the zoom *factor* as a percentage (`1 %`); it prints
+`79 %`.
+
+Defects the shot and the audits exposed, all fixed here:
+
+* `font.pixelSize: 11.5` — an integer property given a fraction — silently took the whole
+  Project browser down, and the failure surfaced only as “Type ProjectBrowser
+  unavailable”. Two inline components were also declared *after* the sheet that used
+  them, which QML compiles in order.
+* `component MenuRow: MenuRow` — a rename left the menu row deriving from itself, so the
+  shell was “Inline components form a cycle”.
+* The rail pushed its repeater sizes from change handlers, so a rail built before its
+  controller was wired could keep a model of zero and show *no tools at all*; the
+  catalogue is now the model by binding. An inline component is its own component and
+  never sees a delegate's `index`, so the Repeater names and dresses each button in
+  `onItemAdded`, and `railBrush2` is the third brush in the catalogue.
+* The recovery bar offered *this* session's autosave back as “unsaved work from an
+  earlier session”; it now offers only snapshots older than the moment the application
+  started.
+
+---
+
 ## 8. Remaining limitations
 
 These are the things this build does **not** do. None of them is disguised as done.
@@ -269,7 +312,13 @@ These are the things this build does **not** do. None of them is disguised as do
 6. **`Repeater: Binding loop detected for property "model"`** on the sheet rows is a
    long-standing warning (it predates this round) and is not a correctness failure, but it
    is noise that a future change should remove.
-7. **Host numbers are not device numbers.** The X-sheet budgets, paint timings and latency
+7. **The X-sheet's paper previews are not visible in the current shot.** The exposure
+   cells and their paper are drawn (the paper is shown for every exposed cell at the two
+   larger densities), but the shot's project has a single exposure on one column, so the
+   grid is mostly empty cells, which is what an almost-empty document looks like. The
+   preview path itself is exercised by `animate_draw_test` and the sheet suites, not by
+   the photograph.
+8. **Host numbers are not device numbers.** The X-sheet budgets, paint timings and latency
    percentiles in CI are recorded on a virtual machine, offscreen, with the software
    backend.
 
