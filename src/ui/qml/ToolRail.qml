@@ -99,6 +99,10 @@ Item {
             dressLog += "null" + index + " ";
             return;
         }
+        // Put the button in the column myself. A delegate that arrives without a
+        // parent is a button nobody can see or press — it is in the rail's model and
+        // in nothing else — so the rail is explicit about where its tools live.
+        if (item.parent !== toolColumn) item.parent = toolColumn;
         item.objectName = "railBrush" + index;
         dressLog += "b" + index + "(" + item.objectName + ") ";
         item.slot = index;
@@ -111,6 +115,7 @@ Item {
     //! The same for the four drawing modes below the compass.
     function dressMode(item, index) {
         if (!item) return;
+        if (item.parent !== toolColumn) item.parent = toolColumn;
         item.objectName = "railMode" + index;
         item.slot = index;
         item.iconKind = 8 + index;          // freehand, line, curve, select
