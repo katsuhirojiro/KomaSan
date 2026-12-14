@@ -348,9 +348,9 @@ void ShellTest::newProjectAssistantCreatesWhatItConfigures() {
     // A type is in force the moment the sheet opens: a sheet that opens with nothing
     // chosen shows a dim Create button and no explanation.
     QCOMPARE(assistant->property("projectType").toInt(), 0);
-    QQuickItem* create = itemNamed(shell, "createProjectButton");
-    QVERIFY2(create != nullptr, "the sheet offers its Create verb");
-    QVERIFY2(create->isEnabled(), "Create is available before anything is touched");
+    QQuickItem* createVerb = itemNamed(shell, "createProjectButton");
+    QVERIFY2(createVerb != nullptr, "the sheet offers its Create verb");
+    QVERIFY2(createVerb->isEnabled(), "Create is available before anything is touched");
 
     QQuickItem* storyboard = itemNamed(shell, "newTypeStoryboard");
     QVERIFY2(storyboard != nullptr, "the assistant offers Storyboard");
