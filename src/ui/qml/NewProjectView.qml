@@ -239,8 +239,10 @@ Rectangle {
         id: sheet
         objectName: "newProjectSheet"
         anchors.centerIn: parent
-        width: Math.min(parent.width - 120, 1360)
-        height: Math.min(parent.height - 90, 860)
+        // The approved frame: 172 px of margin each side at 1920, and 104 above and
+        // below at 1200. At smaller windows the sheet shrinks and the body scrolls.
+        width: Math.min(parent.width - 120, 1580)
+        height: Math.min(parent.height - 200, 990)
         color: "#1E1E1E"
         border.width: 1
         border.color: "#3E3E3E"
@@ -355,9 +357,19 @@ Rectangle {
                     }
 
                     // --- settings and the paper -------------------------------------
+                    // "Settings", the heading the approved frame puts over the form.
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 30
+                        Layout.topMargin: 6
+                        text: qsTr("Settings")
+                        color: "#8B8882"
+                        font.pixelSize: 11
+                        font.letterSpacing: 0.6
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
                         Layout.leftMargin: 30
                         Layout.rightMargin: 30
                         Layout.bottomMargin: 8
@@ -366,7 +378,6 @@ Rectangle {
                         // the form
                         ColumnLayout {
                             Layout.preferredWidth: 620
-                            Layout.fillHeight: true
                             spacing: 12
 
                             Field {
@@ -511,20 +522,24 @@ Rectangle {
                             }
                         }
 
-                        // the paper, at the size the settings say
+                        // the paper, at the size the settings say, on the card the
+                        // approved frame draws it on
                         ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
+                            Layout.preferredWidth: 520
                             spacing: 10
 
-                            Item {
+                            Rectangle {
+                                objectName: "paperCard"
                                 Layout.fillWidth: true
-                                Layout.fillHeight: true
+                                Layout.preferredHeight: 400
+                                color: "#DCD9D2"
+
                                 Rectangle {
                                     id: paperPreview
                                     anchors.centerIn: parent
-                                    property real ratio: Math.min(1, Math.min((parent.width - 10) / Math.max(1, parseInt(widthField.text)),
-                                                                              (parent.height - 10) / Math.max(1, parseInt(heightField.text))))
+                                    property real ratio: Math.min(1, Math.min((parent.width - 60) / Math.max(1, parseInt(widthField.text)),
+                                                                              (parent.height - 60) / Math.max(1, parseInt(heightField.text))))
                                     width: Math.max(40, (parseInt(widthField.text) || 1600) * ratio)
                                     height: Math.max(30, (parseInt(heightField.text) || 1200) * ratio)
                                     color: "#F5F3EC"
@@ -545,7 +560,13 @@ Rectangle {
                                 wrapMode: Text.WordWrap
                                 text: assistant.physicalWidthMm() + " \u00D7 " + assistant.physicalHeightMm()
                                       + qsTr(" mm at ") + (parseInt(dpiField.text) || 72) + qsTr(" dpi")
-                                      + "  \u00B7  RGB \u00B7 8 bit \u00B7 sRGB"
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                color: "#6B6862"
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                                text: qsTr("sRGB \u00B7 8 bit \u00B7 no guides \u00B7 no crop marks")
                             }
                         }
                     }
