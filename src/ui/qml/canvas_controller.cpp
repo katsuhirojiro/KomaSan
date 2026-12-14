@@ -646,8 +646,12 @@ void CanvasController::setRecoveryDirectory(const QString& directory) {
 
 void CanvasController::refreshRecoverable() {
     m_recoveryInfo = m_recovery.info();
-    const bool available =
-        m_recoveryInfo.exists && m_recoveryInfo.payloadValid && !m_recoveryDeclined;
+    // A snapshot this session wrote is *this* session's work in progress, not a
+    // crashed session's: it is offered only once it is older than the moment the
+    // application started.
+    const bool fromEarlierSession = m_recoveryInfo.takenAtMs < m_sessionStartedAtMs;
+    const bool available = m_recoveryInfo.exists && m_recoveryInfo.payloadValid
+                           && !m_recoveryDeclined && fromEarlierSession;
     if (available == m_recoveryAvailable) return;
     m_recoveryAvailable = available;
     emit recoverableChanged();

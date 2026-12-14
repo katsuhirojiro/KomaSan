@@ -27,6 +27,7 @@
 #include "pointer_state.h"
 
 #include <QAbstractListModel>
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMutex>
@@ -656,6 +657,10 @@ private:
     bool m_recoveryScanned = false;
     bool m_recoveryDeclined = false;
     bool m_recoveryAvailable = false;
+    //! When this session began. A snapshot newer than this was written by *this*
+    //! session's autosave, and offering it back as "unsaved work from an earlier
+    //! session" is a lie the artist can see on the clock.
+    qint64 m_sessionStartedAtMs = QDateTime::currentMSecsSinceEpoch();
 
     LayerListModel m_layerModel;
     mutable QMutex m_mutex;
