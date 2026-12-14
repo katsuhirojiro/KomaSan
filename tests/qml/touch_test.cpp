@@ -176,8 +176,19 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
 
     for (const Target& target : targets) {
         auto* item = itemNamed(root, QString::fromLatin1(target.name));
-        QVERIFY2(item, qPrintable(QStringLiteral("no control named %1")
-                                      .arg(QString::fromLatin1(target.name))));
+        // The list of names the rail actually holds, so a missing control reports
+        // what is there instead of only what is not.
+        QString railNames;
+        if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
+            railNames = QStringLiteral(" rail: buttons=%1 brushButtons=%2")
+                            .arg(rail->property("brushCount").toInt())
+                            .arg(rail->property("brushButtons").toInt());
+            for (QQuickItem* child : rail->findChildren<QQuickItem*>()) {
+                if (!child->objectName().isEmpty()) railNames += QLatin1Char(' ') + child->objectName();
+            }
+        }
+        QVERIFY2(item, qPrintable(QStringLiteral("no control named %1 (%2)")
+                                      .arg(QString::fromLatin1(target.name), railNames)));
         QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("%1 is not visible")
                                                    .arg(QString::fromLatin1(target.name))));
         const int before = samplesDelivered(root);
