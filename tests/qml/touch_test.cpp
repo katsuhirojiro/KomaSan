@@ -194,20 +194,25 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
                         *sample += QLatin1Char(' ') + child->objectName();
                 }
             };
-            if (auto* scroll = itemNamed(root, QStringLiteral("toolRailScroll"))) {
-                QString visual;
-                const auto children = scroll->childItems();
-                for (QQuickItem* child : children) {
-                    visual += QLatin1Char('[') + child->objectName() + QLatin1Char(':')
-                              + QString::number(child->childItems().size()) + QLatin1Char(']');
-                }
-                qWarning("[touch] scroll children=%lld visual=%s qobject=%lld",
-                      static_cast<long long>(children.size()), qPrintable(visual),
-                      static_cast<long long>(scroll->findChildren<QQuickItem*>().size()));
-            }
             if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
                 count(rail, onRail, &firstThree);
-                railNames = QStringLiteral(" rail: catalog=%1 buttons=%2 named=%3 log=%4")
+                if (auto* scroll = itemNamed(root, QStringLiteral("toolRailScroll"))) {
+                    int deeply = 0;
+                    QString firstNames;
+                    for (QQuickItem* child : scroll->childItems()) {
+                        deeply += child->childItems().size();
+                        for (QQuickItem* tool : child->childItems()) {
+                            if (firstNames.count(QLatin1Char(',')) < 3)
+                                firstNames += tool->objectName() + QStringLiteral(",");
+                        }
+                    }
+                    railNames += QStringLiteral(" scroll: visual=%1 deep=%2 qobject=%3 [%4]")
+                                     .arg(scroll->childItems().size())
+                                     .arg(deeply)
+                                     .arg(scroll->findChildren<QQuickItem*>().size())
+                                     .arg(firstNames);
+                }
+                railNames += QStringLiteral(" rail: catalog=%1 buttons=%2 named=%3 log=%4")
                                 .arg(rail->property("brushCount").toInt())
                                 .arg(rail->property("brushButtons").toInt())
                                 .arg(onRail)
