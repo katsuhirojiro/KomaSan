@@ -141,6 +141,28 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
     // The panel's own buttons are only reachable while it is open: the list below
     // opens it before it is asked for, exactly as an artist would.
 
+    // A tool button is reached through the rail that owns it: the rail is the only
+    // thing that knows where its buttons are, and asking it is how this audit aims
+    // at the third brush without depending on a name lookup that a repeater's
+    // parenting can legitimately make invisible from the outside.
+    auto resolve = [root](const QString& name) -> QQuickItem* {
+        const bool isBrush = name.startsWith(QStringLiteral("railBrush"));
+        const bool isMode = name.startsWith(QStringLiteral("railMode"));
+        if (isBrush || isMode) {
+            bool ok = false;
+            const int index = name.mid(isBrush ? 9 : 8).toInt(&ok);
+            QObject* rail = itemNamed(root, QStringLiteral("toolRail"));
+            if (ok && rail) {
+                QVariant result;
+                QMetaObject::invokeMethod(rail, isBrush ? "toolButton" : "modeButton",
+                                          Q_RETURN_ARG(QVariant, result),
+                                          Q_ARG(QVariant, index));
+                if (auto* tool = qvariant_cast<QQuickItem*>(result)) return tool;
+            }
+        }
+        return itemNamed(root, name);
+    };
+
     struct Target {
         const char* name;
         std::function<bool(QObject*)> happened;
@@ -175,54 +197,9 @@ void TouchTest::aFingerTouchOnEveryControlActsOnThatControl() {
     };
 
     for (const Target& target : targets) {
-        auto* item = itemNamed(root, QString::fromLatin1(target.name));
-        // The list of names the rail actually holds, so a missing control reports
-        // what is there instead of only what is not.
-        QString railNames;
-        {
-            // Count the named tools, on the rail and in the whole tree: a name that
-            // exists on an item and not in the tree is a different fault from a name
-            // that was never written.
-            int onRail = 0;
-            int inTree = 0;
-            QString firstThree;
-            auto count = [](QObject* from, int& named, QString* sample) {
-                for (QQuickItem* child : from->findChildren<QQuickItem*>()) {
-                    if (!child->objectName().startsWith(QStringLiteral("railBrush"))) continue;
-                    ++named;
-                    if (sample && sample->count(QLatin1Char(' ')) < 3)
-                        *sample += QLatin1Char(' ') + child->objectName();
-                }
-            };
-            if (auto* rail = itemNamed(root, QStringLiteral("toolRail"))) {
-                count(rail, onRail, &firstThree);
-                if (auto* scroll = itemNamed(root, QStringLiteral("toolRailScroll"))) {
-                    int deeply = 0;
-                    QString firstNames;
-                    for (QQuickItem* child : scroll->childItems()) {
-                        deeply += child->childItems().size();
-                        for (QQuickItem* tool : child->childItems()) {
-                            if (firstNames.count(QLatin1Char(',')) < 3)
-                                firstNames += tool->objectName() + QStringLiteral(",");
-                        }
-                    }
-                    railNames += QStringLiteral(" scroll: visual=%1 deep=%2 qobject=%3 [%4]")
-                                     .arg(scroll->childItems().size())
-                                     .arg(deeply)
-                                     .arg(scroll->findChildren<QQuickItem*>().size())
-                                     .arg(firstNames);
-                }
-                railNames += QStringLiteral(" rail: catalog=%1 buttons=%2 named=%3 log=%4")
-                                .arg(rail->property("brushCount").toInt())
-                                .arg(rail->property("brushButtons").toInt())
-                                .arg(onRail)
-                                .arg(rail->property("dressLog").toString().right(140));
-            }
-            count(root, inTree, nullptr);
-            railNames += QStringLiteral(" %1 in tree").arg(inTree);
-        }
-        QVERIFY2(item, qPrintable(QStringLiteral("no control named %1 (%2)")
-                                      .arg(QString::fromLatin1(target.name), railNames)));
+        auto* item = resolve(QString::fromLatin1(target.name));
+        QVERIFY2(item, qPrintable(QStringLiteral("no control named %1")
+                                      .arg(QString::fromLatin1(target.name))));
         QVERIFY2(item->isVisible(), qPrintable(QStringLiteral("%1 is not visible")
                                                    .arg(QString::fromLatin1(target.name))));
         const int before = samplesDelivered(root);

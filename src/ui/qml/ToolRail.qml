@@ -121,6 +121,17 @@ Item {
         item.iconKind = 8 + index;          // freehand, line, curve, select
     }
 
+    //! The tool button at `index`, or null. The rail is the only thing that knows
+    //! where its buttons are, so it is what a caller asks.
+    function toolButton(index) {
+        return brushRepeater.itemAt(index);
+    }
+
+    //! The drawing-mode button at `index`.
+    function modeButton(index) {
+        return modeRepeater.itemAt(index);
+    }
+
     //! A press on a tool: the brush already in hand opens its menu (that is how a
     //! brush is chosen), any other press selects it.
     function pressBrush(index) {
@@ -166,6 +177,9 @@ Item {
         //! component and never sees a delegate's context properties — so the rail
         //! hands the number over when the button arrives.
         property int slot: -1
+        //! The finger is on this tool right now. A press is state the rail owns, not
+        //! something only the mouse area knows.
+        readonly property bool pressed: pressArea.pressed
         signal activated()
 
         width: 44
@@ -198,6 +212,7 @@ Item {
             ink: button.active ? "#EFEDE7" : "#C4C1BA"
         }
         MouseArea {
+            id: pressArea
             anchors.fill: parent
             // The rail is its own surface: a press here is a tool press, never a
             // canvas stroke that happens to start at the edge.
