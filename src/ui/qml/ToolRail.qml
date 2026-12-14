@@ -68,7 +68,7 @@ Item {
     property int modeButtons: 0
     //! What the naming pass actually did, so a rail whose tools have no names can
     //! say whether the pass ran, saw nothing, or named what it saw.
-    property string dressLog: 
+    property string dressLog: ""
 
     //! Name and draw every tool button the column holds. `onItemAdded` dresses each
     //! button as it arrives — the model is a binding on the catalogue, so the
