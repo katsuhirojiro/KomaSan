@@ -44,9 +44,8 @@ QString shotsDirectory() {
 }
 
 void save(SheetRig& rig, const QString& path) {
-    // The tablet, not the desktop default: the window is 1920 x 1200 so the shot can
-    // be put beside the approved mockups without a mental scale factor.
-    rig.view.resize(1920, 1200);
+    // The size is the caller's: 1920 x 1200 to sit beside the approved mockups, and
+    // the tablet's own logical size to see what the artist actually meets.
     pump(160);
     // Two frames: one to lay out, one to draw. A QML window that has never
     // rendered has never polished its delegates.
@@ -58,12 +57,51 @@ void save(SheetRig& rig, const QString& path) {
     qInfo().noquote() << "shot:" << path << image.width() << image.height();
 }
 
+
+//! Every piece of text must fit inside the box that holds it.
+//!
+//! The first build on the tablet was reported with labels spilling out of their
+//! boxes, and no test was looking: the suites checked that a control existed and
+//! that a tap reached it, never that the word inside it was still inside it. This
+//! walks every visible text item in the running application and compares what the
+//! text needs with what it was given.
+QStringList overflowingText(QObject* root) {
+    QStringList offenders;
+    if (!root) return offenders;
+    for (QQuickItem* item : root->findChildren<QQuickItem*>()) {
+        const QVariant text = item->property("text");
+        if (!text.isValid()) continue;
+        const QString content = text.toString().trimmed();
+        if (content.isEmpty()) continue;
+        if (!item->isVisible() || item->width() <= 1.0 || item->height() <= 1.0) continue;
+        const QVariant wrapValue = item->property("wrapMode");
+        const QVariant elideValue = item->property("elide");
+        const int wrap = wrapValue.isValid() ? wrapValue.toInt() : 0;   // Text.NoWrap
+        const int elide = elideValue.isValid() ? elideValue.toInt() : 0; // ElideNone
+        const double needed = item->property("implicitWidth").toDouble();
+        const double neededHeight = item->property("implicitHeight").toDouble();
+        const bool spillsSideways = needed > item->width() + 1.5 && wrap == 0 && elide == 0;
+        const bool spillsDownwards = neededHeight > item->height() + 1.5 && wrap == 0;
+        if (!spillsSideways && !spillsDownwards) continue;
+        offenders << QStringLiteral("%1 \"%2\" needs %3x%4, has %5x%6")
+                         .arg(item->objectName().isEmpty() ? QStringLiteral("<unnamed>")
+                                                           : item->objectName(),
+                              content.left(32))
+                         .arg(needed, 0, 'f', 0).arg(neededHeight, 0, 'f', 0)
+                         .arg(item->width(), 0, 'f', 0).arg(item->height(), 0, 'f', 0);
+    }
+    return offenders;
+}
+
 }  // namespace
 
 class UiShotTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void nothingOverflowsItsBox();
+    void compact();
+    void compactXsheet();
     void illustration();
     void animate();
     void xsheet();
@@ -88,7 +126,7 @@ bool createProject(QObject* shell, int type, int width, int height, int dpi = 15
 }
 
 //! Open the real application at the tablet's size, with a project in it.
-bool openShell(SheetRig& rig) {
+bool openShell(SheetRig& rig, int width = 1920, int height = 1200) {
     // A private recovery journal per window: each case is a fresh application, and a
     // journal left by the *previous case* is exactly what the bar is for — it must not
     // appear in a shot of an application that has just been opened.
@@ -97,7 +135,7 @@ bool openShell(SheetRig& rig) {
     journals.append(journal);
     rig.canvas.setRecoveryDirectory(journal->filePath(QStringLiteral("recovery")));
     if (!rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml")))) return false;
-    rig.view.resize(1920, 1200);
+    rig.view.resize(width, height);
     pump(240);
     return true;
 }
@@ -140,6 +178,59 @@ static void drawSomething(SheetRig& rig) {
     }
     QTest::mouseRelease(&rig.view, Qt::LeftButton, Qt::NoModifier, to.toPoint());
     pump(120);
+}
+
+
+//! The tablet's own logical size, and the first question anyone asked of the built
+//! application after the last APK: does the text still fit its boxes?
+void UiShotTest::nothingOverflowsItsBox() {
+    struct Size { int width; int height; };
+    const QList<Size> sizes = {{1920, 1200}, {1280, 800}, {960, 600}};
+    QStringList all;
+    for (const Size& size : sizes) {
+        SheetRig rig;
+        QVERIFY2(openShell(rig, size.width, size.height), qPrintable(rig.lastError));
+        QVERIFY(createProject(rig.root(), 0, 1600, 1200));
+        pump(320);
+        QVERIFY(show(rig.root(), 0));
+        const QStringList offenders = overflowingText(rig.root());
+        for (const QString& offender : offenders) {
+            const QString line = QStringLiteral("%1x%2: %3").arg(size.width).arg(size.height)
+                                     .arg(offender);
+            all << line;
+            qWarning("[fit] %s", qPrintable(line));
+        }
+    }
+    QVERIFY2(all.isEmpty(), qPrintable(QStringLiteral("%1 pieces of text do not fit: %2")
+                                           .arg(all.size())
+                                           .arg(all.first())));
+}
+
+//! The same screen at 960 x 600 — roughly what a 1920 x 1200 tablet gives Qt in
+//! logical pixels — so the density can be judged where the artist meets it.
+void UiShotTest::compact() {
+    SheetRig rig;
+    QVERIFY2(openShell(rig, 960, 600), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 0, 1600, 1200));
+    pump(320);
+    drawSomething(rig);
+    QVERIFY(show(rig.root(), 0));
+    save(rig, shotsDirectory() + QStringLiteral("/10-illustration-960x600.png"));
+}
+
+void UiShotTest::compactXsheet() {
+    SheetRig rig;
+    QVERIFY2(openShell(rig, 960, 600), qPrintable(rig.lastError));
+    QVERIFY(createProject(rig.root(), 2, 1600, 1200, 150, 1, 24, 36, 3));
+    pump(320);
+    rig.canvas.ensureAnimationForPage();
+    pump(160);
+    QVERIFY(show(rig.root(), 2));
+    QObject* editor = editorOf(rig.root());
+    QVERIFY(editor);
+    editor->setProperty("sheetOpen", true);
+    pump(320);
+    save(rig, shotsDirectory() + QStringLiteral("/11-xsheet-960x600.png"));
 }
 
 void UiShotTest::illustration() {

@@ -68,6 +68,7 @@ Rectangle {
                                                 : qsTr("The project could not be created"));
             return;
         }
+        console.log("[shell] created type", params.type, "— loading the editor");
         browser.page = 0;
         pendingWorkspace = params.type;
         projectOpen = true;
@@ -404,6 +405,7 @@ Rectangle {
 
                 onLoaded: {
                     if (!item) return;
+                    console.log("[shell] editor loaded");
                     item.controller = shell.controller;
                     item.sheet = shell.sheet;
                     item.bridge = shell.bridge;
@@ -419,8 +421,11 @@ Rectangle {
         Rectangle {
             objectName: "shellStatusBar"
             Layout.fillWidth: true
-            height: shell.message.length > 0 ? 28 : 0
-            visible: height > 0
+            // A layout child must not bind its own height: the layout writes the
+            // height, the binding writes it back, and the two spin. The condition
+            // drives both the visibility and the preferred height instead.
+            visible: shell.message.length > 0
+            Layout.preferredHeight: visible ? 28 : 0
             color: "#1d222b"
 
             Label {

@@ -66,9 +66,6 @@ Item {
     //! only statement that stays true if a delegate never arrives.
     property int brushButtons: 0
     property int modeButtons: 0
-    //! What the naming pass actually did, so a rail whose tools have no names can
-    //! say whether the pass ran, saw nothing, or named what it saw.
-    property string dressLog: ""
 
     //! Name and draw every tool button the column holds. `onItemAdded` dresses each
     //! button as it arrives — the model is a binding on the catalogue, so the
@@ -95,16 +92,12 @@ Item {
     //! scope that knows an index. `railBrush2` is the third brush in the catalogue
     //! or nothing at all — never a button named after the wrong brush.
     function dressBrush(item, index) {
-        if (!item) {
-            dressLog += "null" + index + " ";
-            return;
-        }
+        if (!item) return;
         // Put the button in the column myself. A delegate that arrives without a
         // parent is a button nobody can see or press — it is in the rail's model and
         // in nothing else — so the rail is explicit about where its tools live.
         if (item.parent !== toolColumn) item.parent = toolColumn;
         item.objectName = "railBrush" + index;
-        dressLog += "b" + index + "(" + item.objectName + ") ";
         item.slot = index;
         if (index >= 0 && index < catalog.length) {
             item.iconKind = iconFor(catalog[index].name);
@@ -250,7 +243,6 @@ Item {
                 // The Repeater owns the index, so the Repeater names the button:
                 // `onItemAdded` runs in this scope, where index is real.
                 onItemAdded: function (index, item) { rail.dressBrush(item, index); }
-                onCountChanged: rail.dressLog += "[n=" + count + "]" 
                 delegate: RailButton {
                     Component.onCompleted: rail.brushButtons++
                     Component.onDestruction: rail.brushButtons--

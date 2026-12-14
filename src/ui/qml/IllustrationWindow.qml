@@ -240,7 +240,10 @@ Rectangle {
         if (root.controller) root.controller.animateDrawing = (root.workspace === 2);
     }
 
-    Component.onCompleted: {
+    // Breadcrumbs. If a workspace ever stalls on a device, the log names the last
+    // phase it reached instead of stopping at a blank window.
+    Component.onCompleted: console.log("[editor] constructed, workspace", workspace)
+
         if (root.controller) root.controller.animateDrawing = (root.workspace === 2);
     }
 
@@ -566,7 +569,11 @@ Rectangle {
                         id: sheetLoader
                         objectName: "sheetLoader"
                         anchors { fill: parent; topMargin: 44 }
-                        source: root.sheet ? "XSheetView.qml" : ""
+                        // Built only when Animate is in front. The sheet is a large
+                        // component with a scrolling grid and a fetch loop; loading it
+                        // into a workspace that never shows it is work the artist
+                        // waits for and cannot see.
+                        source: (root.sheet && root.workspace === 2) ? "XSheetView.qml" : ""
                         onLoaded: {
                             if (!item) return;
                             item.sheet = root.sheet;
@@ -1188,8 +1195,10 @@ Rectangle {
         Rectangle {
             objectName: "artworkBanner"
             Layout.fillWidth: true
-            height: root.bridge && root.bridge.showingArtwork ? 34 : 0
-            visible: height > 0
+            // See AppShell's status bar: a height binding on a layout child is a
+            // feedback loop with the layout.
+            visible: root.bridge && root.bridge.showingArtwork === true
+            Layout.preferredHeight: visible ? 34 : 0
             color: "#1d2634"
 
             RowLayout {
