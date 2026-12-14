@@ -89,10 +89,13 @@ bool createProject(QObject* shell, int type, int width, int height, int dpi = 15
 
 //! Open the real application at the tablet's size, with a project in it.
 bool openShell(SheetRig& rig) {
-    // A private recovery journal per run: the shot shows the application, not the
-    // unsaved work a previous run happened to leave behind.
-    static QTemporaryDir recovery;
-    rig.canvas.setRecoveryDirectory(recovery.filePath(QStringLiteral("recovery")));
+    // A private recovery journal per window: each case is a fresh application, and a
+    // journal left by the *previous case* is exactly what the bar is for — it must not
+    // appear in a shot of an application that has just been opened.
+    static QList<QTemporaryDir*> journals;
+    auto* journal = new QTemporaryDir();
+    journals.append(journal);
+    rig.canvas.setRecoveryDirectory(journal->filePath(QStringLiteral("recovery")));
     if (!rig.attach(QUrl(QStringLiteral("qrc:/AppShell.qml")))) return false;
     rig.view.resize(1920, 1200);
     pump(240);
