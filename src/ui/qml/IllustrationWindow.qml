@@ -242,8 +242,8 @@ Rectangle {
 
     // Breadcrumbs. If a workspace ever stalls on a device, the log names the last
     // phase it reached instead of stopping at a blank window.
-    Component.onCompleted: console.log("[editor] constructed, workspace", workspace)
-
+    Component.onCompleted: {
+        console.log("[editor] constructed, workspace", workspace);
         if (root.controller) root.controller.animateDrawing = (root.workspace === 2);
     }
 
