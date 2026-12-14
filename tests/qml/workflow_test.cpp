@@ -153,7 +153,7 @@ private:
         }
 
         int animateWithDrawing(int row = 0, int hold = 1) {
-            if (!showWorkspace(root, 2)) return 0;
+            if (!showWorkspace(root(), 2)) return 0;
             if (!openSheet()) return 0;
             const int number = canvas.newDrawingOnSheet(0);
             if (number <= 0) return 0;

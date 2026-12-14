@@ -115,7 +115,7 @@ private:
     struct Rig : koma::tests::SheetRig {
         //! Animate on a page with an X-sheet, drawing mode on, no sheet overlay.
         bool enterAnimate() {
-            if (!showWorkspace(root, 2)) return false;
+            if (!showWorkspace(root(), 2)) return false;
             if (!canvas.pageHasAnimation() && !canvas.ensureAnimationForPage()) return false;
             canvas.setAnimateDrawing(true);
             pump(40);
