@@ -71,6 +71,12 @@ protected:
     void componentComplete() override;
 
 private:
+    //! Announced on the GUI thread, never from `paint()`: `QQuickPaintedItem::paint`
+    //! runs on the render thread, and a signal emitted there runs its QML handler
+    //! there too — a property write on a Quick item off the GUI thread is a crash,
+    //! and it is the one that arrives as soon as the canvas has to repaint often
+    //! (during a pinch, which is when the artist met it).
+    void announcePainted(double paintMs);
     void connectController();
     void disconnectController();
     QRectF canvasRectToItem(const koma::doc::Rect& rect) const;

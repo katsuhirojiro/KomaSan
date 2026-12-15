@@ -4,6 +4,7 @@
 #include "canvas_item.h"
 
 #include <QDebug>
+#include <QMetaObject>
 
 #include <algorithm>
 #include <cmath>
@@ -99,6 +100,13 @@ void CanvasItem::setPartialRepaint(bool partial) {
     m_partialRepaint = partial;
     emit partialRepaintChanged();
     update();
+}
+
+void CanvasItem::announcePainted(double paintMs) {
+    // Already on the GUI thread when this is invoked as a queued call; the guard is
+    // for the synchronous path a suite may take.
+    if (m_controller) m_controller->notePaint(paintMs);
+    emit painted();
 }
 
 void CanvasItem::repaintAll() { update(); }
@@ -241,8 +249,14 @@ void CanvasItem::paint(QPainter* painter) {
     m_lastPaintMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
     // The controller turns this into input-to-painted latency: the frame that
     // contains a sample has now been produced (and, after this returns, uploaded).
+    //
+    // Queued, not called here. `QQuickPaintedItem::paint` runs on the render thread,
+    // and `painted` has QML handlers; running them from the render thread writes Quick
+    // properties from the wrong thread. Note the latency without a signal, and hand the
+    // announcement to the GUI thread's next turn.
     m_controller->notePaint(m_lastPaintMs);
-    emit painted();
+    QMetaObject::invokeMethod(this, [this, ms = m_lastPaintMs]() { announcePainted(ms); },
+                              Qt::QueuedConnection);
 }
 
 }  // namespace koma::ui

@@ -20,6 +20,9 @@ Rectangle {
     //! True once a frame has actually been painted — the difference between "the
     //! window exists" and "the artist can see the canvas".
     property bool firstFramePainted: false
+    //! Throttle for the "moving the view" note: a pinch changes the camera dozens of
+    //! times a second, and the log is meant to be readable, not exhaustive.
+    property double lastCameraNote: 0
     //! The X-sheet controller, bound by the loader to *this* document's active
     //! page (docs 21). Null in tests that only exercise the canvas.
     property var sheet: null
@@ -232,6 +235,19 @@ Rectangle {
         }
         function onPlayingChanged() {
             if (root.workspace !== 2 && root.sheet && root.sheet.playing) root.sheet.stopPlayback();
+        }
+    }
+
+    // The view moving is a phase: a pinch is the one gesture that repaints the whole
+    // canvas continuously, so it is the one that finds anything wrong with painting.
+    Connections {
+        target: root.controller
+        function onCameraChanged() {
+            if (!root.diag) return;
+            const now = Date.now();
+            if (now - root.lastCameraNote < 1000) return;
+            root.lastCameraNote = now;
+            root.diag.note("moving the view (zoom " + Math.round(root.controller.zoom * 100) + " %)");
         }
     }
 
