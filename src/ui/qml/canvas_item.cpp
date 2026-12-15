@@ -181,7 +181,9 @@ void CanvasItem::takeFrame() {
 }
 
 void CanvasItem::announcePainted(double paintMs) {
-    if (m_controller) m_controller->notePaint(paintMs);
+    // The latency was already recorded in `paint()` (an atomic store, safe from the
+    // render thread). Recording it again here would count every frame twice.
+    Q_UNUSED(paintMs);
     emit painted();
 }
 
