@@ -26,6 +26,8 @@ qt_add_executable(koma_xsheet
     qml/thumbnail_provider.h
     qml/workspace_bridge.cpp
     qml/workspace_bridge.h
+    qml/session_log.cpp
+    qml/session_log.h
 )
 
 target_include_directories(koma_xsheet PRIVATE qml)

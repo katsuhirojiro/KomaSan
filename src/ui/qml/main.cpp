@@ -22,6 +22,7 @@
 #include "thumbnail_provider.h"
 #include "workspace_binding.h"
 #include "workspace_bridge.h"
+#include "session_log.h"
 
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -66,6 +67,10 @@ int main(int argc, char** argv) {
 
     koma::ui::SheetController controller;
     koma::ui::CanvasController canvasController;
+    // The session log outlives every object below it: its last line has to say the
+    // application quit, or the next launch reports the previous one as a stall.
+    static koma::ui::SessionLog sessionLog;
+    qInfo("session log: %s", qPrintable(sessionLog.path()));
     auto* thumbnails = new koma::ui::ThumbnailProvider();
     app.setApplicationName(QStringLiteral("Koma-San"));
     app.setApplicationVersion(QStringLiteral("0.1"));
@@ -98,7 +103,9 @@ int main(int argc, char** argv) {
             return 1;
         }
         view.setInitialProperties({{QStringLiteral("sheet"),
-                                    QVariant::fromValue<QObject*>(&controller)}});
+                                    QVariant::fromValue<QObject*>(&controller)},
+                                   {QStringLiteral("diag"),
+                                    QVariant::fromValue<QObject*>(&sessionLog)}});
         view.setSource(QUrl(QStringLiteral("qrc:/XSheetView.qml")));
     } else {
         // The sheet follows whichever page the canvas is on, including after a new
@@ -119,11 +126,14 @@ int main(int argc, char** argv) {
         controller.setThumbnailSink(publish);
         canvasController.setThumbnailSink(publish);
         static koma::ui::WorkspaceBridge bridge(canvasController, controller);
+        // The last thing that happened, so a freeze on a tablet can name itself: the
+        // next launch reads the file this session writes.
         view.engine()->addImageProvider(QStringLiteral("koma-thumb"), thumbnails);
         view.setInitialProperties(
             {{QStringLiteral("controller"), QVariant::fromValue<QObject*>(&canvasController)},
              {QStringLiteral("sheet"), QVariant::fromValue<QObject*>(&controller)},
              {QStringLiteral("bridge"), QVariant::fromValue<QObject*>(&bridge)},
+             {QStringLiteral("diag"), QVariant::fromValue<QObject*>(&sessionLog)},
              {QStringLiteral("openEditorOnStart"), documentCreated}});
         view.setSource(QUrl(QStringLiteral("qrc:/AppShell.qml")));
     }
@@ -138,6 +148,7 @@ int main(int argc, char** argv) {
         QObject::connect(view.rootObject(), SIGNAL(windowCloseAccepted()), &view,
                          SLOT(close()));
     view.resize(1400, 900);
+    sessionLog.note(QStringLiteral("window shown"));
     view.show();
 
     // `--smoke-test N`: render, then quit after N ms with a success code. Used by

@@ -20,6 +20,9 @@ Rectangle {
     color: "#232323"
 
     property var controller: null
+    //! The session log, when the application supplied one (the tests do not, and every
+    //! call is guarded). It is what turns "it froze" into a sentence naming the phase.
+    property var diag: null
     property var sheet: null
     property var bridge: null
 
@@ -68,6 +71,7 @@ Rectangle {
                                                 : qsTr("The project could not be created"));
             return;
         }
+        if (diag) diag.note("creating a project");
         console.log("[shell] created type", params.type, "— loading the editor");
         browser.page = 0;
         pendingWorkspace = params.type;
@@ -382,6 +386,7 @@ Rectangle {
             ProjectBrowser {
                 id: browser
                 controller: shell.controller
+                diag: shell.diag
                 onOpenRequested: (path) => shell.openProjectPath(path)
                 onProjectCreated: (params) => shell.createProject(params)
                 onRecoverRequested: {
@@ -405,8 +410,10 @@ Rectangle {
 
                 onLoaded: {
                     if (!item) return;
+                    if (shell.diag) shell.diag.note("the editor is loaded");
                     console.log("[shell] editor loaded");
                     item.controller = shell.controller;
+                    item.diag = shell.diag;
                     item.sheet = shell.sheet;
                     item.bridge = shell.bridge;
                     item.workspace = shell.pendingWorkspace;
@@ -444,6 +451,15 @@ Rectangle {
     function backToBrowser() {
         projectOpen = false;
         browser.page = 0;
+    }
+
+    // A beat every half second. A freeze is the absence of these, and the next launch
+    // reads the gap: the log names what the application was doing when it stopped.
+    Timer {
+        interval: 500
+        running: true
+        repeat: true
+        onTriggered: if (shell.diag) shell.diag.beat()
     }
 
     // ================================================================ menus

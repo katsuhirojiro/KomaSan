@@ -14,6 +14,12 @@ import Koma 1.0
 Rectangle {
     id: root
     property var controller: null
+    //! The session log, when the application supplied one. Guarded everywhere: the
+    //! suites build the window without one.
+    property var diag: null
+    //! True once a frame has actually been painted — the difference between "the
+    //! window exists" and "the artist can see the canvas".
+    property bool firstFramePainted: false
     //! The X-sheet controller, bound by the loader to *this* document's active
     //! page (docs 21). Null in tests that only exercise the canvas.
     property var sheet: null
@@ -230,6 +236,9 @@ Rectangle {
     }
 
     onWorkspaceChanged: {
+        if (diag) diag.note(workspace === 2 ? "the Animate workspace"
+                                            : workspace === 1 ? "the Pages workspace"
+                                                              : "the Illustration workspace");
         // Playback belongs to Animate: leaving the workspace stops it rather than
         // letting frames advance behind another screen (design E.7).
         if (root.sheet && root.workspace !== 2) {
@@ -244,6 +253,7 @@ Rectangle {
     // phase it reached instead of stopping at a blank window.
     Component.onCompleted: {
         console.log("[editor] constructed, workspace", workspace);
+        if (diag) diag.note("the editor was constructed");
         if (root.controller) root.controller.animateDrawing = (root.workspace === 2);
     }
 
@@ -313,6 +323,7 @@ Rectangle {
                 objectName: "toolRail"
                 visible: root.toolRailVisible
                 controller: root.controller
+                diag: root.diag
                 leftHanded: root.leftHanded
                 Layout.fillHeight: true
                 // The rail's own width: 60 for the tools and 72 for the scales
@@ -338,6 +349,14 @@ Rectangle {
                     objectName: "canvasItem"
                     anchors.fill: parent
                     controller: root.controller
+                    // The first painted frame is a phase of its own: a window that
+                    // exists but has never painted is exactly what a freeze looks
+                    // like from the outside.
+                    onPainted: {
+                        if (root.firstFramePainted) return;
+                        root.firstFramePainted = true;
+                        if (root.diag) root.diag.note("the canvas painted its first frame");
+                    }
                 }
 
                 CanvasInputArea {

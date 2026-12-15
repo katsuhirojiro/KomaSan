@@ -24,6 +24,9 @@ Rectangle {
     color: Theme.window
 
     property var controller: null
+    //! The session log, when the application supplied one: the last session's fate is
+    //! shown here, on the screen the artist meets first.
+    property var diag: null
     //! 0 = the start screen, 1 = New Project. The assistant is a page of the
     //! browser, not a floating dialog: it needs the whole screen on a tablet.
     property int page: 0
@@ -220,6 +223,38 @@ Rectangle {
                     font.pixelSize: Theme.labelSize
                     elide: Text.ElideRight
                     text: ""
+                }
+
+
+                // The previous session did not end: say what it was doing. This is the
+                // only channel a freeze has — no crash report, no cable, no adb.
+                Rectangle {
+                    objectName: "lastSessionStall"
+                    Layout.fillWidth: true
+                    visible: browser.diag && browser.diag.lastStall.length > 0
+                    implicitHeight: visible ? 38 : 0
+                    color: Theme.accentWash
+                    border.width: 1
+                    border.color: Theme.accentDeep
+
+                    Text {
+                        objectName: "lastSessionStallLabel"
+                        anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 96 }
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.accentText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.labelSize
+                        elide: Text.ElideRight
+                        text: browser.diag ? browser.diag.lastStall : ""
+                    }
+                    UiButton {
+                        objectName: "dismissStallButton"
+                        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                        compact: true
+                        quiet: true
+                        text: qsTr("Dismiss")
+                        onClicked: if (browser.diag) browser.diag.clearReport()
+                    }
                 }
 
                 RowLayout {

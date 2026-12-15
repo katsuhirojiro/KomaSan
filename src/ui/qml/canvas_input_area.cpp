@@ -105,8 +105,27 @@ void CanvasInputArea::detachFromWindow() {
     if (window()) window()->removeEventFilter(this);
 }
 
+bool CanvasInputArea::worthDelivering(const PointerState& state) {
+    // A press and a release are always delivered: they begin and end the stroke, and
+    // dropping either leaves a line with no end. A move is delivered when it has
+    // actually moved the pen by a visible amount in item pixels.
+    if (state.phase != koma::paint::Phase::Move) return true;
+    if (!m_moving) {
+        m_moving = true;
+        return true;
+    }
+    const QPointF here(state.x, state.y);
+    const QPointF delta = here - m_lastDeliveredItem;
+    return std::hypot(delta.x(), delta.y()) >= 0.75;
+}
+
 void CanvasInputArea::deliver(PointerState state) {
     state.arrivalUs = nowUs();
+    m_lastDeliveredItem = QPointF(state.x, state.y);
+    if (state.phase == koma::paint::Phase::Press) m_moving = false;
+    if (state.phase == koma::paint::Phase::Release ||
+        state.phase == koma::paint::Phase::Cancel)
+        m_moving = false;
     m_lastState = state;
     ++m_samplesDelivered;
     if (state.phase == koma::paint::Phase::Press) m_drawing = true;
@@ -190,6 +209,7 @@ void CanvasInputArea::noteTablet(QTabletEvent* event) {
     if (!press) state.capabilities = m_tabletCaps;
     if (event->type() == QEvent::TabletRelease) m_tabletActive = false;
     m_stylusInProximity = event->type() != QEvent::TabletRelease;
+    if (!worthDelivering(state)) return;
     deliver(state);
 }
 
@@ -325,7 +345,8 @@ void CanvasInputArea::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     ++m_mouseEvents;
-    deliver(stateFromMouse(event, koma::paint::Phase::Move));
+    const PointerState state = stateFromMouse(event, koma::paint::Phase::Move);
+    if (worthDelivering(state)) deliver(state);
     event->accept();
 }
 
@@ -477,7 +498,7 @@ bool CanvasInputArea::handleTouch(QTouchEvent* event, const QPointF& local) {
             if (!m_touchActive) return true;
             ++m_touchEvents;
             state.phase = koma::paint::Phase::Move;
-            deliver(state);
+            if (worthDelivering(state)) deliver(state);
             break;
         default:
             break;

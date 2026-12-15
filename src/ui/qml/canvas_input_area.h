@@ -113,6 +113,12 @@ private:
     //! The single funnel: stamps the arrival time, hands the sample to the
     //! controller and tells the UI a sample happened.
     void deliver(PointerState state);
+    //! True when this move is worth a dab: a finger on glass sends jitter below a
+    //! pixel, and each of those costs a rasterisation and a repaint. On a tablet the
+    //! queue of such samples is what turns a slow stroke into a frozen window.
+    bool worthDelivering(const PointerState& state);
+    QPointF m_lastDeliveredItem;   //!< where the last delivered sample landed
+    bool m_moving = false;         //!< a move has been delivered since the press
     void cancelInput();
     bool stylusBlocking() const;
     //! One touch event, already mapped into item coordinates. Returns true when it

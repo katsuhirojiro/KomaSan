@@ -36,6 +36,8 @@ Item {
     objectName: "toolRail"
 
     property var controller: null
+    //! The session log, when the application supplied one.
+    property var diag: null
     //! Mirrors the window's handedness setting; the parent layout flips this item.
     property bool leftHanded: false
 
@@ -426,6 +428,9 @@ Item {
 
                 onPressed: (mouse) => {
                     if (!scale.controller) return;
+                    if (rail.diag)
+                        rail.diag.note(scale.kind === "size" ? "dragging the size dial"
+                                                             : "dragging the opacity dial");
                     scale.held = true;
                     scale.holdStartY = mouse.y;
                     scale.pressY = mouse.y;
@@ -449,6 +454,7 @@ Item {
                     }
                 }
                 onReleased: {
+                    if (rail.diag) rail.diag.note("the dial was released");
                     // A tap that never dragged seeks to the point it touched.
                     if (scale.held && !scale.moved) commit(valueAt(scale.pressY));
                     scale.held = false;
