@@ -680,9 +680,19 @@ Rectangle {
                         if (!root.controller) return;
                         // The page actions act on the *open* page, so the selection
                         // is made first: what the artist chose is what is acted on.
-                        root.controller.selectPage(pageManager.selectedPage);
-                        fn();
-                        pageManager.pagesTick++;
+                        //
+                        // Deferred, not called on the spot: these verbs change the
+                        // model the button lives in, so Delete destroys the delegate
+                        // whose handler is still on the stack. That is a use after
+                        // free, and on the tablet it is a crash. callLater runs the
+                        // verb once the handler has returned.
+                        const target = pageManager.selectedPage;
+                        Qt.callLater(() => {
+                            if (!root.controller) return;
+                            root.controller.selectPage(target);
+                            fn();
+                            pageManager.pagesTick++;
+                        });
                     }
 
                     // --- header -------------------------------------------------
