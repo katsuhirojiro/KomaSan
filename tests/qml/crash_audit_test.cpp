@@ -395,7 +395,7 @@ void CrashAuditTest::theWindowSurvivesHostileValuesWrittenThroughQml() {
     QVERIFY(controller.newIllustration(800, 600));
     QQuickView view;
     openWindow(view, controller);
-    QVERIFY(controllerOf(&view) != nullptr);
+    QVERIFY(controllerOf(view) != nullptr);
     QObject* root = view.rootObject();
     QVERIFY(root != nullptr);
 
