@@ -88,3 +88,5 @@ private:
 };
 
 }  // namespace koma::ui
+
+#endif  // KOMA_UI_SESSION_LOG_H
