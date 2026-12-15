@@ -1,0 +1,10 @@
+# Build output (CMake/Ninja bootstrap; no Qt or Android artifacts yet)
+/build/
+/build-*/
+*.o
+*.a
+compile_commands.json
+.cache/
+
+__pycache__/
+*.pyc

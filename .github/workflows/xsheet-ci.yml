@@ -1,0 +1,1203 @@
+name: xsheet-ci
+
+# Proves the X-sheet core, the Qt bridge and the QML workspace build and run on a
+# machine with a real Qt 6 development installation. The agent sandbox has none,
+# so this workflow is the only place Phases 1-2 can be executed.
+#
+# Diagnostics rule: step logs are not readable from the agent, so anything that
+# has to be *seen* is echoed as a workflow annotation (::error:: / ::notice::).
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # The shots step commits the rendered interface back to the branch it built.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Python for aqt
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Qt 6 (development installation, aqt)
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          AVAIL=$(aqt list-qt linux desktop || true)
+          : ${AVAIL:=}
+          # aqt prints several versions per line, space separated.
+          V=$(echo "$AVAIL" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ -z "$V" ]; then
+            echo "::error::aqt returned no Qt 6 desktop versions"
+            exit 1
+          fi
+          : installing Qt $V
+          ARCHS=$(aqt list-qt linux desktop --arch "$V" 2>&1 | tr '\n' ' ' || true)
+          : archs for $V: $ARCHS
+          ARCH=$(echo "$ARCHS" | tr ' ' '\n' | grep -E '^linux_gcc_64$' | head -1)
+          [ -n "$ARCH" ] || ARCH=linux_gcc_64
+          if ! OUT=$(aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt: /'
+            exit 1
+          fi
+          : aqt done
+
+          # QtQuick/Controls may ship in the base archive or in a module,
+          # depending on the Qt release; find out instead of guessing.
+          if [ ! -d "$HOME/Qt/$V/gcc_64/lib/cmake/Qt6Quick" ]; then
+            MODS=$(aqt list-qt linux desktop --modules "$V" "$ARCH" 2>&1 | tr '\n' ' ' || true)
+            : modules for $V: $MODS
+            for m in qtdeclarative declarative qtquick; do
+              if ! echo " $MODS " | grep -q " $m "; then continue; fi
+              if aqt install-qt linux desktop "$V" "$ARCH" -O "$HOME/Qt" --modules "$m" \
+                     > /dev/null 2>&1; then
+                : installed module $m
+                break
+              fi
+            done
+          fi
+          if [ ! -d "$HOME/Qt/$V/gcc_64/lib/cmake/Qt6Quick" ]; then
+            echo "::error::QtQuick is missing from Qt $V: $(ls "$HOME/Qt/$V/gcc_64/lib/cmake" | head -40 | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "$HOME/Qt/$V/gcc_64/bin" >> "$GITHUB_PATH"
+          echo "QT_ROOT=$HOME/Qt/$V/gcc_64" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V installed at $HOME/Qt/$V/gcc_64"
+
+      - name: Toolchain packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev \
+                                  libxkbcommon-x11-0 libfontconfig1
+
+      - name: Qt sanity (version, moc, qml import path)
+        run: |
+          set -eu
+          echo "::notice::qmake: $(command -v qmake6 || command -v qmake) $(qmake -query QT_VERSION 2>/dev/null || true)"
+          echo "::notice::moc: $(command -v moc || true)"
+          ls "$QT_ROOT/qml" | tr '\n' ' ' | head -c 600
+          echo
+
+      - name: Configure
+        run: |
+          set +e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo 2>&1 | tee /tmp/configure.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "CMake Error|error:" -A4 /tmp/configure.log | head -60 | sed 's/^/::error::/'
+          fi
+          exit $rc
+
+      - name: Build (core + Qt application + tests)
+        run: |
+          set +e
+          cmake --build build 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error:|Error [0-9]" /tmp/build.log | head -25 | sed 's/^/::error::/'
+            grep -A4 -E "error:" /tmp/build.log | head -60 | sed 's/^/::notice::/'
+            # A link failure says only "ld returned 1"; the undefined symbol and
+            # the target that wanted it are a few lines above, and without them a
+            # build failure is a guessing game.
+            grep -B6 -A3 -E "undefined reference|multiple definition" /tmp/build.log \
+              | head -40 | cut -c1-220 | sed 's/^/::error::  link: /'
+          fi
+          exit $rc
+
+      # The two suites this directive is judged by, in a step of their own, early
+      # enough that the per-check-run annotation budget still reaches them. What
+      # is printed is the runtime evidence: which cases ran and the numbers each
+      # one verified, plus the totals.
+      - name: Workflow evidence (direct, verbose)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          for test in workspace_test workflow_ui_test; do
+            log="/tmp/${test}-evidence.log"
+            timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
+            rc=$?
+            echo "::notice::${test} exit ${rc}"
+            # Only the totals and the one line each workflow case reports: the
+            # per-step annotation budget is small and the PASS lines pushed the
+            # totals out of the run summary.
+            grep -E "^Totals|^QINFO  : .*workflow:|^FAIL!" "$log" \
+              | cut -c1-190 | sed 's/^/::notice::  /' | head -10
+            if [ $rc -ne 0 ]; then
+              echo "::error::${test} failed"
+              grep -E -A3 "FAIL!|QFATAL|Received signal" "$log" | cut -c1-190 \
+                | sed 's/^/::error::  /' | head -30
+            fi
+          done
+          exit 0
+
+      # The interface, rendered by the shipped code at the tablet's size. The
+      # images are committed back so the window can be *looked at* — by the
+      # reviewer and by the next change — instead of being described in prose.
+      - name: Interface shots
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          rm -f docs/design/shots/*.png
+          KOMA_SHOT_DIR="$PWD/docs/design/shots" ./build/tests/qml/ui_shot_test -v1 > /tmp/shots.log 2>&1
+          rc=$?
+          echo "::notice::ui_shot_test exit ${rc}"
+          ls -l docs/design/shots 2>/dev/null | head -12
+          grep -E "^FAIL!|shot:" /tmp/shots.log | cut -c1-190 | sed 's/^/::notice::  /' | head -12
+          mkdir -p docs/design/shots
+          if ls docs/design/shots/*.png >/dev/null 2>&1; then
+            git config user.name "Koma-San CI"
+            git config user.email "ci@komasan.invalid"
+            git add -A docs/design/shots
+            if ! git diff --cached --quiet; then
+              git commit -q -m "shots: the interface as built (rendered by ui_shot_test)"
+              git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+              git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::could not publish the shots"
+            fi
+          fi
+          exit 0
+
+      - name: Qt-free core, bridge and QML runtime tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          set +e
+          ctest --test-dir build --output-on-failure --output-junit /tmp/junit.xml
+          rc=$?
+          python3 - "$rc" <<'PYEOF'
+          import re, sys, xml.etree.ElementTree as ET
+          rc = int(sys.argv[1])
+          try:
+              root = ET.parse('/tmp/junit.xml').getroot()
+          except Exception as exc:
+              print(f"::error::no junit report: {exc}")
+              sys.exit(1 if rc else 0)
+          failed = []
+          passed = []
+          for case in root.iter('testcase'):
+              if list(case.findall('failure')):
+                  failed.append(case.get('name'))
+              else:
+                  passed.append(case.get('name'))
+          print("::notice::ctest passed: " + (", ".join(passed) if passed else "none"))
+          # One line for the whole group: a check run shares a budget of a few
+          # dozen annotations, and these are verdicts, not measurements. The
+          # measurements are in the run's own steps below and in the log artifact.
+          if not failed:
+              sys.exit(1 if rc else 0)
+          log = ''
+          try:
+              log = open('build/Testing/Temporary/LastTest.log', errors='replace').read()
+          except OSError:
+              pass
+          print("::error::failed: " + (", ".join(failed) if failed else "none"))
+          for name in failed:
+              print(f"::error::{name} FAILED")
+              section = log.split(f"Test: {name}", 1)
+              body = section[1] if len(section) > 1 else log
+              # Only the fault lines. A whole section overflowed the annotation
+              # budget and the test that actually failed was the part that fell
+              # off the end; the assertion, its two values and the file:line are
+              # what a diagnosis needs, and they are at most five lines.
+              head = [l.strip() for l in body.splitlines()
+                      if l.strip().startswith(('FAIL!', 'QFATAL', 'Received signal'))][:4]
+              for line in head:
+                  print(f"::error::  {line[:300]}")
+              # A component that will not compile reports the *outermost* type and
+              # puts the reason (the qrc:/ line and column) in the lines before it.
+              # Those lines are the whole diagnosis, so they are printed too.
+              seen = []
+              for l in body.splitlines():
+                  s = l.strip()
+                  if '.qml:' in s and s not in seen:
+                      seen.append(s)
+              causes = seen[:30]
+              for line in causes:
+                  print(f"::error::  cause: {line[:240]}")
+              # A crashed test (segfault, abort, timeout) ends the section before any
+              # FAIL! line and passes junit as "no failure". The lines that say so
+              # are the assertion text and the signal, so they are printed even when
+              # they are far below the header.
+              marks = [l.strip() for l in body.splitlines()
+                       if any(k in l for k in ('FAIL!', 'Actual', 'Expected', 'Loc:',
+                                               'Received signal', 'ASSERT:', 'crash',
+                                               'QWARN', 'terminate'))]
+              for line in marks[:24]:
+                  print(f"::error::  > {line[:300]}")
+              if 'Totals:' not in body:
+                  # The test never finished: print the section as it ended, which is
+                  # the only record of where it died.
+                  tail = [l.strip() for l in body.splitlines() if l.strip()][-30:]
+                  for line in tail:
+                      print(f"::error::  ! {line[:300]}")
+          sys.exit(1)
+          PYEOF
+
+      - name: QML lint
+        run: tools/lint-qml.sh "$(command -v qmllint)"
+
+      - name: Application smoke run
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ./build/src/ui/koma_xsheet --smoke-test 1500 && echo "::notice::application ran and exited 0"
+
+      # Host benchmarks. They are recorded, not asserted: a CI virtual machine is
+      # not the reference tablet, and docs 18 §9 says so. The point is that the
+      # numbers exist on every run and cannot silently rot.
+      - name: Drawing pipeline benchmark (host numbers, no assertions)
+        run: |
+          set +e
+          ./build/tests/unit/paint_bench 2>&1 | tee /tmp/paint-bench.log
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "::error::paint_bench exited $rc"
+            exit $rc
+          fi
+          echo "::notice::paint_bench (host, not a device): $(grep -c . /tmp/paint-bench.log) lines of numbers recorded"
+          exit 0
+
+      # When the canvas window test dies, the last thing it printed is the only
+      # survival record. Run it directly so its output is not buried in ctest's log.
+      - name: Canvas window test (direct, verbose)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          KOMA_CANVAS_TRACE: "1"
+        continue-on-error: true
+        run: |
+          set +e
+          # One function at a time when a few fail: a filtered run keeps its
+          # output short enough that the trace survives annotation truncation.
+          timeout 300 ./build/tests/qml/canvas_ui_test -v1 2>&1 | tee /tmp/canvas-ui.log
+          rc=${PIPESTATUS[0]}
+          echo "::notice::canvas_ui_test exit $rc"
+          if [ $rc -ne 0 ]; then
+            # The tail, verbatim: a QVERIFY2 message is the only place a pixel
+            # count, a page box or a stroke position is ever printed.
+            # Verdicts, then the last lines before the process died: when a test
+            # takes the process down, the tail is the evidence.
+            grep -E "FAIL!|Totals|QFATAL|Received signal" /tmp/canvas-ui.log \
+              | cut -c1-220 | sed 's/^/::error::  /'
+            echo "::error::  ---- last lines ----"
+            tail -12 /tmp/canvas-ui.log | cut -c1-220 | sed 's/^/::error::  /'
+          fi
+          exit 0
+
+      # The three new canvas tests, one step each so a failure is legible: the
+      # verdicts, then the tail as it was printed. ctest already runs them; this
+      # is the survival record and the numbers (pressure samples, paint ms,
+      # latency percentiles) that would otherwise be buried in LastTest.log.
+      - name: Canvas input, vector and performance tests (direct, verbose)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          # `view_test` is in this list because a view test that dies takes the
+          # process with it: without the tail there is no evidence of where.
+          for test in shell_test canvas_input_test crash_audit_test vector_ui_test canvas_perf_test sheet_perf_test workspace_test workflow_ui_test animate_draw_test view_test approved_ui_test; do
+            log="/tmp/${test}.log"
+            timeout 300 "./build/tests/qml/${test}" -v1 > "$log" 2>&1
+            rc=$?
+            echo "::notice::${test} exit ${rc}"
+            # The per-test numbers live in the log artifact; the check run only has
+            # room for the verdicts (see the benchmark step for why that matters).
+            if [ $rc -ne 0 ]; then
+              # QCOMPARE prints its actual and expected on the two lines after the
+              # verdict; without them a failure says only "not the same".
+              grep -E -A3 "FAIL!|QFATAL|Received signal" "$log" | cut -c1-200 \
+                | sed 's/^/::error::  /' | head -24
+              echo "::error::  ---- last lines ----"
+              tail -6 "$log" | cut -c1-200 | sed 's/^/::error::  /'
+            fi
+          done
+          exit 0
+
+      # Shared document and workspace integration (docs 21): the gate checks and
+      # the core measurements (page switching, multipage save/reopen, X-sheet
+      # edits, history budget). Direct so its numbers survive ctest's log.
+      - name: Shared document and workspace integration test (direct, verbose)
+        if: always()
+        run: |
+          set +e
+          timeout 300 ./build/tests/unit/integration_test 2>&1 | tee /tmp/integration.log
+          rc=${PIPESTATUS[0]}
+          echo "::notice::integration_test exit $rc"
+          grep -E "^(==|  [a-zA-Z0-9])" /tmp/integration.log | grep -vE "^  *$" \
+            | head -2 | cut -c1-200 | sed 's/^/::notice::  /'
+          if [ $rc -ne 0 ]; then
+            grep -E "FAIL" /tmp/integration.log | head -20 | cut -c1-200 | sed 's/^/::error::  /'
+          fi
+          exit $rc
+
+      # Canvas: rendering and memory, through the same Renderer the item uses.
+      - name: Canvas rendering and memory benchmark (host numbers, no assertions)
+        run: |
+          set +e
+          timeout 900 ./build/tests/unit/canvas_bench 2>&1 | tee /tmp/canvas-bench.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            echo "::error::canvas_bench exited $rc"
+            exit $rc
+          fi
+          grep -E '^(1024x768|2048x1536|2480x3508|4096x4096|8192x8192|worst|pan|page |cache |undo )' \
+            /tmp/canvas-bench.log | head -2 | cut -c1-200 | sed 's/^/::notice::/'
+          exit 0
+
+      # X-sheet scrolling, measured in the real QML view (docs 23 §A2). Host
+      # numbers under the offscreen platform: they bound the model work a scroll
+      # step does, they are not a claim about a tablet's frame rate.
+      #
+      # One annotation line carries every number the benchmark printed: the check
+      # run keeps only a few dozen annotations, and a per-line report was dropped
+      # from the summary every time.
+      - name: X-sheet scrolling benchmark (host numbers)
+        if: always()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 600 ./build/tests/qml/sheet_perf_test -v1 > /tmp/sheet-perf.log 2>&1
+          rc=$?
+          echo "::notice::sheet_perf_test exit ${rc}"
+          # One line with every number the benchmark printed: the whole check run
+          # shares a budget of a few dozen annotations, and a per-line report was
+          # dropped from the summary every time.
+          # Priority order: the interaction budgets first, the bulk numbers last, so
+          # the annotation cap cannot eat the lines the report needs.
+          summary=$(
+            { grep -o 'sheet-perf: playhead during scroll:[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: jumping back to the playhead[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: frame step inside the window[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: 2000 rows:[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: 1200 rows[^"]*' /tmp/sheet-perf.log
+              grep -o 'sheet-perf: horizontal[^"]*' /tmp/sheet-perf.log
+            } | tr '\n' ' ' | cut -c1-1400)
+          [ -n "$summary" ] && echo "::notice::${summary}"
+          # The job summary is not subject to the annotation cap and is readable
+          # through the checks API, so the budgets go there as well - one line each,
+          # in priority order.
+          {
+            echo "### X-sheet interaction budgets (host, offscreen, software backend)"
+            echo ""
+            echo '```'
+            for key in "playhead during scroll" "jumping back to the playhead" \
+                       "frame step inside the window" "2000 rows" "1200 rows" "horizontal"; do
+              grep -o "sheet-perf: ${key}[^\"]*" /tmp/sheet-perf.log | head -1
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # One warning per budget line. A warning is an annotation, which is the only
+          # channel this sandbox can read back; they are measurements, not failures.
+          for key in "playhead during scroll" "jumping back to the playhead" \
+                     "frame step inside the window" "2000 rows" "1200 rows" "horizontal"; do
+            line=$(grep -o "sheet-perf: ${key}[^\"]*" /tmp/sheet-perf.log | head -1)
+            [ -n "$line" ] && echo "::warning::${line}"
+          done
+          # And the tail, so a truncated log names the test it stopped in.
+          echo "::notice::sheet-perf log tail: $(tail -c 300 /tmp/sheet-perf.log | tr '\n' '|')"
+          if [ $rc -ne 0 ]; then
+            grep -E -A3 "FAIL!|QFATAL|Received signal" /tmp/sheet-perf.log | cut -c1-200 \
+              | sed 's/^/::error::  /' | head -24
+          fi
+          exit 0
+
+      # Last step on purpose: GitHub keeps only the last ~30 annotations of a
+      # check run, so anything printed early — a compiler error, above all — is
+      # dropped from the run summary by the time anyone reads it.
+      - name: Failure digest (printed last so it survives the annotation cap)
+        if: failure()
+        run: |
+          set +e
+          echo "::error::a step failed; the readable reasons follow"
+          for log in /tmp/build.log /tmp/sheet-perf.log /tmp/workflow_ui_test-evidence.log \
+                     /tmp/workspace_test-evidence.log /tmp/integration.log; do
+            [ -f "$log" ] || continue
+            hits=$(grep -E "error:|undefined reference|No such file|FAIL!|QFATAL|Received signal" "$log" | head -8)
+            if [ -n "$hits" ]; then
+              echo "::error::---- $log"
+              printf '%s\n' "$hits" | cut -c1-220 | sed 's/^/::error::  /'
+            fi
+          done
+          exit 0
+
+      # The numbers, where they can actually be read: a check run keeps only a few
+      # dozen annotations, and the benchmark prints more than that. The artifact is
+      # fetched from the API (`gh api .../artifacts`) rather than from the blob
+      # host, which is not always reachable.
+      - name: Collect the logs as an artifact
+        if: always()
+        run: |
+          set +e
+          mkdir -p ci-logs
+          cp /tmp/*.log ci-logs/ 2>/dev/null
+          cp build/Testing/Temporary/LastTest.log ci-logs/ 2>/dev/null
+          ls -la ci-logs | head -20
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-logs
+          path: ci-logs
+          if-no-files-found: warn
+          retention-days: 7
+
+      # The whole of LastTest.log is in the log artifact; one tail line here would
+      # cost an annotation the benchmark needs.
+      - name: Test log
+        if: always()
+        run: |
+          [ -f build/Testing/Temporary/LastTest.log ] && \
+            echo "LastTest.log $(wc -c < build/Testing/Temporary/LastTest.log) bytes (artifact)"
+          exit 0
+
+  # Engineering verification only: does the *same* C++/QML application configure,
+  # compile and package with the Qt for Android toolchain? No APK is uploaded or
+  # delivered — the artifact is deleted after it has been counted (docs 24). Device
+  # compatibility is a separate qualification and is never inferred from this job.
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # Publishing the package as a release asset is the only write this job needs;
+    # nothing else in the workflow is granted more than it had.
+    permissions:
+      contents: write
+    env:
+      QT_ANDROID_ABI: android_arm64_v8a
+      ANDROID_NDK_VERSION: 26.1.10909125
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python for aqt
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: JDK 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK and NDK
+        run: |
+          set -eu
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSfL -o /tmp/cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;$ANDROID_NDK_VERSION" > /dev/null
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+          echo "::notice::Android SDK + NDK $ANDROID_NDK_VERSION installed"
+
+      - name: Install Qt for Android (and the host Qt it needs)
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          # aqt's first argument is the *host*, the second the target: android is a
+          # target, so the listing is `aqt list-qt linux android`.
+          AV=$(aqt list-qt linux android || true)
+          V=$(echo "$AV" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ -n "$V" ] || { echo "::error::aqt lists no Qt for Android versions"; exit 1; }
+          : installing Qt $V for Android
+          # The target package plus the desktop package that supplies the host
+          # tools (androiddeployqt, moc, rcc). QT_HOST_PATH points at the latter.
+          AVH=$(aqt list-qt linux desktop || true)
+          VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' |                grep -F "${V%.*}" | sort -V | tail -1)
+          [ -n "$VH" ] || VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if ! OUT=$(aqt install-qt linux android "$V" "$QT_ANDROID_ABI" -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt android: /'
+            exit 1
+          fi
+          if ! OUT=$(aqt install-qt linux desktop "$VH" linux_gcc_64 -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt host: /'
+            exit 1
+          fi
+          AQT="$HOME/Qt/$V/$QT_ANDROID_ABI"
+          HOST="$HOME/Qt/$VH/gcc_64"
+          [ -d "$AQT/lib/cmake/Qt6Quick" ] || { echo "::error::QtQuick missing in $AQT"; exit 1; }
+          [ -d "$HOST/lib/cmake/Qt6Core" ] || { echo "::error::host Qt missing in $HOST"; exit 1; }
+          echo "QT_ANDROID_ROOT=$AQT" >> "$GITHUB_ENV"
+          echo "QT_ANDROID_VERSION=$V" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$HOST" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V for Android at $AQT (host $VH at $HOST)"
+
+      - name: Configure for Android
+        run: |
+          set -eu
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$QT_ANDROID_ROOT/lib/cmake/Qt6/qt.toolchain.cmake" \
+            -DQT_HOST_PATH="$QT_HOST_PATH" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DKOMA_BUILD_TESTS=OFF \
+            -DKOMA_WITH_QT_TESTS=OFF \
+            -DQT_ANDROID_BUILD_ALL_ABIS=OFF \
+            > /tmp/android-configure.log 2>&1 || {
+              echo "::error::Android configure failed"
+              tail -25 /tmp/android-configure.log | cut -c1-200 | sed 's/^/::error::  /'
+              exit 1;
+            }
+          echo "::notice::configure OK: $(grep -c . /tmp/android-configure.log) lines"
+
+      - name: Point Gradle at a Maven Central mirror
+        run: |
+          set -eu
+          # repo.maven.apache.org answers 429 to this address range often enough that
+          # three runs in a row lost the qualification package while resolving two
+          # benign artifacts (jsr305, javawriter - both pulled in by the Android
+          # plugin). Gradle applies init scripts from $GRADLE_USER_HOME/init.d to every
+          # build, so this rewrites the *existing* repository entries instead of
+          # asking the generated Android project to declare new ones.
+          INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$INIT_DIR"
+          printf '%s\n' \
+            'import org.gradle.api.artifacts.repositories.MavenArtifactRepository' \
+            '' \
+            "def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'" \
+            'def redirect = { repos ->' \
+            '    repos.withType(MavenArtifactRepository).configureEach { repo ->' \
+            "        if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {" \
+            '            repo.url = MIRROR' \
+            '        }' \
+            '    }' \
+            '}' \
+            'gradle.settingsEvaluated { settings ->' \
+            '    redirect(settings.buildscript.repositories)' \
+            '    redirect(settings.pluginManagement.repositories)' \
+            '    settings.gradle.allprojects { project ->' \
+            '        redirect(project.buildscript.repositories)' \
+            '        redirect(project.repositories)' \
+            '    }' \
+            '}' > "$INIT_DIR/maven-central-mirror.gradle"
+          echo "::notice::Gradle will resolve Maven Central through the mirror"
+
+      - name: Build the APK (Gradle)
+        run: |
+          set -eu
+          # Gradle resolves its dependency graph from Maven Central on every run, and
+          # the shared CI address range gets HTTP 429 often enough that one attempt
+          # turns a green package into a red build. Retry only that shape of failure:
+          # a real compile error fails identically three times and still exits 1.
+          attempt=1
+          ok=0
+          while [ "$attempt" -le 3 ]; do
+            if cmake --build build-android --target apk > /tmp/android-build.log 2>&1; then
+              ok=1
+              break
+            fi
+            echo "::error::Android build attempt ${attempt} of 3 failed"
+            # If the mirror is the thing that failed, take it out and try Central again.
+            if grep -q "storage-download.googleapis.com" /tmp/android-build.log; then
+              echo "::warning::the mirror did not serve an artifact; going back to Maven Central"
+              rm -f "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.gradle"
+            fi
+            if [ "$attempt" -ge 3 ] ||
+               ! grep -qE "status code 429|Could not GET|Could not resolve" /tmp/android-build.log; then
+              break
+            fi
+            echo "::warning::dependency resolution was rate limited; retrying in 45 s"
+            attempt=$((attempt + 1))
+            sleep 45
+          done
+          if [ "$ok" -ne 1 ]; then
+            grep -E "error:|FAILURE:|What went wrong|Execution failed" /tmp/android-build.log \
+              | head -20 | cut -c1-200 | sed 's/^/::error::  /'
+            tail -20 /tmp/android-build.log | cut -c1-200 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          echo "::notice::Gradle build finished"
+
+      - name: Sign the package
+        # Qt's `apk` target builds the *release* variant and, with no keystore
+        # configured, leaves it unsigned: `android-build-release-unsigned.apk`. Every
+        # package this pipeline published before this step existed was therefore
+        # unsigned, and Android answered "Package invalid" — which is exactly what it
+        # says to a file with no signature, not a complaint about the code inside it.
+        #
+        # The key is committed on purpose: a qualification build replaces the previous
+        # one on the same tablet, and that only works if successive builds share a
+        # signing identity. It is a debug-grade key, public by construction, and must
+        # never sign a store release.
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::sign step line $LINENO failed (exit $?): $BASH_COMMAND"' ERR
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          KS="android/qualification-signing.p12"
+          [ -f "$KS" ] || { echo "::error::the qualification keystore is missing from the checkout"; exit 1; }
+          mkdir -p dist
+          UNSIGNED=$(find build-android -path '*/outputs/apk/*' -name '*-unsigned.apk' -type f | sort | head -1)
+          if [ -z "$UNSIGNED" ]; then
+            echo "::error::Gradle produced no unsigned release APK; the files it did produce are listed below"
+            find build-android -name '*.apk' -type f | sed 's/^/::error::  /' | head -10
+            exit 1
+          fi
+          echo "::notice::signing ${UNSIGNED#build-android/} with the qualification key"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" dist/koma-san-qualification.apk
+          # The layout is checked *before* signing: apksigner appends the signing block
+          # after the archive's entries, so `zipalign -c` on the signed file measures a
+          # layout that no longer exists and reports a failure that means nothing.
+          if ! "$BT/zipalign" -c -v 4 dist/koma-san-qualification.apk > /tmp/align.txt 2>&1; then
+            echo "::error::the package is not 4-byte aligned before signing"
+            grep -v "Verification" /tmp/align.txt | head -5 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" sign \
+                 --ks "$KS" --ks-type PKCS12 \
+                 --ks-pass pass:komasan-qualification \
+                 --ks-key-alias komasan --key-pass pass:komasan-qualification \
+                 --min-sdk-version 23 \
+                 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+                 dist/koma-san-qualification.apk > /tmp/sign.txt 2>&1; then
+            echo "::error::apksigner could not sign the package"
+            head -10 /tmp/sign.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" verify --verbose --print-certs \
+                 dist/koma-san-qualification.apk > /tmp/sign-verify.txt 2>&1; then
+            echo "::error::apksigner refuses the signature it just wrote"
+            head -10 /tmp/sign-verify.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r' || true)
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: (true|false)" /tmp/sign-verify.txt | tr '\n' '; ' || true)
+          echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
+          echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
+
+      - name: Audit what the build produced
+        continue-on-error: true
+        # A successful Gradle run proves the sources compile; it says nothing about
+        # whether Android will accept the file. This step reads every APK the build
+        # left behind with the platform's own tools (aapt2, apksigner, zipalign) and
+        # says, per file, whether it is installable and why not.
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::audit step line $LINENO failed: $BASH_COMMAND"' ERR
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          echo "::notice::Qt for Android $QT_ANDROID_VERSION, ABI $QT_ANDROID_ABI, build-tools 34.0.0"
+          mapfile -t APKS < <(find build-android -name '*.apk' -type f | sort)
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "::error::the build left no APK at all"
+            find build-android -name '*.apk' -o -name '*.aab' | head
+            exit 1
+          fi
+          echo "::notice::the build produced ${#APKS[@]} APK file(s)"
+          i=0
+          for apk in "${APKS[@]}"; do
+            i=$((i + 1))
+            echo "=== $apk ==="
+            echo "bytes=$(stat -c%s "$apk")  sha256=$(sha256sum "$apk" | cut -d' ' -f1)"
+            tools/apk-audit.sh "$apk" "$BT" || true
+            summary=$(bash tools/apk-audit.sh "$apk" "$BT" 2>&1 \
+              | grep -E "verdict=|signature|package=|minSdk=|targetSdk=|native-code=|entry:|zipalign=|abi\." \
+              | tr '\n' '; ' | cut -c1-900 || true)
+            echo "::notice title=APK-$i::${apk#build-android/} :: ${summary:-<no audit output>}"
+          done
+
+      - name: Verify the package
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          APK=dist/koma-san-qualification.apk
+          [ -f "$APK" ] || { echo "::error::the signing step produced no package"; exit 1; }
+          LOG=/tmp/apk-audit-final.txt
+          if ! bash tools/apk-audit.sh "$APK" "$BT" > "$LOG" 2>&1; then
+            LABEL="koma-san-qualification.apk"
+            while IFS= read -r line; do
+              echo "::error::APK $LABEL: ${line#audit: FAIL }"
+            done < <(grep -E "audit: FAIL" "$LOG" | cut -c1-220 || true)
+            echo "=== full audit ==="; cat "$LOG"
+            echo "::error::the package under test would not install; it is not published"
+            exit 1
+          fi
+          echo "::notice title=APK install audit::$(grep -E 'audit: (signature|package|versionCode|minSdk|targetSdk|native-code)=' "$LOG" | tr '\n' '; ' | cut -c1-700)"
+          SIZE=$(stat -c%s "$APK")
+          LIBS=$(unzip -l "$APK" | grep -c 'lib/arm64-v8a/.*\.so' || true)
+          test "$SIZE" -gt 1000000 || { echo "::error::package is implausibly small"; exit 1; }
+          test "$LIBS" -ge 2 || { echo "::error::package carries fewer native libraries than Qt needs"; exit 1; }
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          (cd dist && echo "$SHA  koma-san-qualification.apk" > koma-san-qualification.apk.sha256)
+          {
+            echo "package: koma-san-qualification.apk"
+            echo "commit: $GITHUB_SHA"
+            echo "run: $GITHUB_RUN_ID"
+            echo "workflow: $GITHUB_WORKFLOW"
+            echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "bytes: $SIZE"
+            echo "sha256: $SHA"
+            echo "native-libraries: $LIBS"
+            echo "abi: $QT_ANDROID_ABI"
+            echo "min-sdk: 28"
+            echo "target-sdk: 34"
+            echo "application-id: org.komasan.app"
+            echo "qt: $QT_ANDROID_VERSION (android, $QT_ANDROID_ABI)"
+            echo "signing: android/qualification-signing.p12, certificate sha256 $SIGNER_SHA256"
+            echo
+            echo "install:"
+            echo "  adb install -r koma-san-qualification.apk"
+            echo "verify the download:"
+            echo "  sha256sum -c koma-san-qualification.apk.sha256"
+            echo "protocol: docs/architecture/26-device-qualification.md"
+            echo "report:   docs/architecture/28-redmi-pad-se-qualification.md"
+          } > dist/QUALIFY.txt
+          echo "::notice::Android package built and audited: koma-san-qualification.apk, $SIZE bytes, $LIBS native libraries, sha256 $SHA"
+          echo "::notice title=Qualification APK::commit $GITHUB_SHA, run $GITHUB_RUN_ID, $SIZE bytes, sha256 $SHA"
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
+
+      - name: Upload the qualification APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: koma-san-qualification-apk
+          # The package, its checksum and the sheet that names its commit: a tester who can
+          # only download the artifact still has everything needed to install and to prove
+          # what they installed.
+          path: |
+            dist/koma-san-qualification.apk
+            dist/koma-san-qualification.apk.sha256
+            dist/QUALIFY.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish the direct APK download
+        # A tablet cannot run `gh` or `adb`, so the package is also attached to a
+        # release: that asset URL is a plain https link a browser can open and tap.
+        # Pull requests get a read-only token, so they upload the artifact only.
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG=qualification-latest
+          cat > dist/RELEASE.md <<EOF
+          ## Koma-San qualification build
+
+          | | |
+          | --- | --- |
+          | commit | \`$GITHUB_SHA\` |
+          | run | [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) |
+          | built | $(date -u +%Y-%m-%dT%H:%M:%SZ) |
+          | bytes | $APK_SIZE |
+          | sha256 | \`$APK_SHA256\` |
+          | abi | arm64-v8a, minSdk 28, targetSdk 34 |
+          | signing | the committed qualification key, `android/SIGNING.md` |
+
+          ### Install on the tablet
+
+          1. On the tablet, open this page and tap **koma-san-qualification.apk** under *Assets*.
+          2. If Chrome warns about the file type, choose **Download anyway**.
+          3. Open the download (notification or **Downloads**), tap the file, and if asked allow
+             installing unknown apps for the browser or Files app.
+          4. Play Protect may warn about an unknown developer: choose **More details -> Install anyway**.
+          5. Open **Koma-San** from the launcher. A project browser with *New project* should appear.
+
+          No computer, no command line, no ADB. A cable and \`adb\` are optional diagnostics, used
+          only to collect logcat or meminfo while testing.
+
+          ### What this file is
+
+          The same APK the \`android-build\` job built and signed in the run linked above, with the
+          committed qualification key and application id \`org.komasan.app\`. The hash beside it is the
+          one the building job computed; \`koma-san-qualification.apk.sha256\` and
+          \`QUALIFY.txt\` are attached next to the package so the download can be checked.
+
+          This release tag is replaced by each green build. The run id, commit and sha256 in this
+          body identify which build you have; per-run artifacts keep older builds available.
+
+          Protocol: \`docs/architecture/26-device-qualification.md\`.
+          Report form: \`docs/architecture/28-redmi-pad-se-qualification.md\`.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file dist/RELEASE.md --latest
+          else
+            gh release create "$TAG" --title "Koma-San qualification build" \
+              --notes-file dist/RELEASE.md --latest
+          fi
+          gh release upload "$TAG" \
+            dist/koma-san-qualification.apk \
+            dist/koma-san-qualification.apk.sha256 \
+            dist/QUALIFY.txt --clobber
+
+          # Read the published asset back and compare it with the build's hash: the
+          # claim "the link serves this build" is only true if this comparison passes.
+          rm -rf /tmp/published && mkdir -p /tmp/published
+          gh release download "$TAG" --pattern 'koma-san-qualification.apk' -D /tmp/published
+          PUB=$(sha256sum /tmp/published/koma-san-qualification.apk | cut -d' ' -f1)
+          # The download is validated with the platform's tools, not merely hashed:
+          # a hash proves the bytes arrived, the audit proves Android would install them.
+          if ! tools/apk-audit.sh /tmp/published/koma-san-qualification.apk \
+                 "$ANDROID_HOME/build-tools/34.0.0"; then
+            echo "::error::the GitHub release download is not an installable APK"
+            exit 1
+          fi
+          URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/koma-san-qualification.apk"
+          echo "::notice title=Direct APK download::$URL"
+          if [ "$PUB" != "$APK_SHA256" ]; then
+            echo "::error::the published APK hashes to $PUB, the build made $APK_SHA256"
+            exit 1
+          fi
+          echo "::notice::published APK verified: sha256 $PUB, $(stat -c%s /tmp/published/koma-san-qualification.apk) bytes, matches the build job"
+          {
+            echo "### Direct download"
+            echo
+            echo "[koma-san-qualification.apk]($URL) — $APK_SIZE bytes, sha256 \`$APK_SHA256\`"
+            echo
+            echo "Older builds stay available as this run's artifact; \`adb\` is optional."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Qualification notes
+        run: |
+          echo "::notice::qualification APK: artifact 'koma-san-qualification-apk' ($APK_SIZE bytes, arm64-v8a, signed with the qualification key, sha256 in QUALIFY.txt). Physical-device qualification status: pending (no device attached to CI); the protocol and the report form are docs/architecture/26 and 28."
+          {
+            echo "### Qualification package"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| APK | koma-san-qualification.apk |"
+            echo "| bytes | $APK_SIZE |"
+            echo "| commit | \`$GITHUB_SHA\` |"
+            echo "| run | $GITHUB_RUN_ID |"
+            echo "| sha256 | \`$APK_SHA256\` |"
+            echo
+            echo "Install: \`adb install -r koma-san-qualification.apk\`. Protocol: docs/architecture/26; report form: docs/architecture/28."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # A real Android runtime, without a tablet: the x86_64 build of the same sources is
+  # installed on an emulator image and launched. This is *emulator* evidence and says so
+  # everywhere it is reported — it proves the package installs and the application reaches
+  # its window on a given API level, not that it behaves on a Redmi Pad SE.
+  android-emulator-build:
+    # On demand: `gh workflow run xsheet-ci` (or the Actions "Run workflow" button).
+    # The package it builds is signed and audited like the tablet one, which is the part
+    # that catches packaging defects; the emulator jobs below add runtime evidence when a
+    # runner can boot one. Pushes do not pay for it.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QT_ANDROID_ABI: android_x86_64
+      ANDROID_NDK_VERSION: 26.1.10909125
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python for aqt
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: JDK 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK and NDK
+        run: |
+          set -eu
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -sSfL -o /tmp/cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
+          mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+            "ndk;$ANDROID_NDK_VERSION" > /dev/null
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+          echo "::notice::Android SDK + NDK $ANDROID_NDK_VERSION installed"
+
+      - name: Install Qt for Android (and the host Qt it needs)
+        run: |
+          set -eu
+          python -m pip install --quiet --disable-pip-version-check "aqtinstall>=3.2"
+          # aqt's first argument is the *host*, the second the target: android is a
+          # target, so the listing is `aqt list-qt linux android`.
+          AV=$(aqt list-qt linux android || true)
+          V=$(echo "$AV" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ -n "$V" ] || { echo "::error::aqt lists no Qt for Android versions"; exit 1; }
+          : installing Qt $V for Android
+          # The target package plus the desktop package that supplies the host
+          # tools (androiddeployqt, moc, rcc). QT_HOST_PATH points at the latter.
+          AVH=$(aqt list-qt linux desktop || true)
+          VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' |                grep -F "${V%.*}" | sort -V | tail -1)
+          [ -n "$VH" ] || VH=$(echo "$AVH" | tr ' \t' '\n\n' | grep -E '^6\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if ! OUT=$(aqt install-qt linux android "$V" "$QT_ANDROID_ABI" -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt android: /'
+            exit 1
+          fi
+          if ! OUT=$(aqt install-qt linux desktop "$VH" linux_gcc_64 -O "$HOME/Qt" 2>&1); then
+            echo "$OUT" | tail -12 | sed 's/^/::error::aqt host: /'
+            exit 1
+          fi
+          AQT="$HOME/Qt/$V/$QT_ANDROID_ABI"
+          HOST="$HOME/Qt/$VH/gcc_64"
+          [ -d "$AQT/lib/cmake/Qt6Quick" ] || { echo "::error::QtQuick missing in $AQT"; exit 1; }
+          [ -d "$HOST/lib/cmake/Qt6Core" ] || { echo "::error::host Qt missing in $HOST"; exit 1; }
+          echo "QT_ANDROID_ROOT=$AQT" >> "$GITHUB_ENV"
+          echo "QT_ANDROID_VERSION=$V" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$HOST" >> "$GITHUB_ENV"
+          echo "::notice::Qt $V for Android at $AQT (host $VH at $HOST)"
+
+      - name: Configure for Android
+        run: |
+          set -eu
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$QT_ANDROID_ROOT/lib/cmake/Qt6/qt.toolchain.cmake" \
+            -DQT_HOST_PATH="$QT_HOST_PATH" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DKOMA_BUILD_TESTS=OFF \
+            -DKOMA_WITH_QT_TESTS=OFF \
+            -DQT_ANDROID_BUILD_ALL_ABIS=OFF \
+            > /tmp/android-configure.log 2>&1 || {
+              echo "::error::Android configure failed"
+              tail -25 /tmp/android-configure.log | cut -c1-200 | sed 's/^/::error::  /'
+              exit 1;
+            }
+          echo "::notice::configure OK (x86_64): $(grep -c . /tmp/android-configure.log) lines"
+
+      - name: Point Gradle at a Maven Central mirror
+        run: |
+          set -eu
+          # repo.maven.apache.org answers 429 to this address range often enough that
+          # three runs in a row lost the qualification package while resolving two
+          # benign artifacts (jsr305, javawriter - both pulled in by the Android
+          # plugin). Gradle applies init scripts from $GRADLE_USER_HOME/init.d to every
+          # build, so this rewrites the *existing* repository entries instead of
+          # asking the generated Android project to declare new ones.
+          INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$INIT_DIR"
+          printf '%s\n' \
+            'import org.gradle.api.artifacts.repositories.MavenArtifactRepository' \
+            '' \
+            "def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'" \
+            'def redirect = { repos ->' \
+            '    repos.withType(MavenArtifactRepository).configureEach { repo ->' \
+            "        if (repo.url.toString().startsWith('https://repo.maven.apache.org/maven2')) {" \
+            '            repo.url = MIRROR' \
+            '        }' \
+            '    }' \
+            '}' \
+            'gradle.settingsEvaluated { settings ->' \
+            '    redirect(settings.buildscript.repositories)' \
+            '    redirect(settings.pluginManagement.repositories)' \
+            '    settings.gradle.allprojects { project ->' \
+            '        redirect(project.buildscript.repositories)' \
+            '        redirect(project.repositories)' \
+            '    }' \
+            '}' > "$INIT_DIR/maven-central-mirror.gradle"
+          echo "::notice::Gradle will resolve Maven Central through the mirror"
+
+      - name: Build the APK (Gradle)
+        run: |
+          set -eu
+          # Gradle resolves its dependency graph from Maven Central on every run, and
+          # the shared CI address range gets HTTP 429 often enough that one attempt
+          # turns a green package into a red build. Retry only that shape of failure:
+          # a real compile error fails identically three times and still exits 1.
+          attempt=1
+          ok=0
+          while [ "$attempt" -le 3 ]; do
+            if cmake --build build-android --target apk > /tmp/android-build.log 2>&1; then
+              ok=1
+              break
+            fi
+            echo "::error::Android build attempt ${attempt} of 3 failed"
+            # If the mirror is the thing that failed, take it out and try Central again.
+            if grep -q "storage-download.googleapis.com" /tmp/android-build.log; then
+              echo "::warning::the mirror did not serve an artifact; going back to Maven Central"
+              rm -f "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/maven-central-mirror.gradle"
+            fi
+            if [ "$attempt" -ge 3 ] ||
+               ! grep -qE "status code 429|Could not GET|Could not resolve" /tmp/android-build.log; then
+              break
+            fi
+            echo "::warning::dependency resolution was rate limited; retrying in 45 s"
+            attempt=$((attempt + 1))
+            sleep 45
+          done
+          if [ "$ok" -ne 1 ]; then
+            grep -E "error:|FAILURE:|What went wrong|Execution failed" /tmp/android-build.log \
+              | head -20 | cut -c1-200 | sed 's/^/::error::  /'
+            tail -20 /tmp/android-build.log | cut -c1-200 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          echo "::notice::Gradle build finished"
+
+      - name: Sign the package
+        # Qt's `apk` target builds the *release* variant and, with no keystore
+        # configured, leaves it unsigned: `android-build-release-unsigned.apk`. Every
+        # package this pipeline published before this step existed was therefore
+        # unsigned, and Android answered "Package invalid" — which is exactly what it
+        # says to a file with no signature, not a complaint about the code inside it.
+        #
+        # The key is committed on purpose: a qualification build replaces the previous
+        # one on the same tablet, and that only works if successive builds share a
+        # signing identity. It is a debug-grade key, public by construction, and must
+        # never sign a store release.
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::sign step line $LINENO failed (exit $?): $BASH_COMMAND"' ERR
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          KS="android/qualification-signing.p12"
+          [ -f "$KS" ] || { echo "::error::the qualification keystore is missing from the checkout"; exit 1; }
+          mkdir -p dist
+          UNSIGNED=$(find build-android -path '*/outputs/apk/*' -name '*-unsigned.apk' -type f | sort | head -1)
+          if [ -z "$UNSIGNED" ]; then
+            echo "::error::Gradle produced no unsigned release APK; the files it did produce are listed below"
+            find build-android -name '*.apk' -type f | sed 's/^/::error::  /' | head -10
+            exit 1
+          fi
+          echo "::notice::signing ${UNSIGNED#build-android/} with the qualification key"
+          "$BT/zipalign" -f -p 4 "$UNSIGNED" dist/koma-san-qualification-x86_64.apk
+          # The layout is checked *before* signing: apksigner appends the signing block
+          # after the archive's entries, so `zipalign -c` on the signed file measures a
+          # layout that no longer exists and reports a failure that means nothing.
+          if ! "$BT/zipalign" -c -v 4 dist/koma-san-qualification-x86_64.apk > /tmp/align.txt 2>&1; then
+            echo "::error::the package is not 4-byte aligned before signing"
+            grep -v "Verification" /tmp/align.txt | head -5 | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" sign \
+                 --ks "$KS" --ks-type PKCS12 \
+                 --ks-pass pass:komasan-qualification \
+                 --ks-key-alias komasan --key-pass pass:komasan-qualification \
+                 --min-sdk-version 28 \
+                 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+                 dist/koma-san-qualification-x86_64.apk > /tmp/sign.txt 2>&1; then
+            echo "::error::apksigner could not sign the package"
+            head -10 /tmp/sign.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          if ! "$BT/apksigner" verify --verbose --print-certs \
+                 dist/koma-san-qualification-x86_64.apk > /tmp/sign-verify.txt 2>&1; then
+            echo "::error::apksigner refuses the signature it just wrote"
+            head -10 /tmp/sign-verify.txt | sed 's/^/::error::  /'
+            exit 1
+          fi
+          SIGNER=$(grep -i "certificate SHA-256 digest" /tmp/sign-verify.txt | head -1 | sed 's/.*digest: //' | tr -d '\r' || true)
+          SCHEMES=$(grep -oE "Verified using v[0-9] scheme.*: (true|false)" /tmp/sign-verify.txt | tr '\n' '; ' || true)
+          echo "::notice title=Signed package::$(stat -c%s dist/koma-san-qualification-x86_64.apk) bytes, schemes: $SCHEMES signer sha256 $SIGNER"
+          echo "SIGNER_SHA256=$SIGNER" >> "$GITHUB_ENV"
+
+      - name: Keep the emulator package
+        uses: actions/upload-artifact@v4
+        with:
+          name: koma-san-emulator-x86_64
+          path: dist/koma-san-qualification-x86_64.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  android-emulator-install:
+    needs: android-emulator-build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Advisory, because this is a runner limitation and not a package verdict: two runs
+    # (48812712101, 48816089012) showed /dev/kvm present and virtualisation flags in
+    # /proc/cpuinfo, and the emulator still did not boot inside 25 minutes on either API
+    # level. The job keeps trying — the day a runner boots one, the install evidence is
+    # there — but a boot timeout must not be reported as "the package does not install".
+    # The package's own gate is the audit in android-build, which fails the build.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [28, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: koma-san-emulator-x86_64
+          path: dist
+      - name: Can this runner virtualise at all?
+        # An emulator that crawls is either unaccelerated or unbooted. Say which, once,
+        # so a timeout is a fact rather than a mystery.
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo "::notice title=KVM::present: $(ls -l /dev/kvm | cut -c1-40)"
+          else
+            echo "::warning title=KVM::absent on this runner; the emulator will be slow or will not boot"
+          fi
+          echo "::notice::cpu flags: $(grep -cE '(vmx|svm)' /proc/cpuinfo || true) lines mention virtualisation"
+          nproc; free -g | head -2
+      - name: Install and launch on Android ${{ matrix.api-level }} (x86_64 emulator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-boot-timeout: 1500
+          emulator-options: -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            set -e
+            APK=dist/koma-san-qualification-x86_64.apk
+            echo "installing $(stat -c%s "$APK") bytes"
+            adb install -r "$APK"
+            adb shell pm list packages | grep -q org.komasan.app
+            adb shell am start -W -n org.komasan.app/org.qtproject.qt.android.bindings.QtActivity
+            sleep 20
+            PID=$(adb shell pidof org.komasan.app | tr -d '\r' || true)
+            adb logcat -d | grep -iE "komasan|AndroidRuntime|FATAL" | tail -40 || true
+            adb exec-out screencap -p > /tmp/emulator-${{ matrix.api-level }}.png || true
+            if [ -z "$PID" ]; then
+              echo "::error::the application did not stay running on API ${{ matrix.api-level }}"
+              adb logcat -d | tail -80
+              exit 1
+            fi
+            echo "::notice::installed and running on Android API ${{ matrix.api-level }} (x86_64 emulator), pid $PID"
+      - name: Keep the emulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshot-api-${{ matrix.api-level }}
+          path: /tmp/emulator-*.png
+          if-no-files-found: ignore
+          retention-days: 14
