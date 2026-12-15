@@ -33,6 +33,15 @@
 #include <qqml.h>
 
 int main(int argc, char** argv) {
+    // The canvas paints itself with QPainter. On the threaded render loop that painting
+    // happens on the render thread, sharing a mutex with the thread that edits the
+    // document — the one arrangement the host never exercises, because the offscreen
+    // tests run the basic loop. A tablet died there, twice, inside the first seconds of
+    // drawing or pinching. The basic loop paints on the GUI thread: one thread for the
+    // document, the scene graph and the painter, the arrangement every suite has passed
+    // on. It costs frames on a fast machine and buys the absence of a whole class of
+    // failure on the one that matters here.
+    qputenv("QSG_RENDER_LOOP", "basic");
     QGuiApplication app(argc, argv);
 
     const QStringList arguments = app.arguments();

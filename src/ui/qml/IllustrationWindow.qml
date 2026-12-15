@@ -23,6 +23,11 @@ Rectangle {
     //! Throttle for the "moving the view" note: a pinch changes the camera dozens of
     //! times a second, and the log is meant to be readable, not exhaustive.
     property double lastCameraNote: 0
+    //! How many frames the canvas has painted. Written to the log every sixty frames and
+    //! after every touch, so a session that dies knows whether it died on its first
+    //! frame or on its three hundredth.
+    property int paintedFrames: 0
+    property double lastSampleNote: 0
     //! The X-sheet controller, bound by the loader to *this* document's active
     //! page (docs 21). Null in tests that only exercise the canvas.
     property var sheet: null
@@ -369,9 +374,14 @@ Rectangle {
                     // exists but has never painted is exactly what a freeze looks
                     // like from the outside.
                     onPainted: {
-                        if (root.firstFramePainted) return;
-                        root.firstFramePainted = true;
-                        if (root.diag) root.diag.note("the canvas painted its first frame");
+                        root.paintedFrames++;
+                        if (!root.diag) return;
+                        if (!root.firstFramePainted) {
+                            root.firstFramePainted = true;
+                            root.diag.note("the canvas painted its first frame");
+                        } else if (root.paintedFrames % 60 === 0) {
+                            root.diag.note("painting, frame " + root.paintedFrames);
+                        }
                     }
                 }
 
@@ -380,6 +390,16 @@ Rectangle {
                     objectName: "inputArea"
                     anchors.fill: parent
                     controller: root.controller
+                    // A touch on the canvas is a phase, and the one that matters: the
+                    // note says how many frames had been painted when it arrived, so a
+                    // session that dies knows what it was doing.
+                    onSampleReceived: {
+                        if (!root.diag) return;
+                        const now = Date.now();
+                        if (now - root.lastSampleNote < 1000) return;
+                        root.lastSampleNote = now;
+                        root.diag.note("touching the canvas, frame " + root.paintedFrames);
+                    }
                 }
 
                 // Vector transform controls: only shown while selecting, so the
