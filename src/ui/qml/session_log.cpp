@@ -135,20 +135,6 @@ _Unwind_Reason_Code writeFrame(struct _Unwind_Context* context, void* argument) 
 
 #endif  // KOMA_HAVE_UNWIND
 
-void writeStallLine(long long staleMs, const char* gui, const char* render) {
-    char line[360];
-    int length = 0;
-    for (const char* c = "stall "; *c && length < 320; ++c) line[length++] = *c;
-    length = appendNumber(line, length, staleMs);
-    const char* parts[2][2] = {{" gui=", gui}, {" render=", render}};
-    for (const auto& part : parts) {
-        for (const char* c = part[0]; *c && length < 340; ++c) line[length++] = *c;
-        for (const char* c = part[1]; c != nullptr && *c && length < 350; ++c) line[length++] = *c;
-    }
-    line[length++] = '\n';
-    writeRaw(line, length);
-}
-
 void faultHandler(int sig) {
     if (g_inFault) std::_Exit(128 + sig);  // the handler faulted: stop recursing
     g_inFault = 1;
@@ -219,6 +205,20 @@ void writeWatchLine(const char* tag, long long first, const char* text) {
     if (text != nullptr && *text != '\0') {
         line[length++] = ' ';
         for (const char* c = text; *c && length < 300; ++c) line[length++] = *c;
+    }
+    line[length++] = '\n';
+    writeRaw(line, length);
+}
+
+void writeStallLine(long long staleMs, const char* gui, const char* render) {
+    char line[360];
+    int length = 0;
+    for (const char* c = "stall "; *c && length < 320; ++c) line[length++] = *c;
+    length = appendNumber(line, length, staleMs);
+    const char* parts[2][2] = {{" gui=", gui}, {" render=", render}};
+    for (const auto& part : parts) {
+        for (const char* c = part[0]; *c && length < 340; ++c) line[length++] = *c;
+        for (const char* c = part[1]; c != nullptr && *c && length < 350; ++c) line[length++] = *c;
     }
     line[length++] = '\n';
     writeRaw(line, length);
