@@ -18,13 +18,22 @@
 #if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
 #    include <fcntl.h>
 #    include <unistd.h>
-#    if defined(__has_include)
+#    define KOMA_HAVE_SIGNALS 1
+#    if defined(__ANDROID__)
+// Android's bionic ships <execinfo.h> but does not declare the backtrace
+// functions for every API level (they are missing at 28, where this application
+// starts), so the frame walk comes from the C++ unwinder instead - which every
+// C++ binary links, and which needs no symbolisation to be useful: the addresses
+// plus the signal name locate the crash in the release's debug symbols.
+#        include <stdint.h>
+#        include <unwind.h>
+#        define KOMA_HAVE_UNWIND 1
+#    elif defined(__has_include)
 #        if __has_include(<execinfo.h>)
 #            include <execinfo.h>
 #            define KOMA_HAVE_BACKTRACE 1
 #        endif
 #    endif
-#    define KOMA_HAVE_SIGNALS 1
 #endif
 
 namespace koma::ui {
@@ -87,6 +96,39 @@ void writeRaw(const char* text, int length) {
 
 #ifdef KOMA_HAVE_SIGNALS
 
+#ifdef KOMA_HAVE_UNWIND
+
+//! One frame address per line, as hex, written straight to the log. Built by hand
+//! rather than with snprintf: this runs inside a signal handler, where the only
+//! things that may be called are the ones that cannot allocate, lock or fault again.
+struct UnwindState {
+    int depth = 0;
+};
+
+_Unwind_Reason_Code writeFrame(struct _Unwind_Context* context, void* argument) {
+    auto* state = static_cast<UnwindState*>(argument);
+    if (state == nullptr || state->depth >= 40) return _URC_END_OF_STACK;
+    const uintptr_t pc = static_cast<uintptr_t>(_Unwind_GetIP(context));
+    if (pc == 0) return _URC_END_OF_STACK;
+    ++state->depth;
+    char text[2 + sizeof(uintptr_t) * 2 + 1];
+    int length = 0;
+    text[length++] = '0';
+    text[length++] = 'x';
+    bool started = false;
+    for (int shift = static_cast<int>(sizeof(uintptr_t) * 8) - 4; shift >= 0; shift -= 4) {
+        const unsigned nibble = static_cast<unsigned>((pc >> shift) & 0xFu);
+        if (nibble == 0 && !started && shift > 0) continue;
+        started = true;
+        text[length++] = static_cast<char>(nibble < 10u ? '0' + nibble : 'a' + (nibble - 10u));
+    }
+    text[length++] = '\n';
+    writeRaw(text, length);
+    return _URC_NO_REASON;
+}
+
+#endif  // KOMA_HAVE_UNWIND
+
 void faultHandler(int sig) {
     if (g_inFault) std::_Exit(128 + sig);  // the handler faulted: stop recursing
     g_inFault = 1;
@@ -113,6 +155,11 @@ void faultHandler(int sig) {
         void* frames[48];
         const int n = backtrace(frames, 48);
         if (n > 0) backtrace_symbols_fd(frames, n, g_faultFd);
+    }
+#elif defined(KOMA_HAVE_UNWIND)
+    {
+        UnwindState state;
+        _Unwind_Backtrace(writeFrame, &state);
     }
 #endif
     ::signal(sig, SIG_DFL);
