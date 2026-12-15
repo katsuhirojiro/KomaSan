@@ -361,6 +361,53 @@ the tablet was run: this round's evidence is the host, at two sizes.
 
 ---
 
+## 7d. The audit: everything that could take the application down
+
+The next report from the tablet was *"I drew, yes, then I tried to change opacity and size,
+it crashed."* A crash is not a layout complaint, so this round stopped polishing and
+audited the doors a finger can knock on. The finding is a class, not a line.
+
+**A number that is not a number is accepted by `std::clamp`.** Both of its comparisons are
+false for NaN, so it returns the NaN it was handed. A NaN reached `BrushSpec::radiusPx`;
+`dabBounds` then computed `ceil(NaN)` and cast it to `int`, which is undefined behaviour —
+on ARM it yields `INT_MIN`, and `INT_MIN * 2 + 1` overflows again. The rectangle that comes
+out is arbitrary: one dab can become a page-sized loop (a freeze) or a write outside the
+image (a crash). The same route existed for opacity, hardness, every other tool property,
+zoom, rotation and the camera centre, because `Camera::setRotation` fed `fmod` a NaN and
+kept the result.
+
+The rule is now: **a value that is not finite is refused, not clamped** — refused at every
+door, and the artist's last accepted value is left alone. Enforced in:
+
+| where | what it now refuses |
+| --- | --- |
+| `CanvasController` tool setters (9) | NaN, ±inf on size, opacity, hardness, pressure width/alpha, spacing, stabilise, predict, taper |
+| `CanvasController` camera | NaN, ±inf on zoom, rotation, `zoomAt`, `panBy`, `rotateBy` |
+| `Camera` (`setZoom`, `setRotation`, `setCentre`, `panByScreen`) | the same, so the core is safe without the UI |
+| `paint::dabBounds`, coverage loops | a dab that is not a place; radius clamped to a ceiling; NaN coverage is no coverage |
+| `ToolRail` dial | non-finite values, and a `fraction` that cannot be NaN |
+
+**Two more defects the audit produced.** `deleteActiveLayer` would remove a page's last
+layer, leaving a page that draws nothing and says nothing: it now refuses, the way
+`deletePage` refuses to remove the last page. And the page cards' Delete verb ran inside
+the click handler of the delegate it destroys — a use after free; it is deferred with
+`Qt.callLater`, with the target page taken first.
+
+**The suite that watches those doors: `crash_audit_test`.** It hands the application what a
+person cannot produce with a mouse — NaN, both infinities, zero, negatives, `1e15`, the ends
+of the int range — to every tool property, every camera property and every index past both
+ends of the brush, layer and page tables; it undoes and redoes a hundred times on an empty
+history; it draws at every extreme of size and opacity, changing the tool between strokes
+(the exact sequence the tablet died on); and in the real window it presses each dial, drags
+5000 px off the track, double-clicks and draws, asserting the readouts never print NaN, the
+values stay in range and the window still renders. 23 suites pass, including this one.
+
+What this does **not** prove: that the tablet's crash was this class rather than something
+only the device does. It proves that the class existed, that it is closed, and that a
+regression in it now fails a test instead of an artist's session.
+
+---
+
 ## 8. Remaining limitations
 
 These are the things this build does **not** do. None of them is disguised as done.
@@ -389,7 +436,7 @@ These are the things this build does **not** do. None of them is disguised as do
 9. **The tool rail at 600 px of height** scrolls but does not say so, and its brush name
    is clipped to *Sketch …* even though the rail is 140 px wide. The next pass gives the
    caption the rail's width and the scroll its affordance.
-10. **The freeze is fixed by argument, not by observation.** The two binding loops are
+10. **The crash is fixed by argument, not by observation.** The two binding loops are
     real defects and are gone, and the phase log will name any future stall, but no
     device has been run since: the tablet is the artist's.
 11. **Host numbers are not device numbers.** The X-sheet budgets, paint timings and latency
