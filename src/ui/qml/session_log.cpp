@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "session_log.h"
 
+#include "diag_phase.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -133,6 +135,20 @@ _Unwind_Reason_Code writeFrame(struct _Unwind_Context* context, void* argument) 
 
 #endif  // KOMA_HAVE_UNWIND
 
+void writeStallLine(long long staleMs, const char* gui, const char* render) {
+    char line[360];
+    int length = 0;
+    for (const char* c = "stall "; *c && length < 320; ++c) line[length++] = *c;
+    length = appendNumber(line, length, staleMs);
+    const char* parts[2][2] = {{" gui=", gui}, {" render=", render}};
+    for (const auto& part : parts) {
+        for (const char* c = part[0]; *c && length < 340; ++c) line[length++] = *c;
+        for (const char* c = part[1]; c != nullptr && *c && length < 350; ++c) line[length++] = *c;
+    }
+    line[length++] = '\n';
+    writeRaw(line, length);
+}
+
 void faultHandler(int sig) {
     if (g_inFault) std::_Exit(128 + sig);  // the handler faulted: stop recursing
     g_inFault = 1;
@@ -253,6 +269,7 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
             QString lastBuild;
             QString lastFatal;
             qint64 lastStallMs = 0;
+            QString lastStallPhase;
             while (!in.atEnd()) {
                 const QString line = in.readLine();
                 if (line.isEmpty()) continue;
@@ -268,8 +285,10 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
                     // "stall <ms since the last beat> <what>": the watchdog thread
                     // was alive while the window was not. A freeze, not a death.
                     lastStallMs = line.section(' ', 1, 1).toLongLong();
+                    lastStallPhase = line.section(' ', 2);  // "gui=... render=..."
                 } else if (tag == QLatin1String("resumed")) {
                     lastStallMs = 0;  // it came back: the previous stall is history
+                    lastStallPhase.clear();
                 } else if (tag == QLatin1String("fatal")) {
                     // "fatal <signal> <what>": the handler got there before the
                     // process died, so the report can say what killed it instead of
@@ -301,10 +320,14 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
                     // If the watchdog saw it, say how long the window was dead: a
                     // 3-second stall under a pinch and a 30-second stall are
                     // different defects.
-                    const QString frozen = lastStallMs > 0
-                                               ? QStringLiteral(" (the window was unresponsive for %1 ms)")
-                                                     .arg(lastStallMs)
-                                               : QString();
+                    const QString frozen =
+                        lastStallMs > 0
+                            ? QStringLiteral(" (the window was unresponsive for %1 ms%2)")
+                                  .arg(lastStallMs)
+                                  .arg(lastStallPhase.isEmpty()
+                                           ? QString()
+                                           : QStringLiteral(", in %1").arg(lastStallPhase))
+                            : QString();
                     m_lastStall = QStringLiteral("The last session stopped responding at %1 while: %2%3%4")
                                       .arg(when, doing, build, frozen);
                 } else {
@@ -315,6 +338,7 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
         }
     }
     openForWriting();
+    recordModules();
 
     // --- the watchdog ------------------------------------------------------
     //
@@ -337,7 +361,10 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
             // is already in the log, written by the thread that was there.
             if (stale > 2500 && stalledSince == 0) {
                 stalledSince = now;
-                writeWatchLine("stall", stale, nullptr);
+                // The names are the whole point: which phase was the GUI thread in,
+                // and which phase was the render thread in, when the window stopped
+                // answering.
+                writeStallLine(stale, diag::gui(), diag::render());
             } else if (stale < 1200 && stalledSince != 0) {
                 writeWatchLine("resumed", now - stalledSince, nullptr);
                 stalledSince = 0;
@@ -350,6 +377,51 @@ SessionLog::~SessionLog() {
     m_watchStop.store(true, std::memory_order_relaxed);
     if (m_watch.joinable()) m_watch.join();
     if (m_file.isOpen()) write(QStringLiteral("quit %1").arg(nowMs()), true);
+}
+
+void SessionLog::recordModules() {
+    QFile maps(QStringLiteral("/proc/self/maps"));
+    if (!maps.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+    const QStringList lines = QString::fromUtf8(maps.readAll()).split('\n');
+    maps.close();
+    QStringList seen;
+    for (const QString& line : lines) {
+        // address range, permissions, offset, device, inode, path
+        const QStringList field = line.split(' ', Qt::SkipEmptyParts);
+        if (field.size() < 6) continue;
+        if (!field.at(1).contains(QLatin1Char('x'))) continue;  // executable mappings only
+        const QString path = field.mid(5).join(QLatin1Char(' '));
+        if (!path.contains(QLatin1String(".so"))) continue;
+        const QString start = field.at(0).section(QLatin1Char('-'), 0, 0);
+        const QString entry = start + QLatin1Char(' ') + path;
+        if (seen.contains(entry)) continue;
+        seen.append(entry);
+        write(QStringLiteral("map %1").arg(entry), false);
+    }
+}
+
+QString SessionLog::reportText() const {
+    // Everything a person needs to send, in one string, in the order it is useful.
+    QString head = QStringLiteral("build %1\nmemory %2 MB\nlog %3\n")
+                       .arg(buildId())
+                       .arg(memoryMb())
+                       .arg(m_path);
+    QStringList lines;
+    QFile file(m_path);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QTextStream in(&file);
+        while (!in.atEnd()) {
+            const QString line = in.readLine();
+            if (line.isEmpty()) continue;
+            lines.append(line);
+            // Two sessions' worth: enough to hold the module table written at the
+            // start of the session that died together with the lines it died on.
+            if (lines.size() > 400) lines.removeFirst();
+        }
+        file.close();
+    }
+    if (lines.isEmpty()) return head + QStringLiteral("(nothing was written)\n");
+    return head + QStringLiteral("---\n") + lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
 void SessionLog::installCrashHandler(const QString& path) {

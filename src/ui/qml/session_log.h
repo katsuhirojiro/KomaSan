@@ -66,6 +66,13 @@ public:
     //! The artist has read the report: it is not shown again.
     Q_INVOKABLE void clearReport();
 
+    //! The whole evidence, as text, for a person with no cable: the build, the
+    //! memory, the module table of the last two sessions and the raw log lines -
+    //! notes, beats, stalls, the fatal signal and its backtrace. Shown on screen and
+    //! copyable, because there is no adb on the tablet and a report that cannot leave
+    //! the device is not a report.
+    Q_INVOKABLE QString reportText() const;
+
     //! Resident memory of this process in megabytes, or -1 when it cannot be read.
     //! Read from /proc/self/statm: on Android that is the number the low-memory
     //! killer looks at, and it is the difference between "it crashed" and "it was
@@ -83,6 +90,11 @@ signals:
 
 private:
     void openForWriting();
+    //! Writes the start address and path of every loaded shared object once per
+    //! launch. Backtrace frames are raw addresses; these lines are what turns them
+    //! into "inside libGLESv2_adreno.so" instead of "0x7f8c1a2b3c". Read from
+    //! /proc/self/maps before any of the interesting libraries can move.
+    void recordModules();
     void write(const QString& line, bool force);
 
     QFile m_file;

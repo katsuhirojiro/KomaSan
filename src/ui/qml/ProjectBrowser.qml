@@ -239,13 +239,27 @@ Rectangle {
 
                     Text {
                         objectName: "lastSessionStallLabel"
-                        anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 96 }
+                        anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 184 }
                         anchors.verticalCenter: parent.verticalCenter
                         color: Theme.accentText
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.labelSize
                         elide: Text.ElideRight
                         text: browser.diag ? browser.diag.lastStall : ""
+                    }
+                    // The report has to be readable and copyable *on the tablet*: there
+                    // is no adb here, so this button is the only way a crash ever
+                    // leaves the device.
+                    UiButton {
+                        objectName: "showStallReportButton"
+                        anchors { right: parent.right; rightMargin: 88; verticalCenter: parent.verticalCenter }
+                        compact: true
+                        quiet: true
+                        text: qsTr("Details")
+                        onClicked: {
+                            reportArea.text = browser.diag ? browser.diag.reportText() : "";
+                            reportSheet.visible = true;
+                        }
                     }
                     UiButton {
                         objectName: "dismissStallButton"
@@ -378,6 +392,89 @@ Rectangle {
                         openDialog.close();
                         browser.openRequested(path);
                     }
+                }
+            }
+        }
+    }
+
+    // --- the report, on the screen ------------------------------------------------
+    //
+    // A cabless crash report: the build, the memory, the module table and the raw
+    // lines - notes, beats, stalls with both thread phases, the fatal signal and its
+    // backtrace. Selectable and copyable, so it can be sent from the tablet itself.
+    Rectangle {
+        id: reportSheet
+        objectName: "sessionReportSheet"
+        anchors.fill: parent
+        visible: false
+        z: 100
+        color: Theme.window
+
+        Column {
+            anchors { fill: parent; margins: 24 }
+            spacing: Theme.space8
+
+            Text {
+                text: qsTr("What this build recorded")
+                color: Theme.ink100
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.labelSize + 2
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: qsTr("Tap Copy, then paste it into the conversation. Every line here is dated and named: which build, how much memory, which phase, which signal.")
+                color: Theme.ink500
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.metaSize
+            }
+            Rectangle {
+                width: parent.width
+                height: parent.height - 108
+                color: Theme.panel
+                border.width: 1
+                border.color: Theme.hairline
+
+                Flickable {
+                    id: reportFlick
+                    anchors { fill: parent; margins: 8 }
+                    clip: true
+                    contentWidth: reportArea.width
+                    contentHeight: reportArea.height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    TextArea {
+                        id: reportArea
+                        objectName: "sessionReportText"
+                        width: reportFlick.width
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.WrapAnywhere
+                        color: Theme.ink300
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.metaSize
+                        text: ""
+                    }
+                }
+            }
+            Row {
+                spacing: Theme.space8
+                UiButton {
+                    objectName: "copyReportButton"
+                    compact: true
+                    text: qsTr("Copy")
+                    onClicked: {
+                        reportArea.selectAll();
+                        reportArea.copy();
+                    }
+                }
+                UiButton {
+                    objectName: "closeReportButton"
+                    compact: true
+                    quiet: true
+                    text: qsTr("Close")
+                    onClicked: reportSheet.visible = false
                 }
             }
         }

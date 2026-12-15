@@ -9,6 +9,8 @@
 // guarding that frame pointer, no document, no camera, no cache, no allocation.
 #include "canvas_item.h"
 
+#include "diag_phase.h"
+
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QMetaObject>
@@ -109,6 +111,9 @@ void CanvasItem::connectController() {
         update();
     });
     connect(m_controller, &CanvasController::cameraChanged, this, [this]() {
+        // Named for the watchdog: if the window stops answering inside a zoom, this is
+        // the phrase the report will carry.
+        diag::GuiPhase guardedBy("handling a camera change");
         // A camera change repaints the whole item, and on this path that is the
         // expensive thing: the surface is rasterised in software and uploaded whole
         // (QQuickPaintedItem's render target is a QImage), and every visible tile is
@@ -184,6 +189,7 @@ void CanvasItem::requestFrame() {
         this,
         [this]() {
             m_frameQueued = false;
+            diag::GuiPhase guardedBy("building the frame");
             takeFrame();
             update();
         },
@@ -234,6 +240,9 @@ QPointF CanvasItem::mapCanvasToItem(qreal x, qreal y) const {
 void CanvasItem::paint(QPainter* painter) {
     QElapsedTimer timer;
     timer.start();
+    // The render thread's name for what it is doing. Written by the thread that has
+    // to finish the work before the window can respond again.
+    diag::RenderPhase painting("painting the canvas");
 
     // The only shared thing paint() touches: a refcounted pointer to an immutable
     // frame. Held for the duration of the paint, so a rebuild on the GUI thread
@@ -257,9 +266,12 @@ void CanvasItem::paint(QPainter* painter) {
     // Paper. Without it the canvas would be ink floating on the window colour and
     // there would be no way - for a person or a test - to tell a stroke from the
     // background.
-    painter->fillRect(frame->page, QColor(252, 251, 248));
-    painter->setPen(QPen(QColor(120, 125, 135), 0.0));  // cosmetic: one screen pixel
-    painter->drawRect(frame->page);
+    {
+        diag::RenderPhase phase("filling the page");
+        painter->fillRect(frame->page, QColor(252, 251, 248));
+        painter->setPen(QPen(QColor(120, 125, 135), 0.0));  // cosmetic: one screen pixel
+        painter->drawRect(frame->page);
+    }
 
     // Culling from the transform, not from `QPainter::clipBoundingRect()` (which
     // reports device pixels and so cannot be compared with canvas rectangles).
@@ -268,6 +280,7 @@ void CanvasItem::paint(QPainter* painter) {
     const QRectF visibleCanvas =
         invertible ? toCanvas.mapRect(QRectF(QPointF(0, 0), frame->itemSize)) : QRectF();
 
+    diag::RenderPhase blitting("blitting the tiles");
     for (const CanvasController::DisplayTile& tile : frame->tiles) {
         if (tile.image.isNull()) continue;
         if (!visibleCanvas.isEmpty() && !visibleCanvas.intersects(tile.canvasRect)) continue;
@@ -285,6 +298,7 @@ void CanvasItem::paint(QPainter* painter) {
     // Overlays, in item coordinates: already mapped by the frame's builder, because
     // mapping them here would mean reading the camera while the render thread is
     // painting.
+    diag::setRender("drawing the overlays");
     painter->save();
     painter->resetTransform();
     if (!frame->overlayCentres.empty() && frame->overlayRadius > 0.0) {

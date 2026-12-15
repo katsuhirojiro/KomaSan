@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 #include "canvas_input_area.h"
 
+#include "diag_phase.h"
+
 #include <QInputDevice>
 #include <QMouseEvent>
 #include <QPointingDevice>
@@ -256,6 +258,9 @@ QQuickItem* CanvasInputArea::itemAtScene(const QPointF& scenePos) const {
 
 bool CanvasInputArea::eventFilter(QObject* watched, QEvent* event) {
     if (watched != window()) return QQuickItem::eventFilter(watched, event);
+    // Named for the watchdog: a touch that never returns is a freeze in the input
+    // path, and it must not look like a freeze in the painter.
+    diag::GuiPhase routing("routing a touch");
     switch (event->type()) {
         case QEvent::TabletPress:
         case QEvent::TabletMove:
