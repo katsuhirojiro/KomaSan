@@ -8,11 +8,11 @@ defect that ends a session when the view is zoomed or rotated.
 | | |
 |---|---|
 | APK | https://github.com/katsuhirojiro/KomaSan/releases/download/qualification-latest/koma-san-qualification.apk |
-| commit | `3bf3b84af6f4e4ac8932e4a47abf4de408fce23b` |
-| bytes | 20 547 177 |
-| sha256 | `08d77d141789e6334089a3527bc72311b78ec9aba14cbb79294d46f5118e9fb8` |
-| run | [49564571540](https://github.com/katsuhirojiro/KomaSan/actions/runs/49564571540) |
-| published | 2026-12-15T14:37:30Z |
+| commit | `ba1d3d38f7ad793a7e2bf363b6721df8ccd4898d` |
+| bytes | 20 551 273 |
+| sha256 | `61cf9243546679b4d87ad4e29f1c50f740e1b33318809a8986b723a857a90387` |
+| run | [49629873104](https://github.com/katsuhirojiro/KomaSan/actions/runs/49629873104) |
+| published | 2026-12-15T19:42:01Z |
 | package | `org.komasan.app`, `versionCode=1`, `versionName=0.1`, minSdk 28, targetSdk 34, `arm64-v8a` only |
 | signing | the committed qualification key, APK Signature Scheme v3 |
 
@@ -21,9 +21,8 @@ The commit and the sha256 above are the only identity this build has. Verify wit
 `sha256sum koma-san-qualification.apk` before testing; if it does not match, the
 file is a different build and nothing measured here applies to it.
 
-The only commit after it, `4208d28`, changes one host test and re-renders the
-screenshots; it changes no app source. The app code in the published APK is
-therefore byte-for-byte the code at `4208d28`.
+This build carries both the repaint changes of `3bf3b84` and the in-app report of
+`53a900c`. It is the first build that can describe its own failure without a cable.
 
 ## 2. What is proven
 
@@ -118,35 +117,37 @@ kill by the low-memory killer, or a Qt scene-graph fault cannot be decided from
 here. The next build's log decides it in one run, because it now records which
 of the three it was.
 
-## 6. Capturing it on the device (60 seconds)
+## 6. Getting the evidence off the tablet, with no cable
 
-Connect the tablet, enable USB debugging, then:
+There is **no adb** available for this tablet, so the application brings its own
+report to the screen.
 
-```bash
-adb logcat -c
-adb logcat -v threadtime > koma-logcat.txt &     # leave it running
-# reproduce: launch, open an illustration, draw, zoom, rotate
-```
+1. Install the APK above and use it until it fails.
+2. Open the application again. The start screen shows a bar: *"The last session
+   ended suddenly at 19:44 while: …"*.
+3. Tap **Details**. A full-screen sheet shows everything the build recorded:
+   the commit, the resident memory, the module table, then the raw lines.
+4. Tap **Copy** and paste it into the conversation. That text is the whole
+   diagnosis: it says whether the process **died** (`fatal 11 SIGSEGV` plus a
+   backtrace) or **froze** (`stall 4100 gui=… render=…`), how much memory it was
+   using, and which phase each thread was in.
 
-When it dies or freezes, stop logcat and collect the three files that decide it:
+What the lines mean:
 
-```bash
-adb shell dumpsys dropbox --print data_app_crash   > koma-crash.txt
-adb shell dumpsys dropbox --print data_app_anr     > koma-anr.txt
-adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE > koma-tombstone.txt
-adb shell dumpsys meminfo org.komasan.app          > koma-meminfo.txt
-```
+| line | meaning |
+|---|---|
+| `build <commit> <time>` | which package wrote the file |
+| `map 0x7f8c1a0000 …/libGLESv2_adreno.so` | where each library was loaded; subtract it from a backtrace address to get an offset that survives the next launch |
+| `note 19:44:02 moving the view (zoom 140 %, rotation 12°, 320 MB, worst frame 84 ms)` | the last thing the application did, with the numbers that decide the diagnosis |
+| `beat` | the event loop turned |
+| `stall 4100 gui=… render=…` | the window stopped answering for 4.1 s, and where |
+| `resumed 4100` | it came back — a freeze, not a death |
+| `fatal 11 SIGSEGV` + `0x…` lines | the process died in native code; the addresses resolve against the `map` lines |
+| `quit` | a clean exit — the session did **not** fail |
 
-- `data_app_crash` non-empty → the app **threw**; the Java stack names the line.
-- `SYSTEM_TOMBSTONE` non-empty → **native crash**; the tombstone names the
-  signal and the faulting frame. This is the one that would prove a driver or
-  scene-graph fault.
-- `data_app_anr` non-empty → **the app froze**; the trace shows which thread
-  was where.
-- none of the three, but the app disappeared → **the process was killed**;
-  `koma-meminfo.txt` and the log's `lowmemorykiller` lines say whether it was
-  memory.
+If the application cannot be reopened (it dies instantly), the bar will still be
+there on the next launch: the file is written before the window exists.
 
-Even without a cable, the app itself now answers "crash or freeze, and how big
-was it": reopen it after the failure and read the sentence at the top of the
-start screen, then send that sentence and the zoom percentage in it.
+With a cable, `adb` remains the deeper route — `dumpsys dropbox --print
+SYSTEM_TOMBSTONE` and `data_app_anr` carry the system's own view. Without one,
+the sheet above is what decides it.
