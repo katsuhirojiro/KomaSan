@@ -9,15 +9,25 @@
 //
 // The file is a flat list of lines:
 //
+//     build <commit> <build time>     (which package wrote this file)
 //     start <epochMs>
 //     note  <epochMs> <what the application was doing>
 //     beat  <epochMs>                 (every half second, while the event loop turns)
+//     fatal <signal> <what died>      (a crash handler got there first)
+//     msg   <level> <text>            (a Qt warning/critical/fatal message)
 //     quit  <epochMs>                 (only on a clean exit)
 //
 // A session whose last line is not `quit` did not end: it was killed, or it stopped
 // responding. If the last beat is more than a few seconds before the file's own
 // timestamp, the event loop had stopped turning — a freeze — and the report names the
 // last note, which is the phase the artist was in.
+//
+// The `fatal` and `msg` lines are the difference between a report that says "it ended
+// while painting the first frame" and one that says what actually killed it. The crash
+// handler is installed by `installCrashHandler`: a signal handler writes the signal and
+// a backtrace straight to the log's file descriptor (async-signal-safe: `write` and
+// `backtrace_symbols_fd`, nothing else), then lets the signal kill the process as it
+// would have. A terminated C++ program reports through the same path.
 #ifndef KOMA_UI_SESSION_LOG_H
 #define KOMA_UI_SESSION_LOG_H
 
@@ -34,6 +44,9 @@ class SessionLog : public QObject {
     Q_PROPERTY(QString lastStall READ lastStall NOTIFY lastStallChanged)
     //! Where the log is. Printed once at start, so a person with a cable can find it.
     Q_PROPERTY(QString path READ path CONSTANT)
+    //! The commit and build time of *this* package: the one thing a report needs in
+    //! order to be about a build rather than about "the app".
+    Q_PROPERTY(QString buildId READ buildId CONSTANT)
 
 public:
     explicit SessionLog(QObject* parent = nullptr);
@@ -41,6 +54,7 @@ public:
 
     QString lastStall() const { return m_lastStall; }
     QString path() const { return m_path; }
+    QString buildId() const;
 
     //! What the application is doing now. Cheap: one line, flushed.
     Q_INVOKABLE void note(const QString& what);
@@ -48,6 +62,12 @@ public:
     Q_INVOKABLE void beat();
     //! The artist has read the report: it is not shown again.
     Q_INVOKABLE void clearReport();
+
+    //! Installs the fatal handlers: SIGSEGV/SIGBUS/SIGFPE/SIGILL/SIGABRT and
+    //! `std::terminate`, plus a Qt message handler that copies warnings and criticals
+    //! into the log. `path` is the log's own file; it is opened append-only and never
+    //! closed, so the handler needs no allocation and no Qt.
+    static void installCrashHandler(const QString& path);
 
 signals:
     void lastStallChanged();
@@ -59,11 +79,12 @@ private:
     QFile m_file;
     QString m_path;
     QString m_lastStall;
-    QString m_current;      // the last note, included in a stall report
-    qint64 m_lastWriteMs = 0;
+    QString m_lastBuild;
+    QString m_lastFatal;
     qint64 m_startedMs = 0;
+    qint64 m_lastWriteMs = 0;
+    QString m_current;
+    int m_messageLines = 0;
 };
 
 }  // namespace koma::ui
-
-#endif  // KOMA_UI_SESSION_LOG_H

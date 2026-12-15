@@ -33,15 +33,13 @@
 #include <qqml.h>
 
 int main(int argc, char** argv) {
-    // The canvas paints itself with QPainter. On the threaded render loop that painting
-    // happens on the render thread, sharing a mutex with the thread that edits the
-    // document — the one arrangement the host never exercises, because the offscreen
-    // tests run the basic loop. A tablet died there, twice, inside the first seconds of
-    // drawing or pinching. The basic loop paints on the GUI thread: one thread for the
-    // document, the scene graph and the painter, the arrangement every suite has passed
-    // on. It costs frames on a fast machine and buys the absence of a whole class of
-    // failure on the one that matters here.
-    qputenv("QSG_RENDER_LOOP", "basic");
+    // No `QSG_RENDER_LOOP` override any more. One was added after a tablet died while
+    // painting, on the theory that the render thread's access to the document was the
+    // cause; the next build did not change the sentence, so the theory was wrong and a
+    // global environment override is a variable nobody needs. The reason it can go is
+    // that the painting no longer touches the document at all: `CanvasItem` draws an
+    // immutable frame built on the GUI thread (see canvas_item.h), which is correct on
+    // either render loop and gives the platform back its own default.
     QGuiApplication app(argc, argv);
 
     const QStringList arguments = app.arguments();
@@ -80,6 +78,12 @@ int main(int argc, char** argv) {
     // application quit, or the next launch reports the previous one as a stall.
     static koma::ui::SessionLog sessionLog;
     qInfo("session log: %s", qPrintable(sessionLog.path()));
+    // Before anything can crash: a signal or a terminated C++ exception now writes the
+    // reason and a backtrace into the log, and Qt's own warnings are copied there too.
+    // A report that says "it ended while painting" is a phase; a report that says
+    // "SIGSEGV in koma::ui::CanvasItem::paint" is a defect with a name.
+    koma::ui::SessionLog::installCrashHandler(sessionLog.path());
+    qInfo("build: %s", qPrintable(sessionLog.buildId()));
     auto* thumbnails = new koma::ui::ThumbnailProvider();
     app.setApplicationName(QStringLiteral("Koma-San"));
     app.setApplicationVersion(QStringLiteral("0.1"));

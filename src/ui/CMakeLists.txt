@@ -30,7 +30,27 @@ qt_add_executable(koma_xsheet
     qml/session_log.h
 )
 
+# The build's identity, compiled in: the crash report names the package it is about.
+# A commit hash alone is not enough (the same commit rebuilt is a different binary),
+# so the compile date joins it. Falls back to "unknown" when git is not present in the
+# build context, which is normal for a package built from an exported tree.
+set(KOMA_BUILD_ID "unknown")
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(
+        COMMAND ${GIT_EXECUTABLE} rev-parse --short=9 HEAD
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE KOMA_GIT_SHA
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    if(KOMA_GIT_SHA)
+        set(KOMA_BUILD_ID ${KOMA_GIT_SHA})
+    endif()
+endif()
+
 target_include_directories(koma_xsheet PRIVATE qml)
+target_compile_definitions(koma_xsheet PRIVATE KOMA_BUILD_ID="${KOMA_BUILD_ID}")
+message(STATUS "Koma-San build id: ${KOMA_BUILD_ID}")
 target_link_libraries(koma_xsheet PRIVATE
     koma_anim_xsheet
     koma_core

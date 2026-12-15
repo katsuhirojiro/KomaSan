@@ -1,18 +1,22 @@
 // Koma-San — canvas item implementation.
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
+//
+// The rule this file keeps, and the reason it was rewritten: `paint()` runs on the
+// scene graph's render thread, and it touches *nothing* that another thread can
+// change. It reads one immutable frame that `takeFrame()` built on the GUI thread,
+// draws its owned images, and reports how long it took. No mutex beyond the one
+// guarding that frame pointer, no document, no camera, no cache, no allocation.
 #include "canvas_item.h"
 
 #include <QDebug>
+#include <QElapsedTimer>
 #include <QMetaObject>
+#include <QPainter>
+#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
-#include <QElapsedTimer>
-#include <QImage>
-#include <QPainter>
-#include <QTransform>
 
 namespace koma::ui {
 
@@ -34,11 +38,28 @@ void CanvasItem::setController(CanvasController* controller) {
     m_controller = controller;
     connectController();
     emit controllerChanged();
+    // The first frame is taken now, not whenever the render thread next asks: a
+    // window that has been shown but has never painted is what a freeze looks like
+    // from the outside.
+    takeFrame();
     update();
 }
 
 void CanvasItem::connectController() {
     if (!m_controller) return;
+    // The controller is a QObject owned by the window's root; this item is owned by
+    // the QML tree. Whichever dies first, the other must stop pointing at it -
+    // `paint()` and the input handlers both dereference this pointer.
+    connect(m_controller, &QObject::destroyed, this, [this]() {
+        m_controller = nullptr;
+        {
+            QMutexLocker lock(&m_frameMutex);
+            m_frame.reset();
+        }
+        emit controllerChanged();
+    });
+    // Every one of these means "what should be on screen may have changed". They
+    // all rebuild the frame, coalesced, on the GUI thread.
     connect(m_controller, &CanvasController::canvasDirty, this, [this](const QRect& rect) {
         // Default: repaint the whole item. The expensive half of a stroke -
         // deciding what the tiles contain - is already incremental in the
@@ -50,26 +71,42 @@ void CanvasItem::connectController() {
         // because "measured once" is not the same as "true for every workload".
         if (!m_partialRepaint) {
             m_lastRepaintRequest = QRectF();
+            requestFrame();
             update();
             return;
         }
-        const QRectF itemRect = canvasRectToItem(koma::doc::Rect{rect.x(), rect.y(),
-                                                                 rect.width(), rect.height()});
         // `QQuickPaintedItem::update` takes a QRect, and a rounded rect would clip
         // the last row of pixels of the dirty area, so the box is expanded.
+        QTransform toItem;
+        {
+            QMutexLocker lock(&m_frameMutex);
+            if (m_frame) toItem = m_frame->canvasToItem;
+        }
+        const QRectF itemRect = toItem.mapRect(QRectF(rect));
         const QRectF expanded = itemRect.adjusted(-1.0, -1.0, 1.0, 1.0);
         m_lastRepaintRequest = expanded;
+        requestFrame();
         update(expanded.toAlignedRect());
     });
     // Overlays (the in-progress vector stroke, the selection box) are not tiles:
-    // they live only in this item, so they ask for a repaint directly.
+    // they live only in the frame, so they ask for a rebuild and a repaint.
     connect(m_controller, &CanvasController::overlayChanged, this, [this]() {
         m_lastRepaintRequest = QRectF();
+        requestFrame();
         update();
     });
-    connect(m_controller, &CanvasController::cameraChanged, this, [this]() { update(); });
-    connect(m_controller, &CanvasController::documentChanged, this, [this]() { update(); });
-    connect(m_controller, &CanvasController::layersChanged, this, [this]() { update(); });
+    connect(m_controller, &CanvasController::cameraChanged, this, [this]() {
+        requestFrame();
+        update();
+    });
+    connect(m_controller, &CanvasController::documentChanged, this, [this]() {
+        requestFrame();
+        update();
+    });
+    connect(m_controller, &CanvasController::layersChanged, this, [this]() {
+        requestFrame();
+        update();
+    });
 }
 
 void CanvasItem::disconnectController() {
@@ -79,18 +116,25 @@ void CanvasItem::disconnectController() {
 
 void CanvasItem::componentComplete() {
     QQuickPaintedItem::componentComplete();
+    m_completed = true;
     if (m_controller) {
         m_controller->setViewport(static_cast<int>(width()), static_cast<int>(height()));
         m_controller->zoomToFit();
     }
+    takeFrame();
     update();
 }
 
 void CanvasItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
     QQuickPaintedItem::geometryChange(newGeometry, oldGeometry);
-    if (m_controller && !qFuzzyCompare(newGeometry.width(), oldGeometry.width())) {
+    // Both axes: a tablet rotated from landscape to portrait changes the height
+    // alone, and a viewport that only tracked widths kept the old height - so the
+    // camera mapped the page for a window that no longer existed.
+    if (m_controller && (!qFuzzyCompare(newGeometry.width(), oldGeometry.width()) ||
+                         !qFuzzyCompare(newGeometry.height(), oldGeometry.height()))) {
         m_controller->setViewport(static_cast<int>(newGeometry.width()),
                                   static_cast<int>(newGeometry.height()));
+        requestFrame();
     }
     update();
 }
@@ -102,9 +146,41 @@ void CanvasItem::setPartialRepaint(bool partial) {
     update();
 }
 
+void CanvasItem::requestFrame() {
+    if (!m_completed) return;  // componentComplete takes the first one itself
+    if (!m_controller) return;
+    if (m_frameQueued) return;
+    m_frameQueued = true;
+    // Queued, so a pinch that emits `cameraChanged` per touch sample rebuilds one
+    // frame per event-loop turn instead of one per sample. The painter cannot use
+    // more than that, and the work is done on the GUI thread, where the document
+    // lives.
+    QMetaObject::invokeMethod(
+        this,
+        [this]() {
+            m_frameQueued = false;
+            takeFrame();
+            update();
+        },
+        Qt::QueuedConnection);
+}
+
+void CanvasItem::takeFrame() {
+    std::shared_ptr<const CanvasController::PaintFrame> frame;
+    if (m_controller) {
+        // Built here, on the GUI thread, with the document locked inside the
+        // controller. After this returns the frame owns everything it draws.
+        auto prepared = std::make_shared<CanvasController::PaintFrame>();
+        *prepared = m_controller->preparePaintFrame();
+        frame = std::move(prepared);
+    }
+    {
+        QMutexLocker lock(&m_frameMutex);
+        m_frame = std::move(frame);
+    }
+}
+
 void CanvasItem::announcePainted(double paintMs) {
-    // Already on the GUI thread when this is invoked as a queued call; the guard is
-    // for the synchronous path a suite may take.
     if (m_controller) m_controller->notePaint(paintMs);
     emit painted();
 }
@@ -120,124 +196,83 @@ void CanvasItem::repaintCanvasRect(qreal x, qreal y, qreal w, qreal h) {
 }
 
 QPointF CanvasItem::mapCanvasToItem(qreal x, qreal y) const {
-    // Explicit narrowing: on Android `qreal` is a double and a brace-initialised
-    // int member is a hard error there, not the warning it is on the desktop.
-    return canvasRectToItem(koma::doc::Rect{static_cast<int>(std::lround(x)),
-                                            static_cast<int>(std::lround(y)), 0, 0})
-        .topLeft();
-}
-
-QRectF CanvasItem::canvasRectToItem(const koma::doc::Rect& rect) const {
     if (!m_controller) return {};
-    // Corners, not a rect: under rotation the item-space bounding box of a
-    // canvas rectangle is only correct if all four corners are considered.
-    const QPointF corners[4] = {m_controller->mapCanvasToItem(QPointF(rect.x, rect.y)),
-                                m_controller->mapCanvasToItem(QPointF(rect.right(), rect.y)),
-                                m_controller->mapCanvasToItem(QPointF(rect.x, rect.bottom())),
-                                m_controller->mapCanvasToItem(QPointF(rect.right(), rect.bottom()))};
-    QRectF box(corners[0], corners[0]);
-    for (const QPointF& corner : corners) {
-        box = box.united(QRectF(corner, QSizeF(0, 0)));
-    }
-    return box;
+    return m_controller->mapCanvasToItem(QPointF(x, y));
 }
 
 void CanvasItem::paint(QPainter* painter) {
     QElapsedTimer timer;
     timer.start();
+
+    // The only shared thing paint() touches: a refcounted pointer to an immutable
+    // frame. Held for the duration of the paint, so a rebuild on the GUI thread
+    // replaces the item's pointer without disturbing this draw.
+    std::shared_ptr<const CanvasController::PaintFrame> frame;
+    {
+        QMutexLocker lock(&m_frameMutex);
+        frame = m_frame;
+    }
+
     m_tilesDrawn = 0;
-    if (!m_controller || m_controller->pageCount() == 0) {
+    if (!frame || frame->page.isEmpty()) {
         m_lastPaintMs = 0.0;
         return;
     }
 
-    const koma::canvas::Camera camera = m_controller->cameraCopy();
-    QTransform transform;
-    transform.translate(width() * 0.5, height() * 0.5);
-    transform.rotate(camera.rotationDeg);
-    transform.scale(camera.zoom, camera.zoom);
-    transform.translate(-camera.centre.x, -camera.centre.y);
-    painter->setWorldTransform(transform, true);
-    // Smooth sampling on every visible tile is the right default when the view is
-    // still, and the wrong one while a line is being laid down: the artist is
-    // looking at the pen tip, not at the page, and bilinear filtering 200-400 tiles
-    // per sample is time the stroke does not have. The flag flips back on release.
-    const bool drawing = m_controller->drawingActive();
-    painter->setRenderHint(QPainter::SmoothPixmapTransform, !drawing);
+    painter->setWorldTransform(frame->canvasToItem, true);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, frame->smooth);
 
-    // Paper. Without it the canvas would be ink floating on the window colour
-    // and there would be no way - for a person or a test - to tell a stroke from
-    // the background.
-    const QRectF page(0.0, 0.0, m_controller->pageWidth(), m_controller->pageHeight());
-    painter->fillRect(page, QColor(252, 251, 248));
+    // Paper. Without it the canvas would be ink floating on the window colour and
+    // there would be no way - for a person or a test - to tell a stroke from the
+    // background.
+    painter->fillRect(frame->page, QColor(252, 251, 248));
     painter->setPen(QPen(QColor(120, 125, 135), 0.0));  // cosmetic: one screen pixel
-    painter->drawRect(page);
+    painter->drawRect(frame->page);
 
-    // What is on screen, in canvas coordinates, from the camera - not from
-    // QPainter::clipBoundingRect(), which reports the clip in device pixels and
-    // so cannot be compared with canvas rectangles (asking it for a clip gave an
-    // empty rectangle and the item silently drew nothing).
-    const koma::doc::Rect visibleBounds = camera.visibleCanvasBounds();
-    const QRectF clip(visibleBounds.x, visibleBounds.y, visibleBounds.width,
-                      visibleBounds.height);
-    if (m_trace) {
-        qInfo("paint: clip=(%.1f,%.1f %.1fx%.1f) transform zoom=%.3f rot=%.1f centre=(%.1f,%.1f)",
-              clip.x(), clip.y(), clip.width(), clip.height(), camera.zoom, camera.rotationDeg,
-              camera.centre.x, camera.centre.y);
-    }
+    // Culling from the transform, not from `QPainter::clipBoundingRect()` (which
+    // reports device pixels and so cannot be compared with canvas rectangles).
+    bool invertible = false;
+    const QTransform toCanvas = frame->canvasToItem.inverted(&invertible);
+    const QRectF visibleCanvas =
+        invertible ? toCanvas.mapRect(QRectF(QPointF(0, 0), frame->itemSize)) : QRectF();
 
-    // The tiles come from the composited cache; this pass only uploads and draws.
-    m_controller->forEachRenderTile(
-        [&](const koma::doc::TileCoord& coord, const std::vector<std::uint8_t>& pixels,
-            std::uint64_t revision) {
-            Q_UNUSED(revision);
-            if (pixels.size() != 64u * 64u * 4u) return;
-            const QRectF tileRect(static_cast<double>(coord.x) * 64.0,
-                                  static_cast<double>(coord.y) * 64.0, 64.0, 64.0);
-            if (!clip.intersects(tileRect)) return;
-            // Straight-alpha RGBA8888 over the tile's bytes: no copy, the image
-            // only lives for the duration of the draw call.
-            const QImage image(pixels.data(), 64, 64, 64 * 4, QImage::Format_RGBA8888);
-            painter->drawImage(tileRect, image);
-            ++m_tilesDrawn;
-            if (m_trace) {
-                std::size_t opaque = 0;
-                for (std::size_t i = 3; i < pixels.size(); i += 4) {
-                    if (pixels[i] != 0) ++opaque;
-                }
-                qInfo("paint tile (%d,%d) opaque=%zu", coord.x, coord.y, opaque);
-            }
-        });
-
-    // Overlays, in item coordinates: the in-progress vector stroke (so a vector
-    // pen feels like the brush while it is being drawn) and the selection box.
-    painter->save();
-    painter->resetTransform();
-    const std::vector<koma::doc::VectorPoint> preview = m_controller->vectorPreview();
-    if (!preview.empty()) {
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor(30, 30, 34, 255));
-        const float zoom = std::max(0.02f, m_controller->cameraCopy().zoom);
-        for (const koma::doc::VectorPoint& point : preview) {
-            const QPointF centre =
-                m_controller->mapCanvasToItem(QPointF(point.x, point.y));
-            const double radius = static_cast<double>(std::max(0.75f, point.radius * zoom));
-            painter->drawEllipse(centre, radius, radius);
+    for (const CanvasController::DisplayTile& tile : frame->tiles) {
+        if (tile.image.isNull()) continue;
+        if (!visibleCanvas.isEmpty() && !visibleCanvas.intersects(tile.canvasRect)) continue;
+        // Source rectangle too: a tile at the page's edge draws its own pixels, not
+        // a stretched copy of the whole 64x64 tile.
+        painter->drawImage(tile.canvasRect, tile.image, tile.sourceRect);
+        ++m_tilesDrawn;
+        if (m_trace) {
+            qInfo("paint tile at (%.1f,%.1f) %.0fx%.0f of %dx%d", tile.canvasRect.x(),
+                  tile.canvasRect.y(), tile.canvasRect.width(), tile.canvasRect.height(),
+                  tile.image.width(), tile.image.height());
         }
     }
-    const koma::doc::Rect selection = m_controller->selectedVectorBounds();
-    if (selection.width > 0 && selection.height > 0) {
-        const QRectF box = canvasRectToItem(selection);
+
+    // Overlays, in item coordinates: already mapped by the frame's builder, because
+    // mapping them here would mean reading the camera while the render thread is
+    // painting.
+    painter->save();
+    painter->resetTransform();
+    if (!frame->overlayCentres.empty() && frame->overlayRadius > 0.0) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor(30, 30, 34, 255));
+        for (const QPointF& centre : frame->overlayCentres)
+            painter->drawEllipse(centre, frame->overlayRadius, frame->overlayRadius);
+    }
+    if (!frame->selection.isEmpty()) {
         QPen pen(QColor(64, 160, 240), 0.0);
         pen.setStyle(Qt::DashLine);
         painter->setPen(pen);
         painter->setBrush(Qt::NoBrush);
-        painter->drawRect(box);
-        // Handles: the same eight positions a transform UI would offer, drawn so
-        // the selection is visibly a *thing* rather than a highlighted stroke.
+        painter->drawRect(frame->selection);
+        // Handles: the same positions a transform UI offers, drawn so the selection
+        // is visibly a *thing* rather than a highlighted stroke.
         painter->setPen(Qt::NoPen);
         painter->setBrush(QColor(64, 160, 240));
         const double handle = 3.5;
+        const QRectF box = frame->selection;
         for (const QPointF& corner : {box.topLeft(), box.topRight(), box.bottomLeft(),
                                       box.bottomRight()}) {
             painter->drawRect(QRectF(corner.x() - handle, corner.y() - handle, handle * 2,
@@ -247,14 +282,12 @@ void CanvasItem::paint(QPainter* painter) {
     painter->restore();
 
     m_lastPaintMs = static_cast<double>(timer.nsecsElapsed()) / 1.0e6;
-    // The controller turns this into input-to-painted latency: the frame that
-    // contains a sample has now been produced (and, after this returns, uploaded).
-    //
-    // Queued, not called here. `QQuickPaintedItem::paint` runs on the render thread,
-    // and `painted` has QML handlers; running them from the render thread writes Quick
-    // properties from the wrong thread. Note the latency without a signal, and hand the
-    // announcement to the GUI thread's next turn.
-    m_controller->notePaint(m_lastPaintMs);
+    ++m_framesPainted;
+    // The frame that contains a sample has now been produced. Note the latency here
+    // (an atomic write, safe from any thread) and hand the *signal* to the GUI
+    // thread's next turn: a QML handler runs on the thread that emits, and a
+    // property write on a Quick item from the render thread is a crash.
+    if (m_controller) m_controller->notePaint(m_lastPaintMs);
     QMetaObject::invokeMethod(this, [this, ms = m_lastPaintMs]() { announcePainted(ms); },
                               Qt::QueuedConnection);
 }

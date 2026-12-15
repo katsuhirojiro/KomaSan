@@ -31,6 +31,8 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMutex>
+#include <QSizeF>
+#include <QTransform>
 #include <QObject>
 #include <QPointF>
 #include <QRect>
@@ -38,6 +40,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <atomic>
+#include <map>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -539,11 +542,52 @@ public:
     koma::doc::Layer* activeLayer();
 
     //! Runs `fn` for every visible tile that has pixels, with the composite
-    //! pixels and the tile's cache revision. Used by the scene-graph item; the
-    //! lock makes GUI-side edits and render-thread reading safe.
+    //! pixels and the tile's cache revision. Kept for the C++ callers that want the
+    //! raw bytes (the benchmark harness); the display layer uses `preparePaintFrame`.
     void forEachRenderTile(const std::function<void(const doc::TileCoord&,
                                                     const std::vector<std::uint8_t>&,
                                                     std::uint64_t revision)>& fn);
+
+    //! One tile, ready to be drawn: an *owned* 64x64 RGBA8888 image and the canvas
+    //! rectangle it covers. The image is implicitly shared, so passing the frame
+    //! around costs a refcount, never a copy of pixels.
+    struct DisplayTile {
+        QRectF canvasRect;   //!< where to draw it: the part of the tile inside the page
+        QRectF sourceRect;   //!< which part of `image` that is
+        QImage image;        //!< the whole 64x64 tile, owned
+        std::uint64_t revision = 0;
+    };
+
+    //! Everything the display layer needs to draw one frame, captured in a single
+    //! pass with the document locked, on the calling (GUI) thread.
+    //!
+    //! Why a value and not a live view: `QQuickPaintedItem::paint()` runs on the
+    //! scene graph's render thread. A painter that reaches back into the document
+    //! there is a painter racing every edit the artist makes - the tile cache, the
+    //! camera and the layer list can all be rewritten between two `drawImage`
+    //! calls, and the previous implementation then drew from pointers into a
+    //! `std::vector` that the GUI thread was free to reallocate. This frame is
+    //! self-contained: after `preparePaintFrame()` returns, nothing it holds is
+    //! shared with the document, and painting it cannot read a live model.
+    struct PaintFrame {
+        QTransform canvasToItem;      //!< canvas pixels -> item pixels
+        QSizeF itemSize;              //!< the viewport the transform was built for
+        QRectF page;                  //!< the paper, in canvas pixels (empty = no page)
+        std::vector<DisplayTile> tiles;
+        //! The vector tool's in-progress stroke, already in item pixels: an overlay
+        //! is not a tile, and it must not be re-derived while painting either.
+        std::vector<QPointF> overlayCentres;
+        double overlayRadius = 0.0;
+        QRectF selection;             //!< item pixels; null when nothing is selected
+        bool smooth = true;           //!< false while a stroke is being laid down
+        int tilesDrawn = 0;           //!< tiles that actually carry ink
+    };
+
+    //! Builds the frame the display layer draws. Locks the document, recomposites
+    //! only the tiles the cache is missing, and copies a tile's bytes into an owned
+    //! image only when that tile's revision changed - so a pinch (camera only, no
+    //! new ink) costs no pixel copies at all.
+    PaintFrame preparePaintFrame();
     //! Canvas→item and item→canvas, for the item's geometry and tests.
     QPointF mapCanvasToItem(QPointF canvasPoint) const;
     QPointF mapItemToCanvas(QPointF itemPoint) const;
@@ -635,6 +679,17 @@ private:
     std::int64_t m_lastStatsEmitUs = 0;
     koma::paint::Phase m_lastStatsPhase = koma::paint::Phase::Release;
     koma::canvas::TileCache m_cache;
+    //! Upload-ready copies of the cached tiles, keyed like the cache and replaced
+    //! only when the tile's revision changes. `paint()` is handed these; it never
+    //! sees a pointer into the cache, so an eviction cannot pull pixels out from
+    //! under a frame that is being drawn.
+    struct DisplayTileEntry {
+        QImage image;
+        std::uint64_t revision = 0;
+        std::uint64_t stamp = 0;
+    };
+    std::map<koma::canvas::TileKey, DisplayTileEntry> m_displayTiles;
+    std::uint64_t m_displayStamp = 0;
     koma::canvas::Renderer m_renderer;
     std::unique_ptr<koma::paint::LiveStroke> m_stroke;
     std::unique_ptr<koma::doc::TileRecorder> m_recorder;

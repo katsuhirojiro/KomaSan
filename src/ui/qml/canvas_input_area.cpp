@@ -77,7 +77,17 @@ CanvasInputArea::~CanvasInputArea() { detachFromWindow(); }
 
 void CanvasInputArea::setController(CanvasController* controller) {
     if (controller == m_controller) return;
+    if (m_controller) disconnect(m_controller, nullptr, this, nullptr);
     m_controller = controller;
+    // Whichever of the two outlives the other, the surviving one must not keep a
+    // pointer to a destroyed controller: every event handler here dereferences it.
+    if (m_controller) {
+        connect(m_controller, &QObject::destroyed, this, [this]() {
+            m_controller = nullptr;
+            cancelInput();
+            emit controllerChanged();
+        });
+    }
     emit controllerChanged();
 }
 
@@ -213,22 +223,34 @@ void CanvasInputArea::noteTablet(QTabletEvent* event) {
     deliver(state);
 }
 
+namespace {
+
+//! The deepest visible, enabled item under `scene`, or null.
+//!
+//! A plain recursive function, not a `std::function` that captures itself by
+//! reference: that pattern allocates on every call and reads a variable while it is
+//! still being assigned - which works by luck, and stops working the day someone
+//! moves the lambda into a member. There is also a depth limit, because a hit test
+//! that recurses without one is a stack overflow waiting for a deep scene.
+QQuickItem* deepestItemAt(QQuickItem* root, const QPointF& scene, int depth = 0) {
+    if (!root || depth > 64) return nullptr;
+    QQuickItem* hit = nullptr;
+    const QList<QQuickItem*> children = root->childItems();
+    for (QQuickItem* child : children) {
+        if (!child->isVisible() || !child->isEnabled()) continue;
+        if (!child->contains(child->mapFromScene(scene))) continue;
+        QQuickItem* deeper = deepestItemAt(child, scene, depth + 1);
+        hit = deeper ? deeper : child;
+    }
+    return hit;
+}
+
+}  // namespace
+
 QQuickItem* CanvasInputArea::itemAtScene(const QPointF& scenePos) const {
     QQuickWindow* w = window();
     if (!w || !w->contentItem()) return nullptr;
-    std::function<QQuickItem*(QQuickItem*, const QPointF&)> walk =
-        [&walk](QQuickItem* root, const QPointF& scene) -> QQuickItem* {
-        QQuickItem* hit = nullptr;
-        const QList<QQuickItem*> children = root->childItems();
-        for (QQuickItem* child : children) {
-            if (!child->isVisible() || !child->isEnabled()) continue;
-            if (!child->contains(child->mapFromScene(scene))) continue;
-            QQuickItem* deeper = walk(child, scene);
-            hit = deeper ? deeper : child;
-        }
-        return hit;
-    };
-    QQuickItem* hit = walk(w->contentItem(), scenePos);
+    QQuickItem* hit = deepestItemAt(w->contentItem(), scenePos);
     return hit ? hit : w->contentItem();
 }
 

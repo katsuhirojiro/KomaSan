@@ -28,9 +28,15 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen.multitouch" android:required="false" />
 
+    <!-- largeHeap: a drawing application holds its tiles, its tile cache and the
+         composited frames of the viewport in this process. The default per-process
+         heap on a mid-range tablet is small enough that a 48 MB tile budget plus a
+         1920x1200 painted surface is close to it, and an allocation failure there
+         arrives as a silent kill rather than as a message. -->
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:hardwareAccelerated="true"
+        android:largeHeap="true"
         android:label="Koma-San"
         android:allowBackup="true"
         android:requestLegacyExternalStorage="true">

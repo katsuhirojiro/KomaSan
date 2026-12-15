@@ -35,6 +35,23 @@ struct Camera {
     void setRotation(float degrees);  //!< normalised to [0, 360)
     void setCentre(geom::Vec2 canvasPoint);
 
+    //! Furthest the centre may sit from the page's own plane, in canvas pixels.
+    //! A camera that has been walked away from the artwork is not a camera: it
+    //! produces a view rectangle whose int conversion is undefined behaviour (see
+    //! `visibleCanvasBounds`), and the tile list built from it is the one that can
+    //! ask for millions of tiles.
+    static constexpr float kMaxCentre = 1.0e6f;
+    //! The most tiles a single view may ask for. A viewport large enough to need
+    //! more than this is not a view of a page, and returning a bounded list is
+    //! better than an allocation the device cannot serve.
+    static constexpr std::size_t kMaxVisibleTiles = 4096;
+
+    //! Restores an invariant a camera must always hold: every field finite, the
+    //! zoom inside its range, the centre inside `kMaxCentre`, the rotation
+    //! normalised. Every mutator ends here, so no sequence of gestures can leave a
+    //! camera the renderer has to guess about.
+    void sanitise();
+
     geom::Vec2 canvasToScreen(geom::Vec2 canvasPoint) const;
     geom::Vec2 screenToCanvas(geom::Vec2 screenPoint) const;
 

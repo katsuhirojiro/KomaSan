@@ -2,22 +2,38 @@
 //
 // SPDX-License-Identifier: (Koma-San project licence — gate G0, not yet chosen)
 //
-// The item paints the *visible composited tiles* and nothing else. Everything
-// about what to draw (camera, visible tiles, compositing, caching) comes from
-// CanvasController; this class turns that list into QPainter calls and keeps a
-// record of how much work a frame actually was.
+// The item paints *one frame that someone else prepared*. It does not read the
+// document, the camera or the tile cache while painting, and it does not hold a
+// pointer into any of them: `CanvasController::preparePaintFrame()` builds a
+// self-contained value on the GUI thread, and `paint()` draws that value.
 //
-// Why QQuickPaintedItem rather than a hand-built scene-graph node: it owns its
-// pixels, so there is no texture whose lifetime we can get wrong, and it behaves
-// identically on the raster and the GPU backends. The tile/camera/cache design
-// is what makes it cheap — a stroke repaints the tiles it touched, and a paint
-// clipped to that rectangle draws only tiles intersecting the clip.
+// Why it is built this way (and not "ask the controller while painting"):
+//
+//   * `QQuickPaintedItem::paint()` is called on the scene graph's render thread.
+//     Reaching into the document from there is a read of a structure the GUI
+//     thread is free to rewrite — layer inserts, tile evictions, page switches —
+//     and the pixels handed to `QPainter` used to be a pointer into a
+//     `std::vector` owned by a cache that could evict that very entry.
+//   * the frame owns its images, so an eviction, a stroke or a page change during
+//     the paint cannot pull the bytes out from under `drawImage()`.
+//   * the work that *is* expensive (compositing a tile) happens once per tile
+//     revision on the GUI thread, not per frame on the render thread.
+//
+// This is the arrangement every drawing application with a separate composer
+// uses, and the one Qt documents: the render thread draws a snapshot, it never
+// queries the model.
 #pragma once
 
 #include "canvas_controller.h"
 
+#include <QImage>
+#include <QMutex>
+#include <QPointF>
 #include <QQuickPaintedItem>
+#include <QRectF>
+
 #include <cstdint>
+#include <memory>
 
 namespace koma::ui {
 
@@ -38,6 +54,8 @@ class CanvasItem : public QQuickPaintedItem {
                    NOTIFY partialRepaintChanged)
     //! The item-space rectangle the last repaint request asked for (empty = all).
     Q_PROPERTY(QRectF lastRepaintRequest READ lastRepaintRequest NOTIFY painted)
+    //! Frames the item has drawn since it was created (the log's frame counter).
+    Q_PROPERTY(int framesPainted READ framesPainted NOTIFY painted)
 
 public:
     explicit CanvasItem(QQuickItem* parent = nullptr);
@@ -51,6 +69,12 @@ public:
     bool partialRepaint() const { return m_partialRepaint; }
     void setPartialRepaint(bool partial);
     QRectF lastRepaintRequest() const { return m_lastRepaintRequest; }
+    int framesPainted() const { return m_framesPainted; }
+
+    //! Rebuild the frame the painter will draw, now, on the calling thread. This
+    //! is the only place the item talks to the controller, and it is public so a
+    //! test can prove that painting afterwards needs the controller for nothing.
+    Q_INVOKABLE void takeFrame();
 
     //! Repaint the whole item (camera change, layer visibility, page change).
     Q_INVOKABLE void repaintAll();
@@ -71,22 +95,31 @@ protected:
     void componentComplete() override;
 
 private:
-    //! Announced on the GUI thread, never from `paint()`: `QQuickPaintedItem::paint`
-    //! runs on the render thread, and a signal emitted there runs its QML handler
-    //! there too — a property write on a Quick item off the GUI thread is a crash,
-    //! and it is the one that arrives as soon as the canvas has to repaint often
-    //! (during a pinch, which is when the artist met it).
+    //! Announced on the GUI thread, never from `paint()`: the render thread has no
+    //! business running QML handlers (creating objects, starting timers), and the
+    //! handlers attached to `painted` write properties of items.
     void announcePainted(double paintMs);
+    //! Ask for a rebuild at the end of this event-loop turn. Coalesced: a pinch
+    //! emits `cameraChanged` per touch sample, and rebuilding a frame per sample
+    //! is work the painter cannot use.
+    void requestFrame();
     void connectController();
     void disconnectController();
-    QRectF canvasRectToItem(const koma::doc::Rect& rect) const;
 
     CanvasController* m_controller = nullptr;
+    //! The frame being painted, shared so a rebuild can replace it while an older
+    //! one is still on the render thread. Immutable once published.
+    std::shared_ptr<const CanvasController::PaintFrame> m_frame;
+    mutable QMutex m_frameMutex;
+    bool m_frameQueued = false;
+
     int m_tilesDrawn = 0;
+    int m_framesPainted = 0;
     bool m_trace = false;  //!< KOMA_CANVAS_TRACE=1 prints what each paint draws
     double m_lastPaintMs = 0.0;
     bool m_partialRepaint = false;
     QRectF m_lastRepaintRequest;
+    bool m_completed = false;
 };
 
 }  // namespace koma::ui

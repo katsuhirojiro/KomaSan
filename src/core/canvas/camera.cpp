@@ -45,7 +45,12 @@ void Camera::setRotation(float degrees) {
 
 void Camera::setCentre(geom::Vec2 canvasPoint) {
     if (!std::isfinite(canvasPoint.x) || !std::isfinite(canvasPoint.y)) return;
-    centre = canvasPoint;
+    // Clamped, not just checked: a finite-but-astronomical point is what a pinch at
+    // the minimum zoom produces when its anchor is near the viewport edge, and the
+    // view rectangle built from it is where the int conversion and the tile count
+    // overflow.
+    centre = {std::clamp(canvasPoint.x, -kMaxCentre, kMaxCentre),
+              std::clamp(canvasPoint.y, -kMaxCentre, kMaxCentre)};
 }
 
 geom::Vec2 Camera::canvasToScreen(geom::Vec2 canvasPoint) const {
@@ -64,21 +69,28 @@ geom::Vec2 Camera::screenToCanvas(geom::Vec2 screenPoint) const {
 }
 
 void Camera::zoomAt(geom::Vec2 screenPoint, float newZoom) {
+    if (!std::isfinite(screenPoint.x) || !std::isfinite(screenPoint.y)) return;
     const geom::Vec2 anchor = screenToCanvas(screenPoint);
     setZoom(newZoom);
     // Move the centre so the anchor maps back to the same screen point.
     const geom::Vec2 offset{screenPoint.x - static_cast<float>(viewportWidth) * 0.5f,
                             screenPoint.y - static_cast<float>(viewportHeight) * 0.5f};
     const geom::Vec2 unrotated = rotate(offset, -rotationDeg);
-    centre = {anchor.x - unrotated.x / zoom, anchor.y - unrotated.y / zoom};
+    // Through the setter, not by assignment: this line used to write `centre`
+    // directly, which meant a pinch whose anchor came out infinite left the camera
+    // holding a non-finite centre for the rest of the session. Every later frame
+    // then asked QPainter for a NaN transform and the tile list for a coordinate
+    // that cannot be converted to an int.
+    setCentre({anchor.x - unrotated.x / zoom, anchor.y - unrotated.y / zoom});
+    sanitise();
 }
 
 void Camera::panByScreen(float dx, float dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     const geom::Vec2 unrotated = rotate({dx, dy}, -rotationDeg);
     const float z = zoom <= 0.0f ? kMinZoom : zoom;
-    centre.x -= unrotated.x / z;
-    centre.y -= unrotated.y / z;
+    setCentre({centre.x - unrotated.x / z, centre.y - unrotated.y / z});
+    sanitise();
 }
 
 void Camera::rotateBy(float degrees) {
@@ -95,6 +107,25 @@ void Camera::fit(int pageWidth, int pageHeight, float marginFraction) {
     setZoom(std::max(fitZoom, kMinZoom));
     centre = {static_cast<float>(pageWidth) * 0.5f, static_cast<float>(pageHeight) * 0.5f};
     setRotation(0.0f);
+}
+
+void Camera::sanitise() {
+    // Zoom: a value outside the range is a bug somewhere upstream, not a view.
+    if (!std::isfinite(zoom)) zoom = 1.0f;
+    zoom = std::clamp(zoom, kMinZoom, kMaxZoom);
+    // Rotation: the same normalisation `setRotation` performs, written here too
+    // because `sanitise` is also the recovery path for a camera built by hand.
+    if (!std::isfinite(rotationDeg)) rotationDeg = 0.0f;
+    float wrapped = std::fmod(rotationDeg, 360.0f);
+    if (wrapped < 0.0f) wrapped += 360.0f;
+    rotationDeg = (wrapped > 360.0f - 1e-4f) ? 0.0f : wrapped;
+    // Centre: finite and inside the plane the page lives on.
+    if (!std::isfinite(centre.x)) centre.x = 0.0f;
+    if (!std::isfinite(centre.y)) centre.y = 0.0f;
+    centre.x = std::clamp(centre.x, -kMaxCentre, kMaxCentre);
+    centre.y = std::clamp(centre.y, -kMaxCentre, kMaxCentre);
+    if (viewportWidth < 0) viewportWidth = 0;
+    if (viewportHeight < 0) viewportHeight = 0;
 }
 
 doc::Rect Camera::visibleCanvasBounds() const {
@@ -117,10 +148,18 @@ doc::Rect Camera::visibleCanvasBounds() const {
         minY = std::min(minY, corner.y);
         maxY = std::max(maxY, corner.y);
     }
-    const int x0 = static_cast<int>(std::floor(minX));
-    const int y0 = static_cast<int>(std::floor(minY));
-    const int x1 = static_cast<int>(std::ceil(maxX));
-    const int y1 = static_cast<int>(std::ceil(maxY));
+    // Clamped *before* the cast. A float outside the int range converts to an
+    // unspecified value (on arm64: INT_MIN), and the rectangle built from two such
+    // values overflows `width` into the tile list - which is how a hostile camera
+    // becomes an allocation measured in gigabytes.
+    const auto safe = [](float v) {
+        if (!std::isfinite(v)) return 0.0f;
+        return std::clamp(v, -kMaxCentre, kMaxCentre);
+    };
+    const int x0 = static_cast<int>(std::floor(safe(minX)));
+    const int y0 = static_cast<int>(std::floor(safe(minY)));
+    const int x1 = static_cast<int>(std::ceil(safe(maxX)));
+    const int y1 = static_cast<int>(std::ceil(safe(maxY)));
     return {x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
 }
 
@@ -139,9 +178,20 @@ std::vector<doc::TileCoord> Camera::visibleTiles(int pageWidth, int pageHeight) 
     const int ty0 = view.y / tile;
     const int tx1 = (view.right() - 1) / tile;
     const int ty1 = (view.bottom() - 1) / tile;
-    tiles.reserve(static_cast<std::size_t>((tx1 - tx0 + 1) * (ty1 - ty0 + 1)));
-    for (int ty = ty0; ty <= ty1; ++ty)
-        for (int tx = tx0; tx <= tx1; ++tx) tiles.push_back({tx, ty});
+    // 64-bit, and bounded: `(tx1 - tx0 + 1) * (ty1 - ty0 + 1)` in int is the other
+    // multiplication here that can overflow into a huge `reserve`.
+    const std::int64_t across = static_cast<std::int64_t>(tx1) - tx0 + 1;
+    const std::int64_t down = static_cast<std::int64_t>(ty1) - ty0 + 1;
+    const std::int64_t count = across * down;
+    if (count <= 0) return tiles;
+    const std::size_t capped = static_cast<std::size_t>(
+        std::min<std::int64_t>(count, static_cast<std::int64_t>(kMaxVisibleTiles)));
+    tiles.reserve(capped);
+    for (int ty = ty0; ty <= ty1 && tiles.size() < kMaxVisibleTiles; ++ty)
+        for (int tx = tx0; tx <= tx1; ++tx) {
+            if (tiles.size() >= kMaxVisibleTiles) break;
+            tiles.push_back({tx, ty});
+        }
     return tiles;
 }
 

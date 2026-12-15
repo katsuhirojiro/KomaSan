@@ -30,6 +30,7 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <QtTest>
@@ -100,6 +101,11 @@ private slots:
     // the applied version: the real window, the real dial, a finger that leaves the track
     void theDialsSurviveAHostileDrag();
     void theWindowSurvivesHostileValuesWrittenThroughQml();
+
+    // the frame the painter is handed: it must be a value, not a view of the document
+    void zoomingCannotWalkTheCameraOffThePage();
+    void aPinchStormCannotOutgrowTheFrame();
+    void theFrameOutlivesTheDocumentItCameFrom();
 
 private:
     CanvasController* controllerOf(QQuickView& view) {
@@ -439,6 +445,133 @@ void CrashAuditTest::theWindowSurvivesHostileValuesWrittenThroughQml() {
     pump(60);
     const QImage image = view.grabWindow();
     QVERIFY(!image.isNull());
+}
+
+// --- 5. the frame the painter draws -------------------------------------
+//
+// `CanvasItem::paint()` runs on the scene graph's render thread and used to read the
+// document, the camera and the tile cache from there, through pointers into vectors
+// the GUI thread could reallocate. It now draws a value built by
+// `preparePaintFrame()`. These three tests are the contract that makes that safe.
+
+void CrashAuditTest::zoomingCannotWalkTheCameraOffThePage() {
+    CanvasController controller;
+    QVERIFY(controller.newIllustration(1600, 1200));
+    controller.setViewport(960, 600);
+    QVERIFY(stroke(controller, 300, 300));
+
+    // Every camera door, hit with every hostile number, then a gesture that tries to
+    // walk the centre a solar system away at the smallest zoom the camera allows.
+    for (qreal value : hostile()) {
+        controller.zoomAt(value, value, value);
+        controller.panBy(value, value);
+        controller.rotateBy(value);
+        controller.setZoom(value);
+        controller.setRotation(value);
+    }
+    controller.zoomAt(1.0e9, -1.0e9, 0.02);
+    controller.panBy(1.0e9, 1.0e9);
+
+    const koma::canvas::Camera camera = controller.cameraCopy();
+    QVERIFY2(std::isfinite(controller.zoom()), "zoom is a number");
+    QVERIFY2(camera.zoom >= koma::canvas::Camera::kMinZoom &&
+                 camera.zoom <= koma::canvas::Camera::kMaxZoom,
+             "zoom is inside the camera's range");
+    QVERIFY2(std::isfinite(camera.centre.x) && std::isfinite(camera.centre.y),
+             "the centre is a point");
+    QVERIFY2(std::abs(camera.centre.x) <= koma::canvas::Camera::kMaxCentre &&
+                 std::abs(camera.centre.y) <= koma::canvas::Camera::kMaxCentre,
+             "the centre is inside the plane the page lives on");
+    QVERIFY2(std::isfinite(camera.rotationDeg), "rotation is a number");
+
+    // The view rectangle feeds an int conversion and a tile list; both used to be
+    // undefined for a camera like the one above.
+    const koma::doc::Rect view = camera.visibleCanvasBounds();
+    QVERIFY2(view.width >= 0 && view.height >= 0, "the view rectangle has an area");
+    const std::vector<koma::doc::TileCoord> tiles = camera.visibleTiles(1600, 1200);
+    QVERIFY2(tiles.size() <= koma::canvas::Camera::kMaxVisibleTiles,
+             qPrintable(QStringLiteral("the view asks for %1 tiles").arg(tiles.size())));
+
+    // And the frame built from it is still a frame: paper, a real transform, a bounded
+    // tile count.
+    const CanvasController::PaintFrame frame = controller.preparePaintFrame();
+    QVERIFY2(!frame.page.isEmpty(), "there is still a page to draw");
+    QVERIFY2(!frame.canvasToItem.isIdentity() || frame.itemSize.width() > 0.0,
+             "the transform was built for the viewport");
+    QVERIFY2(frame.tiles.size() <= koma::canvas::Camera::kMaxVisibleTiles,
+             "the frame is bounded by the view, not by the camera's history");
+}
+
+void CrashAuditTest::aPinchStormCannotOutgrowTheFrame() {
+    CanvasController controller;
+    QVERIFY(controller.newIllustration(1600, 1200));
+    controller.setViewport(960, 600);
+    QVERIFY(stroke(controller, 200, 200));
+
+    // A pinch is a hundred camera events a second around a moving centroid, for as
+    // long as the hand is on the glass. This is that storm, with the frame built
+    // after every event - which is what the window does, coalesced.
+    qreal zoom = controller.zoom();
+    std::size_t worst = 0;
+    for (int i = 0; i < 240; ++i) {
+        const qreal x = 480.0 + 400.0 * std::sin(i * 0.37);
+        const qreal y = 300.0 + 250.0 * std::cos(i * 0.53);
+        zoom *= (i % 3 == 0) ? 0.85 : 1.18;
+        zoom = std::clamp(zoom, 0.02, 32.0);
+        controller.zoomAt(x, y, zoom);
+        controller.panBy(std::sin(i * 0.11) * 6.0, std::cos(i * 0.17) * 6.0);
+        if (i % 7 == 0) controller.rotateBy((i % 2 == 0) ? 3.0 : -2.0);
+
+        const CanvasController::PaintFrame frame = controller.preparePaintFrame();
+        worst = std::max(worst, frame.tiles.size());
+        for (const CanvasController::DisplayTile& tile : frame.tiles) {
+            QVERIFY2(!tile.image.isNull(), "every tile in the frame is an image");
+            QVERIFY2(tile.image.width() == koma::doc::RasterImage::kTile &&
+                         tile.image.height() == koma::doc::RasterImage::kTile,
+                     "every tile in the frame is one tile");
+            QVERIFY2(tile.image.sizeInBytes() ==
+                         static_cast<qsizetype>(koma::canvas::Compositor::kTileBytes),
+                     "every tile in the frame holds a full tile of pixels");
+            QVERIFY2(!tile.canvasRect.isEmpty(), "every tile has a rectangle to be drawn in");
+            QVERIFY2(tile.sourceRect.width() > 0.0 && tile.sourceRect.height() > 0.0,
+                     "every tile knows which of its pixels to draw");
+        }
+    }
+    qInfo("pinch storm: at most %zu tiles in a frame", worst);
+    QVERIFY2(worst <= koma::canvas::Camera::kMaxVisibleTiles, "the storm did not outgrow the view");
+    // The document is intact and still draws.
+    QVERIFY(controller.canUndo());
+    QVERIFY(!controller.preparePaintFrame().page.isEmpty());
+}
+
+void CrashAuditTest::theFrameOutlivesTheDocumentItCameFrom() {
+    CanvasController controller;
+    QVERIFY(controller.newIllustration(1600, 1200));
+    controller.setViewport(960, 600);
+    QVERIFY(stroke(controller, 400, 400));
+
+    // A frame with real ink in it.
+    CanvasController::PaintFrame frame = controller.preparePaintFrame();
+    QVERIFY2(!frame.tiles.empty(), "the stroke produced tiles");
+    const std::vector<CanvasController::DisplayTile> borrowed = frame.tiles;
+
+    // Replace the document entirely - the thing a tile cache eviction, an undo or a
+    // "new project" does to the pixels the old code was still pointing at.
+    QVERIFY(controller.newIllustration(800, 600));
+    controller.setViewport(640, 480);
+    QVERIFY(stroke(controller, 100, 100));
+    const CanvasController::PaintFrame other = controller.preparePaintFrame();
+    QVERIFY(!other.tiles.empty());
+
+    // The old frame's images are still exactly what they were: owned, immutable, and
+    // readable after everything that produced them has been thrown away.
+    for (const CanvasController::DisplayTile& tile : borrowed) {
+        QVERIFY2(!tile.image.isNull(), "a held frame keeps its pixels");
+        QVERIFY2(tile.image.constBits() != nullptr, "a held frame's pixels are readable");
+        const QImage copy = tile.image.copy();
+        QVERIFY(copy.size() == tile.image.size());
+        QCOMPARE(copy.pixel(32, 32), tile.image.pixel(32, 32));
+    }
 }
 
 QTEST_MAIN(CrashAuditTest)

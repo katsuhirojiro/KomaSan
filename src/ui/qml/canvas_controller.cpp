@@ -28,6 +28,8 @@ constexpr int kRecentLimit = 8;
 #include <QFileInfo>
 #include <QImage>
 #include <QMutexLocker>
+
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 
@@ -1364,21 +1366,35 @@ bool CanvasController::renamePage(const QString& name) {
 
 qreal CanvasController::zoom() const { return m_camera.zoom; }
 
+// Every camera mutator follows the same shape: change the camera under the lock,
+// release it, then emit. Emitting under the lock is how a QML handler that asks
+// the controller for a frame turns a pan into a deadlock - `QMutex` is not
+// recursive, and the handler runs synchronously inside `emit`. The camera is also
+// written with the lock held because `cameraCopy()` and `preparePaintFrame()` read
+// it under that same lock.
 void CanvasController::setZoom(qreal zoom) {
     if (!isFiniteNumber(zoom)) return;
-    m_viewAdjusted = true;
-    m_camera.setZoom(static_cast<float>(zoom));
-    emit cameraChanged();
+    {
+        QMutexLocker lock(&m_mutex);
+        m_viewAdjusted = true;
+        m_camera.setZoom(static_cast<float>(zoom));
+        m_camera.sanitise();
+    }
     // The whole item repaints on a camera change; the tiles themselves are
     // reused, so this is a transform change, not a recomposite.
+    emit cameraChanged();
 }
 
 qreal CanvasController::rotation() const { return m_camera.rotationDeg; }
 
 void CanvasController::setRotation(qreal degrees) {
     if (!isFiniteNumber(degrees)) return;
-    m_viewAdjusted = true;
-    m_camera.setRotation(static_cast<float>(degrees));
+    {
+        QMutexLocker lock(&m_mutex);
+        m_viewAdjusted = true;
+        m_camera.setRotation(static_cast<float>(degrees));
+        m_camera.sanitise();
+    }
     // A camera change is a transform change: cameraChanged repaints the whole
     // item. Emitting a canvas-space rectangle here would have been meaningless,
     // because the item maps canvas rectangles through the very transform that
@@ -1388,39 +1404,59 @@ void CanvasController::setRotation(qreal degrees) {
 
 void CanvasController::zoomAt(qreal x, qreal y, qreal zoom) {
     if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(zoom)) return;
-    m_viewAdjusted = true;
-    m_camera.zoomAt({static_cast<float>(x), static_cast<float>(y)}, static_cast<float>(zoom));
+    {
+        QMutexLocker lock(&m_mutex);
+        m_viewAdjusted = true;
+        m_camera.zoomAt({static_cast<float>(x), static_cast<float>(y)}, static_cast<float>(zoom));
+        m_camera.sanitise();
+    }
     emit cameraChanged();
 }
 
 void CanvasController::panBy(qreal dx, qreal dy) {
     if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return;
-    m_viewAdjusted = true;
-    m_camera.panByScreen(static_cast<float>(dx), static_cast<float>(dy));
+    {
+        QMutexLocker lock(&m_mutex);
+        m_viewAdjusted = true;
+        m_camera.panByScreen(static_cast<float>(dx), static_cast<float>(dy));
+        m_camera.sanitise();
+    }
     emit cameraChanged();
 }
 
 void CanvasController::rotateBy(qreal degrees) {
     if (!isFiniteNumber(degrees)) return;
-    m_viewAdjusted = true;
-    m_camera.rotateBy(static_cast<float>(degrees));
+    {
+        QMutexLocker lock(&m_mutex);
+        m_viewAdjusted = true;
+        m_camera.rotateBy(static_cast<float>(degrees));
+        m_camera.sanitise();
+    }
     emit cameraChanged();
 }
 
 void CanvasController::zoomToFit() {
-    m_viewAdjusted = false;
-    fitCamera();
+    {
+        QMutexLocker lock(&m_mutex);
+        m_viewAdjusted = false;
+        fitCamera();
+    }
     emit cameraChanged();
 }
 
 void CanvasController::setViewport(int width, int height) {
-    if (width == m_camera.viewportWidth && height == m_camera.viewportHeight) return;
-    m_camera.setViewport(width, height);
-    // A window resize keeps the page fitted until the person zooms or pans. The
-    // previous rule guessed from the zoom value, which stops holding as soon as a
-    // fitted page happens to be larger than 1:1.
-    if (!m_viewAdjusted) fitCamera();
-    emit cameraChanged();
+    bool changed = false;
+    {
+        QMutexLocker lock(&m_mutex);
+        if (width == m_camera.viewportWidth && height == m_camera.viewportHeight) return;
+        m_camera.setViewport(width, height);
+        // A window resize keeps the page fitted until the person zooms or pans. The
+        // previous rule guessed from the zoom value, which stops holding as soon as a
+        // fitted page happens to be larger than 1:1.
+        if (!m_viewAdjusted) fitCamera();
+        changed = true;
+    }
+    if (changed) emit cameraChanged();
 }
 
 void CanvasController::fitCamera() {
@@ -3062,6 +3098,8 @@ QString CanvasController::redoLabel() const {
 void CanvasController::forEachRenderTile(
     const std::function<void(const doc::TileCoord&, const std::vector<std::uint8_t>&,
                              std::uint64_t)>& fn) {
+    // The bytes only, for a caller that wants to measure them: the same
+    // `preparePaintFrame` walk, minus the owned copies.
     QMutexLocker lock(&m_mutex);
     koma::doc::Page* page = m_document.pageAt(m_pageIndex);
     if (!page) return;
@@ -3076,6 +3114,129 @@ void CanvasController::forEachRenderTile(
         if (!m_cache.get(key, &pixels, &revision) || pixels == nullptr || pixels->empty()) continue;
         fn(tile.coord, *pixels, revision);
     }
+}
+
+CanvasController::PaintFrame CanvasController::preparePaintFrame() {
+    PaintFrame out;
+    QMutexLocker lock(&m_mutex);
+
+    const koma::doc::Page* page = m_document.pageAt(m_pageIndex);
+    if (!page) return out;
+
+    // A camera that a gesture has walked off the plane is repaired here rather
+    // than trusted: everything below converts canvas coordinates to item
+    // coordinates and to tile indices, and both conversions are undefined for a
+    // non-finite number.
+    m_camera.sanitise();
+    const int viewW = m_camera.viewportWidth;
+    const int viewH = m_camera.viewportHeight;
+    out.itemSize = QSizeF(viewW, viewH);
+    out.page = QRectF(0.0, 0.0, page->width, page->height);
+    if (viewW > 0 && viewH > 0) {
+        QTransform transform;
+        transform.translate(viewW * 0.5, viewH * 0.5);
+        transform.rotate(m_camera.rotationDeg);
+        transform.scale(m_camera.zoom, m_camera.zoom);
+        transform.translate(-m_camera.centre.x, -m_camera.centre.y);
+        out.canvasToItem = transform;
+    }
+    // Smooth sampling is the right default when the view is still, and the wrong
+    // one while a line is being laid down: the artist is looking at the pen tip,
+    // not at the page.
+    out.smooth = !m_drawingActive;
+
+    const koma::canvas::Frame frame = m_renderer.prepare(m_document, *page, m_camera, m_cache);
+    m_lastFrameVisible = static_cast<int>(frame.tilesVisible);
+    m_lastFrameRebuilt = static_cast<int>(frame.tilesRebuilt);
+    m_lastFrameDrawn = static_cast<int>(frame.tiles.size());
+
+    ++m_displayStamp;
+    out.tiles.reserve(frame.tiles.size());
+    for (const koma::canvas::VisibleTile& tile : frame.tiles) {
+        const koma::canvas::TileKey key{page->id, tile.coord.x, tile.coord.y};
+        const std::vector<std::uint8_t>* pixels = nullptr;
+        std::uint64_t revision = 0;
+        if (!m_cache.get(key, &pixels, &revision) || pixels == nullptr || pixels->empty()) continue;
+        if (pixels->size() != koma::canvas::Compositor::kTileBytes) continue;
+
+        DisplayTileEntry& entry = m_displayTiles[key];
+        entry.stamp = m_displayStamp;
+        if (entry.revision != revision || entry.image.isNull()) {
+            // One allocation and one copy per *changed* tile, on the GUI thread,
+            // with the document locked: the painter never copies pixels and never
+            // touches a cache entry.
+            QImage image(static_cast<int>(koma::doc::RasterImage::kTile),
+                         static_cast<int>(koma::doc::RasterImage::kTile),
+                         QImage::Format_RGBA8888);
+            if (image.isNull()) continue;  // out of memory: draw the rest, never crash
+            std::memcpy(image.bits(), pixels->data(), koma::canvas::Compositor::kTileBytes);
+            entry.image = std::move(image);
+            entry.revision = revision;
+        }
+        DisplayTile display;
+        // The tile as it sits on the page, and which part of the 64x64 image that
+        // is: a tile at the page's edge is drawn from its own pixels, not a
+        // stretched copy of the whole tile.
+        const double originX = static_cast<double>(tile.coord.x) * koma::doc::RasterImage::kTile;
+        const double originY = static_cast<double>(tile.coord.y) * koma::doc::RasterImage::kTile;
+        display.canvasRect = QRectF(static_cast<double>(tile.canvasRect.x),
+                                    static_cast<double>(tile.canvasRect.y),
+                                    static_cast<double>(tile.canvasRect.width),
+                                    static_cast<double>(tile.canvasRect.height));
+        display.sourceRect = QRectF(display.canvasRect.x() - originX,
+                                    display.canvasRect.y() - originY,
+                                    display.canvasRect.width(),
+                                    display.canvasRect.height());
+        display.image = entry.image;  // implicitly shared: a refcount, not pixels
+        display.revision = entry.revision;
+        out.tiles.push_back(std::move(display));
+    }
+    // Anything not in this frame is off screen: drop the entry, so the display
+    // copies are bounded by the viewport rather than by everywhere the artist has
+    // been. A frame that is still being painted keeps its own reference, which is
+    // what makes the eviction safe.
+    for (auto it = m_displayTiles.begin(); it != m_displayTiles.end();) {
+        if (it->second.stamp != m_displayStamp)
+            it = m_displayTiles.erase(it);
+        else
+            ++it;
+    }
+    out.tilesDrawn = static_cast<int>(out.tiles.size());
+
+    // Overlays, in item pixels. Computed now, under the same lock: a selection box
+    // or a vector preview must not be re-derived from the live document while the
+    // render thread is drawing.
+    if (!m_vectorPoints.empty()) {
+        const float zoom = std::max(0.02f, m_camera.zoom);
+        out.overlayCentres.reserve(m_vectorPoints.size());
+        for (const koma::doc::VectorPoint& point : m_vectorPoints) {
+            const koma::geom::Vec2 screen = m_camera.canvasToScreen({point.x, point.y});
+            out.overlayCentres.emplace_back(screen.x, screen.y);
+            out.overlayRadius = std::max(out.overlayRadius,
+                                         static_cast<double>(std::max(0.75f, point.radius * zoom)));
+        }
+    }
+    if (m_hasSelection) {
+        const koma::doc::Layer* layer = vectorLayer();
+        const koma::doc::VectorStroke* stroke =
+            layer ? koma::doc::ops::findStroke(m_document, page->id, layer->id, m_selectedStroke)
+                  : nullptr;
+        if (stroke) {
+            const koma::doc::Rect bounds = koma::doc::strokeBounds(*stroke);
+            if (bounds.width > 0 && bounds.height > 0) {
+                const koma::geom::Vec2 topLeft =
+                    m_camera.canvasToScreen({static_cast<float>(bounds.x),
+                                             static_cast<float>(bounds.y)});
+                const koma::geom::Vec2 bottomRight =
+                    m_camera.canvasToScreen({static_cast<float>(bounds.right()),
+                                             static_cast<float>(bounds.bottom())});
+                out.selection = QRectF(QPointF(topLeft.x, topLeft.y),
+                                       QPointF(bottomRight.x, bottomRight.y))
+                                    .normalized();
+            }
+        }
+    }
+    return out;
 }
 
 koma::canvas::Camera CanvasController::cameraCopy() const {
