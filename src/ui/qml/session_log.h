@@ -35,6 +35,9 @@
 #include <QObject>
 #include <QString>
 
+#include <atomic>
+#include <thread>
+
 namespace koma::ui {
 
 class SessionLog : public QObject {
@@ -63,6 +66,12 @@ public:
     //! The artist has read the report: it is not shown again.
     Q_INVOKABLE void clearReport();
 
+    //! Resident memory of this process in megabytes, or -1 when it cannot be read.
+    //! Read from /proc/self/statm: on Android that is the number the low-memory
+    //! killer looks at, and it is the difference between "it crashed" and "it was
+    //! killed".
+    Q_INVOKABLE int memoryMb() const;
+
     //! Installs the fatal handlers: SIGSEGV/SIGBUS/SIGFPE/SIGILL/SIGABRT and
     //! `std::terminate`, plus a Qt message handler that copies warnings and criticals
     //! into the log. `path` is the log's own file; it is opened append-only and never
@@ -83,6 +92,11 @@ private:
     QString m_lastFatal;
     qint64 m_startedMs = 0;
     qint64 m_lastWriteMs = 0;
+    //! The last beat, written by the GUI thread and read by the watchdog thread: the
+    //! one number that says whether the window is still answering.
+    std::atomic<qint64> m_lastBeatMs{0};
+    std::atomic<bool> m_watchStop{false};
+    std::thread m_watch;
     QString m_current;
     int m_messageLines = 0;
 };

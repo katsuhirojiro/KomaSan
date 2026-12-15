@@ -90,6 +90,9 @@ private slots:
     void sustainedDrawingStaysWithinItsBudget();
     void cacheMemoryStaysBoundedWhileDrawing();
     void latencyIsRecordedPerStroke();
+    //! A pinch is the most expensive thing the canvas can be asked to do. This holds
+    //! the trade that makes it affordable, and fails if it is ever removed.
+    void theViewIsDrawnCheaplyWhileItMoves();
 
 private:
     struct Fixture {
@@ -285,6 +288,43 @@ void CanvasPerfTest::latencyIsRecordedPerStroke() {
     QVERIFY(f.controller.latencyCount() > 0);
     QVERIFY(f.controller.processingP50Ms() > 0.0);
     QVERIFY(f.controller.latencyMaxMs() >= f.controller.latencyP50Ms());
+}
+
+void CanvasPerfTest::theViewIsDrawnCheaplyWhileItMoves() {
+    // Why this test exists: zoom and rotation repaint the whole item, and the item's
+    // render target is a QImage that is rasterised in software and uploaded whole. The
+    // one thing that makes that affordable during a gesture is that the frame is drawn
+    // without smooth sampling while the view moves - the artist is watching the page
+    // move, not its pixels - and that the sharp frame is produced once, when it stops.
+    Fixture fixture;
+    QVERIFY(fixture.build());
+    fixture.view.update();
+    pump(120);
+    QVERIFY2(fixture.canvas->smoothing(), "a still view is drawn smooth");
+
+    // A pinch, as the input area delivers it: many camera changes, no pause.
+    for (int i = 0; i < 6; ++i) {
+        fixture.controller.zoomAt(480.0, 300.0, fixture.controller.zoom() * 1.08);
+        pump(8);
+    }
+    QVERIFY2(!fixture.canvas->smoothing(),
+             "while the view is moving the frame is drawn without smooth sampling");
+
+    // Fingers off the glass: one rebuild, and the page is sharp again.
+    pump(400);
+    QVERIFY2(fixture.canvas->smoothing(), "a settled view is drawn smooth again");
+
+    // Rotation takes the same path.
+    fixture.controller.rotateBy(23.0);
+    pump(20);
+    QVERIFY2(!fixture.canvas->smoothing(), "rotating is a moving view too");
+    pump(400);
+    QVERIFY2(fixture.canvas->smoothing(), "and it settles the same way");
+
+    // The canvas still draws the page: a cheap frame is not an empty frame.
+    const QImage shot = fixture.view.grabWindow();
+    QVERIFY(!shot.isNull());
+    QVERIFY2(fixture.canvas->tilesDrawn() > 0, "the settled frame still draws ink");
 }
 
 QTEST_MAIN(CanvasPerfTest)

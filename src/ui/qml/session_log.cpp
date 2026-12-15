@@ -6,13 +6,17 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QByteArray>
+#include <QList>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QtGlobal>
 
 #include <exception>
 
+#include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
 
 #if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
@@ -174,6 +178,36 @@ void terminateHandler() {
 
 #endif  // KOMA_HAVE_SIGNALS
 
+//! Append a decimal number. Hand-rolled because these lines are written from a
+//! signal handler and from the watchdog thread, neither of which may allocate.
+int appendNumber(char* out, int length, long long value) {
+    char digits[24];
+    int count = 0;
+    const bool negative = value < 0;
+    if (negative) value = -value;
+    do {
+        digits[count++] = static_cast<char>('0' + (value % 10));
+        value /= 10;
+    } while (value > 0 && count < 23);
+    if (negative) out[length++] = '-';
+    while (count > 0) out[length++] = digits[--count];
+    return length;
+}
+
+void writeWatchLine(const char* tag, long long first, const char* text) {
+    char line[320];
+    int length = 0;
+    for (const char* c = tag; *c && length < 300; ++c) line[length++] = *c;
+    line[length++] = ' ';
+    length = appendNumber(line, length, first);
+    if (text != nullptr && *text != '\0') {
+        line[length++] = ' ';
+        for (const char* c = text; *c && length < 300; ++c) line[length++] = *c;
+    }
+    line[length++] = '\n';
+    writeRaw(line, length);
+}
+
 //! Qt's own warnings, copied into the log. A Qt critical immediately before a death is
 //! usually the reason ("QPainter::begin: ..."), and it went to logcat, which nobody on
 //! the tablet can read.
@@ -218,6 +252,7 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
             QString lastTag;
             QString lastBuild;
             QString lastFatal;
+            qint64 lastStallMs = 0;
             while (!in.atEnd()) {
                 const QString line = in.readLine();
                 if (line.isEmpty()) continue;
@@ -229,6 +264,12 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
                     lastBeat = line.section(' ', 1, 1).toLongLong();
                 } else if (tag == QLatin1String("build")) {
                     lastBuild = line.section(' ', 1).trimmed();
+                } else if (tag == QLatin1String("stall")) {
+                    // "stall <ms since the last beat> <what>": the watchdog thread
+                    // was alive while the window was not. A freeze, not a death.
+                    lastStallMs = line.section(' ', 1, 1).toLongLong();
+                } else if (tag == QLatin1String("resumed")) {
+                    lastStallMs = 0;  // it came back: the previous stall is history
                 } else if (tag == QLatin1String("fatal")) {
                     // "fatal <signal> <what>": the handler got there before the
                     // process died, so the report can say what killed it instead of
@@ -257,8 +298,15 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
                     m_lastStall = QStringLiteral("The last session crashed at %1 (%2) while: %3%4")
                                       .arg(when, m_lastFatal, doing, build);
                 } else if (silence >= kStallMs) {
-                    m_lastStall = QStringLiteral("The last session stopped responding at %1 while: %2%3")
-                                      .arg(when, doing, build);
+                    // If the watchdog saw it, say how long the window was dead: a
+                    // 3-second stall under a pinch and a 30-second stall are
+                    // different defects.
+                    const QString frozen = lastStallMs > 0
+                                               ? QStringLiteral(" (the window was unresponsive for %1 ms)")
+                                                     .arg(lastStallMs)
+                                               : QString();
+                    m_lastStall = QStringLiteral("The last session stopped responding at %1 while: %2%3%4")
+                                      .arg(when, doing, build, frozen);
                 } else {
                     m_lastStall = QStringLiteral("The last session ended suddenly at %1 while: %2%3")
                                       .arg(when, doing, build);
@@ -267,9 +315,40 @@ SessionLog::SessionLog(QObject* parent) : QObject(parent) {
         }
     }
     openForWriting();
+
+    // --- the watchdog ------------------------------------------------------
+    //
+    // The beat is written by the GUI thread every half second; a thread that is not
+    // the GUI thread watches it. If the window stops answering while the process is
+    // still alive, that is a *freeze* - a different defect, with a different cause,
+    // from a crash - and from the outside it used to look identical: "ended
+    // suddenly", with no way to tell whether the process died or merely stopped.
+    m_lastBeatMs.store(m_startedMs, std::memory_order_relaxed);
+    m_watch = std::thread([this]() {
+        qint64 stalledSince = 0;
+        while (!m_watchStop.load(std::memory_order_relaxed)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            const qint64 now = nowMs();
+            const qint64 last = m_lastBeatMs.load(std::memory_order_relaxed);
+            if (last <= 0) continue;
+            const qint64 stale = now - last;
+            // No note text here on purpose: `m_current` belongs to the GUI thread,
+            // and reading a QString while that thread writes it is a race. The phase
+            // is already in the log, written by the thread that was there.
+            if (stale > 2500 && stalledSince == 0) {
+                stalledSince = now;
+                writeWatchLine("stall", stale, nullptr);
+            } else if (stale < 1200 && stalledSince != 0) {
+                writeWatchLine("resumed", now - stalledSince, nullptr);
+                stalledSince = 0;
+            }
+        }
+    });
 }
 
 SessionLog::~SessionLog() {
+    m_watchStop.store(true, std::memory_order_relaxed);
+    if (m_watch.joinable()) m_watch.join();
     if (m_file.isOpen()) write(QStringLiteral("quit %1").arg(nowMs()), true);
 }
 
@@ -312,9 +391,23 @@ void SessionLog::note(const QString& what) {
 }
 
 void SessionLog::beat() {
+    m_lastBeatMs.store(nowMs(), std::memory_order_relaxed);
     // Throttled: the file is small on purpose, and the trickle must not cost frames.
     if (nowMs() - m_lastWriteMs < 900) return;
     write(QStringLiteral("beat %1").arg(nowMs()), false);
+}
+
+int SessionLog::memoryMb() const {
+    QFile statm(QStringLiteral("/proc/self/statm"));
+    if (!statm.open(QIODevice::ReadOnly | QIODevice::Text)) return -1;
+    const QList<QByteArray> parts = statm.readAll().trimmed().split(' ');
+    statm.close();
+    if (parts.size() < 2) return -1;
+    bool ok = false;
+    const qint64 pages = parts.at(1).toLongLong(&ok);  // field 2: resident pages
+    if (!ok || pages <= 0) return -1;
+    // 4 KiB pages: true on every ABI this ships for.
+    return static_cast<int>(pages * 4096 / (1024 * 1024));
 }
 
 void SessionLog::clearReport() {

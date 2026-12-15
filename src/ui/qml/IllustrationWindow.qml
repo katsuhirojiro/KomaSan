@@ -27,6 +27,10 @@ Rectangle {
     //! after every touch, so a session that dies knows whether it died on its first
     //! frame or on its three hundredth.
     property int paintedFrames: 0
+    //! Worst paint of the current reporting window, in ms. A pinch that dies is a
+    //! different defect depending on whether its frames took 8 ms or 800, and the
+    //! log had no number for that.
+    property double worstFrameMs: 0
     property double lastSampleNote: 0
     //! The X-sheet controller, bound by the loader to *this* document's active
     //! page (docs 21). Null in tests that only exercise the canvas.
@@ -250,9 +254,18 @@ Rectangle {
         function onCameraChanged() {
             if (!root.diag) return;
             const now = Date.now();
-            if (now - root.lastCameraNote < 1000) return;
+            if (now - root.lastCameraNote < 1500) return;
             root.lastCameraNote = now;
-            root.diag.note("moving the view (zoom " + Math.round(root.controller.zoom * 100) + " %)");
+            // Memory and the worst frame are in this line on purpose: they are the
+            // two facts that separate "the process was killed for memory" from "the
+            // window stopped answering because the frames were enormous" from "it
+            // died in code". The line is written once per second and a half, so it
+            // cannot itself cost frames.
+            root.diag.note("moving the view (zoom " + Math.round(root.controller.zoom * 100)
+                           + " %, rotation " + Math.round(root.controller.rotation) + "°"
+                           + ", " + root.diag.memoryMb() + " MB"
+                           + ", worst frame " + Math.round(root.worstFrameMs) + " ms)");
+            root.worstFrameMs = 0;
         }
     }
 
@@ -367,6 +380,7 @@ Rectangle {
                 Layout.minimumWidth: 240
 
                 CanvasItem {
+                    id: canvas
                     objectName: "canvasItem"
                     anchors.fill: parent
                     controller: root.controller
@@ -375,6 +389,8 @@ Rectangle {
                     // like from the outside.
                     onPainted: {
                         root.paintedFrames++;
+                        if (canvas.lastPaintMs > root.worstFrameMs)
+                            root.worstFrameMs = canvas.lastPaintMs;
                         if (!root.diag) return;
                         if (!root.firstFramePainted) {
                             root.firstFramePainted = true;

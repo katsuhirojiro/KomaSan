@@ -31,6 +31,7 @@
 #include <QPointF>
 #include <QQuickPaintedItem>
 #include <QRectF>
+#include <QTimer>
 
 #include <cstdint>
 #include <memory>
@@ -56,6 +57,10 @@ class CanvasItem : public QQuickPaintedItem {
     Q_PROPERTY(QRectF lastRepaintRequest READ lastRepaintRequest NOTIFY painted)
     //! Frames the item has drawn since it was created (the log's frame counter).
     Q_PROPERTY(int framesPainted READ framesPainted NOTIFY painted)
+    //! Whether the frame on screen was drawn with smooth sampling. False while the
+    //! view is moving - the same trade this item already makes for a stroke, applied
+    //! to the gesture that runs at touch rate.
+    Q_PROPERTY(bool smoothing READ smoothing NOTIFY painted)
 
 public:
     explicit CanvasItem(QQuickItem* parent = nullptr);
@@ -70,6 +75,7 @@ public:
     void setPartialRepaint(bool partial);
     QRectF lastRepaintRequest() const { return m_lastRepaintRequest; }
     int framesPainted() const { return m_framesPainted; }
+    bool smoothing() const { return m_smoothing; }
 
     //! Rebuild the frame the painter will draw, now, on the calling thread. This
     //! is the only place the item talks to the controller, and it is public so a
@@ -113,8 +119,14 @@ private:
     mutable QMutex m_frameMutex;
     bool m_frameQueued = false;
 
+    //! True from the first camera change of a gesture until 180 ms after the last
+    //! one. While it is true the frame is drawn with smooth sampling off.
+    bool m_viewMoving = false;
+    QTimer m_viewSettle;
+
     int m_tilesDrawn = 0;
     int m_framesPainted = 0;
+    bool m_smoothing = true;
     bool m_trace = false;  //!< KOMA_CANVAS_TRACE=1 prints what each paint draws
     double m_lastPaintMs = 0.0;
     bool m_partialRepaint = false;

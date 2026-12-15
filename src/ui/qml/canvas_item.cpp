@@ -28,6 +28,19 @@ CanvasItem::CanvasItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
     setFillColor(Qt::transparent);
     setPerformanceHint(QQuickPaintedItem::FastFBOResizing, false);
     m_trace = qEnvironmentVariableIsSet("KOMA_CANVAS_TRACE");
+    // The view has stopped moving when no camera change has arrived for this long.
+    // Short enough that the page is sharp again the moment the fingers leave the
+    // glass, long enough that a slow pinch does not flip the flag between samples.
+    m_viewSettle.setSingleShot(true);
+    m_viewSettle.setInterval(180);
+    connect(&m_viewSettle, &QTimer::timeout, this, [this]() {
+        if (!m_viewMoving) return;
+        m_viewMoving = false;
+        // One rebuild and one repaint: the frame that is on screen was drawn the
+        // cheap way, so the sharp version has to be produced once the motion ends.
+        takeFrame();
+        update();
+    });
 }
 
 CanvasItem::~CanvasItem() = default;
@@ -96,8 +109,20 @@ void CanvasItem::connectController() {
         update();
     });
     connect(m_controller, &CanvasController::cameraChanged, this, [this]() {
+        // A camera change repaints the whole item, and on this path that is the
+        // expensive thing: the surface is rasterised in software and uploaded whole
+        // (QQuickPaintedItem's render target is a QImage), and every visible tile is
+        // a smooth, rotated blit. During a gesture neither the sharpness nor the
+        // old frame is worth anything, so:
+        //
+        //   * the frame is drawn without smooth sampling until the view settles;
+        //   * `update()` is *not* called here. It used to be, and `requestFrame`
+        //     then called it again after rebuilding - so one pinch event could
+        //     rasterise and upload the full surface twice, the first time from the
+        //     frame that was about to be replaced.
+        m_viewMoving = true;
+        m_viewSettle.start();
         requestFrame();
-        update();
     });
     connect(m_controller, &CanvasController::documentChanged, this, [this]() {
         requestFrame();
@@ -172,6 +197,10 @@ void CanvasItem::takeFrame() {
         // controller. After this returns the frame owns everything it draws.
         auto prepared = std::make_shared<CanvasController::PaintFrame>();
         *prepared = m_controller->preparePaintFrame();
+        // While the view is moving, the pixels are not being looked at: the same
+        // trade the stroke path already makes, applied to the gesture that runs at
+        // touch rate.
+        prepared->smooth = prepared->smooth && !m_viewMoving;
         frame = std::move(prepared);
     }
     {
@@ -223,6 +252,7 @@ void CanvasItem::paint(QPainter* painter) {
 
     painter->setWorldTransform(frame->canvasToItem, true);
     painter->setRenderHint(QPainter::SmoothPixmapTransform, frame->smooth);
+    m_smoothing = frame->smooth;
 
     // Paper. Without it the canvas would be ink floating on the window colour and
     // there would be no way - for a person or a test - to tell a stroke from the
