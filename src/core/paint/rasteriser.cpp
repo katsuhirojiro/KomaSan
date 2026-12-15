@@ -9,6 +9,11 @@
 namespace koma::paint {
 namespace {
 
+//! The largest reach a single dab may cover, in pixels. The UI offers 128; this is
+//! the ceiling that keeps a hostile or corrupted value from asking for a dab wider
+//! than any document a person draws on.
+constexpr float kMaxDabRadiusPx = 4096.0f;
+
 float smoothStep(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -28,9 +33,18 @@ float grainFactor(const BrushSpec& spec, const Dab& dab, int x, int y) {
 }  // namespace
 
 doc::Rect dabBounds(const Dab& dab) {
+    // A dab that is not a place has no bounds. Without this, a NaN radius reaches
+    // std::ceil and is cast to int — undefined behaviour that on ARM gives INT_MIN,
+    // and `INT_MIN * 2 + 1` overflows again. The rectangle that comes out of that is
+    // arbitrary: one dab can become a whole-page loop or a write outside the image.
+    // The clamp is the same ceiling the UI uses, so a valid dab is never affected.
+    if (!std::isfinite(dab.x) || !std::isfinite(dab.y)) return {};
+    const float stretch = std::isfinite(dab.stretch) ? std::max(1.0f, dab.stretch) : 1.0f;
+    const float radius = std::isfinite(dab.radius) ? std::clamp(dab.radius, 0.0f, kMaxDabRadiusPx)
+                                                   : 0.0f;
     // A chisel's long axis is `stretch` times the radius: the bound is the long
     // axis in every direction, so the ellipse is always fully covered.
-    const float reach = dab.radius * std::max(1.0f, dab.stretch);
+    const float reach = std::min(radius * stretch, kMaxDabRadiusPx);
     const int r = static_cast<int>(std::ceil(reach)) + 1;
     return {static_cast<int>(std::floor(dab.x)) - r, static_cast<int>(std::floor(dab.y)) - r,
             r * 2 + 1, r * 2 + 1};
@@ -127,7 +141,7 @@ void StrokeMask::stamp(const Dab& dab, float hardness) {
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
             const float distance = dabDistance(dx, dy, dab);
             const float coverage = dabCoverage(distance, radius, hardness);
-            if (coverage <= 0.0f) continue;
+            if (!(coverage > 0.0f)) continue;   // NaN is not coverage
             const auto value = static_cast<std::uint8_t>(
                 std::clamp(coverage * dab.alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
             addCoverage(x, y, value);
@@ -156,7 +170,7 @@ void rasteriseDab(doc::RasterImage& target, const Dab& dab, const BrushSpec& spe
             const float dy = static_cast<float>(y) + 0.5f - dab.y;
             const float distance = dabDistance(dx, dy, dab);
             float coverage = dabCoverage(distance, radius, spec.hardness);
-            if (coverage <= 0.0f) continue;
+            if (!(coverage > 0.0f)) continue;   // NaN is not coverage
             coverage *= grainFactor(spec, dab, x, y);
             if (spec.eraser) {
                 doc::Rgba pixel = target.pixel(x, y);

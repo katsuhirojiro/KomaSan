@@ -109,6 +109,11 @@ add_test(NAME touch_ui_test COMMAND touch_ui_test)
 set_tests_properties(touch_ui_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# The doors a touch or a binding can knock on, opened with what a person cannot
+# produce: NaN, infinities, indices past both ends of every table. Written after the
+# tablet died while the size and opacity dials were being dragged.
+add_canvas_test(crash_audit_test crash_audit_test.cpp)
+
 # P1: stylus pressure/tilt/rotation/identity, finger drawing, palm rejection, the
 # eraser end, and the two timing numbers recorded separately.
 add_canvas_test(canvas_input_test input_test.cpp)

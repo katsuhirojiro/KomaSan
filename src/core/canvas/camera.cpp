@@ -27,10 +27,14 @@ void Camera::setViewport(int width, int height) {
 }
 
 void Camera::setZoom(float value) {
+    // Not a number is not a zoom. NaN survives std::clamp, and a NaN zoom maps every
+    // point to NaN, which the renderer turns into an undefined pixel coordinate.
+    if (!std::isfinite(value)) return;
     zoom = std::clamp(value, kMinZoom, kMaxZoom);
 }
 
 void Camera::setRotation(float degrees) {
+    if (!std::isfinite(degrees)) return;
     float wrapped = std::fmod(degrees, 360.0f);
     if (wrapped < 0.0f) wrapped += 360.0f;
     // Treat values within a rounding error of 360 as 0 so equality tests and
@@ -39,7 +43,10 @@ void Camera::setRotation(float degrees) {
     rotationDeg = wrapped;
 }
 
-void Camera::setCentre(geom::Vec2 canvasPoint) { centre = canvasPoint; }
+void Camera::setCentre(geom::Vec2 canvasPoint) {
+    if (!std::isfinite(canvasPoint.x) || !std::isfinite(canvasPoint.y)) return;
+    centre = canvasPoint;
+}
 
 geom::Vec2 Camera::canvasToScreen(geom::Vec2 canvasPoint) const {
     const geom::Vec2 scaled{(canvasPoint.x - centre.x) * zoom, (canvasPoint.y - centre.y) * zoom};
@@ -67,6 +74,7 @@ void Camera::zoomAt(geom::Vec2 screenPoint, float newZoom) {
 }
 
 void Camera::panByScreen(float dx, float dy) {
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     const geom::Vec2 unrotated = rotate({dx, dy}, -rotationDeg);
     const float z = zoom <= 0.0f ? kMinZoom : zoom;
     centre.x -= unrotated.x / z;

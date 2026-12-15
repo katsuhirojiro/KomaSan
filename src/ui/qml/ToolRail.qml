@@ -295,10 +295,15 @@ Item {
                                       : (controller ? controller.toolOpacity : 1)
         //! 0 at the bottom of the travel, 1 at the top. Size is logarithmic: half
         //! the travel is half the diameter, so the small end stays usable.
-        readonly property real fraction: kind === "size"
+        readonly property real fraction: {
+            // isFinite first: Math.min/Math.max pass NaN through, and a NaN fraction
+            // puts the thumb at a position that is not a position.
+            if (!isFinite(value)) return 0;
+            return kind === "size"
                 ? Math.max(0, Math.min(1, Math.log(Math.max(0.5, value) / 0.5)
                                           / Math.log(128 / 0.5)))
-                : Math.max(0, Math.min(1, value))
+                : Math.max(0, Math.min(1, value));
+        }
 
         // The number first, at reading size.
         Item {
@@ -392,6 +397,10 @@ Item {
 
                 function commit(next) {
                     if (!scale.controller) return;
+                    // A value that is not a number is not a size. Refused here as well
+                    // as in the controller: the readout must never print NaN, and the
+                    // dial must never write one back into the tool.
+                    if (!isFinite(next)) return;
                     if (scale.kind === "size") {
                         // 60 px of travel doubles the radius: slow enough near the
                         // small end to place a 1 px line, fast enough to cross the

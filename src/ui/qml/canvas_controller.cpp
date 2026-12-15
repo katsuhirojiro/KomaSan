@@ -34,6 +34,15 @@ constexpr int kRecentLimit = 8;
 namespace koma::ui {
 namespace {
 
+//! Finite numbers only, at every door a touch or a QML binding can knock on.
+//!
+//! `std::clamp` does not reject NaN: both of its comparisons are false, so it returns
+//! the NaN it was handed. A NaN radius then reaches the rasteriser, where `ceil(NaN)`
+//! cast to int is undefined — the dab's rectangle becomes arbitrary and one dab turns
+//! into a page-sized loop or a write outside the image. Infinities are refused for the
+//! same reason: a divide by one gives zero, and a multiply gives infinity again.
+bool isFiniteNumber(qreal value) { return std::isfinite(static_cast<double>(value)); }
+
 QString errorText(const std::string& text) { return QString::fromStdString(text); }
 
 }  // namespace
@@ -903,6 +912,14 @@ bool CanvasController::deleteActiveLayer() {
     koma::doc::Page* page = activePage();
     koma::doc::Layer* layer = activeLayer();
     if (!page || !layer) return false;
+    // A page keeps one layer, the same way a document keeps one page. Removing the
+    // last one leaves a page that draws nothing and says nothing: every stroke is
+    // refused with no reason on screen, which is a dead end dressed as an empty page.
+    if (page->layerCount() < 2) {
+        lock.unlock();
+        reportError(tr("A page keeps at least one layer"));
+        return false;
+    }
     if (!koma::doc::ops::removeLayer(m_document, m_history, page->id, layer->id)) {
         lock.unlock();
         reportError(tr("Could not delete the layer"));
@@ -1348,6 +1365,7 @@ bool CanvasController::renamePage(const QString& name) {
 qreal CanvasController::zoom() const { return m_camera.zoom; }
 
 void CanvasController::setZoom(qreal zoom) {
+    if (!isFiniteNumber(zoom)) return;
     m_viewAdjusted = true;
     m_camera.setZoom(static_cast<float>(zoom));
     emit cameraChanged();
@@ -1358,6 +1376,7 @@ void CanvasController::setZoom(qreal zoom) {
 qreal CanvasController::rotation() const { return m_camera.rotationDeg; }
 
 void CanvasController::setRotation(qreal degrees) {
+    if (!isFiniteNumber(degrees)) return;
     m_viewAdjusted = true;
     m_camera.setRotation(static_cast<float>(degrees));
     // A camera change is a transform change: cameraChanged repaints the whole
@@ -1368,18 +1387,21 @@ void CanvasController::setRotation(qreal degrees) {
 }
 
 void CanvasController::zoomAt(qreal x, qreal y, qreal zoom) {
+    if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isFiniteNumber(zoom)) return;
     m_viewAdjusted = true;
     m_camera.zoomAt({static_cast<float>(x), static_cast<float>(y)}, static_cast<float>(zoom));
     emit cameraChanged();
 }
 
 void CanvasController::panBy(qreal dx, qreal dy) {
+    if (!isFiniteNumber(dx) || !isFiniteNumber(dy)) return;
     m_viewAdjusted = true;
     m_camera.panByScreen(static_cast<float>(dx), static_cast<float>(dy));
     emit cameraChanged();
 }
 
 void CanvasController::rotateBy(qreal degrees) {
+    if (!isFiniteNumber(degrees)) return;
     m_viewAdjusted = true;
     m_camera.rotateBy(static_cast<float>(degrees));
     emit cameraChanged();
@@ -2714,8 +2736,8 @@ qreal CanvasController::brushSize() const {
     if (m_brushIndex < 0 || m_brushIndex >= static_cast<int>(m_specs.size())) return 6.0;
     return static_cast<qreal>(m_specs[static_cast<std::size_t>(m_brushIndex)].radiusPx);
 }
-
 void CanvasController::setBrushSize(qreal size) {
+    if (!isFiniteNumber(size)) return;
     {
         QMutexLocker lock(&m_mutex);
         if (m_brushIndex < 0 || m_brushIndex >= static_cast<int>(m_specs.size())) return;
@@ -2735,7 +2757,8 @@ koma::paint::BrushSpec CanvasController::previewSpec() const {
 }
 
 qreal CanvasController::toolSize() const { return brushSize(); }
-void CanvasController::setToolSize(qreal size) { setBrushSize(size); }
+void CanvasController::setToolSize(qreal size) {
+    if (!isFiniteNumber(size)) return; setBrushSize(size); }
 
 namespace {
 koma::paint::BrushSpec* specAt(std::vector<koma::paint::BrushSpec>& specs, int index) {
@@ -2758,6 +2781,7 @@ qreal CanvasController::toolOpacity() const {
 }
 
 void CanvasController::setToolOpacity(qreal opacity) {
+    if (!isFiniteNumber(opacity)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2776,6 +2800,7 @@ qreal CanvasController::toolHardness() const {
 }
 
 void CanvasController::setToolHardness(qreal hardness) {
+    if (!isFiniteNumber(hardness)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2794,6 +2819,7 @@ qreal CanvasController::toolPressureWidth() const {
 }
 
 void CanvasController::setToolPressureWidth(qreal share) {
+    if (!isFiniteNumber(share)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2812,6 +2838,7 @@ qreal CanvasController::toolPressureAlpha() const {
 }
 
 void CanvasController::setToolPressureAlpha(qreal share) {
+    if (!isFiniteNumber(share)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2830,6 +2857,7 @@ qreal CanvasController::toolSpacing() const {
 }
 
 void CanvasController::setToolSpacing(qreal ratio) {
+    if (!isFiniteNumber(ratio)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2848,6 +2876,7 @@ qreal CanvasController::toolStabilise() const {
 }
 
 void CanvasController::setToolStabilise(qreal weight) {
+    if (!isFiniteNumber(weight)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2866,6 +2895,7 @@ qreal CanvasController::toolPredictMs() const {
 }
 
 void CanvasController::setToolPredictMs(qreal ms) {
+    if (!isFiniteNumber(ms)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
@@ -2884,6 +2914,7 @@ qreal CanvasController::toolTaperPx() const {
 }
 
 void CanvasController::setToolTaperPx(qreal px) {
+    if (!isFiniteNumber(px)) return;
     {
         QMutexLocker lock(&m_mutex);
         koma::paint::BrushSpec* spec = specAt(m_specs, m_brushIndex);
