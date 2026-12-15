@@ -298,6 +298,9 @@ void CanvasPerfTest::theViewIsDrawnCheaplyWhileItMoves() {
     // move, not its pixels - and that the sharp frame is produced once, when it stops.
     Fixture fixture;
     QVERIFY(fixture.build());
+    // Ink first: with an empty page there is nothing to draw and "the frame still has
+    // ink in it" would be a test of the paper, not of the canvas.
+    fixture.stroke(fixture.windowPoint(300.0, 300.0), fixture.windowPoint(900.0, 500.0), 12);
     fixture.view.update();
     pump(120);
     QVERIFY2(fixture.canvas->smoothing(), "a still view is drawn smooth");
